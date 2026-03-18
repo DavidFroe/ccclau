@@ -1,0 +1,524 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_FILE=".clau.conf"
+INSTALL_DIR="${HOME}/.local/bin"
+INSTALL_NAME="clau"
+
+# Headless-/Projekt-Optionen
+HEADLESS=0
+TARGET_DIR=""
+PROMPT_TEXT=""
+EFFORT_LEVEL=""
+MAX_TURNS=""
+MAX_BUDGET_USD=""
+DANGEROUS_SKIP=0
+CLI_MODEL_OVERRIDE=""
+
+load_config() {
+  if [[ -f "$CONFIG_FILE" ]]; then
+    # shellcheck disable=SC1090
+    source "$CONFIG_FILE"
+  fi
+  : "${CLAU_MODEL:=}"
+  : "${CLAU_SESSION_ID:=}"
+}
+
+save_config() {
+  cat > "$CONFIG_FILE" <<CONF_EOF
+CLAU_MODEL="${CLAU_MODEL}"
+CLAU_SESSION_ID="${CLAU_SESSION_ID}"
+CONF_EOF
+}
+
+print_help() {
+  cat <<'HELP_EOF'
+clau.sh - Interaktiver & Headless-Wrapper für Claude Code mit per-Ordner-Config
+
+Verwendung (interaktiv wie bisher):
+  clau.sh                         Interaktiver Start: Session/Modell auswählen
+  clau.sh --list                  Öffnet den Claude-Resume-Picker
+  clau.sh --new                   Startet eine neue Session
+  clau.sh --model N               Setzt das Standardmodell (1=haiku, 2=sonnet, 3=opus)
+  clau.sh --take ID               Merkt sich eine feste Session-ID für dieses Verzeichnis
+  clau.sh --forget                Entfernt die gemerkte Session-ID
+  clau.sh --current               Zeigt aktuelle Session/Model-Config
+  clau.sh --clear-model           Entfernt das gespeicherte Modell
+  clau.sh --install               Installiert "clau" nach ~/.local/bin
+  clau.sh --uninstall             Entfernt "clau" aus ~/.local/bin
+
+Headless / Projekt-Modus (neu):
+  clau.sh --headless -p "Prompt"
+  clau.sh --headless -p "Prompt" --effort high --max-turns 8 --max-budget-usd 1.5
+  clau.sh --new -f /pfad          Neues Projektverzeichnis anlegen und dort interaktiv starten
+  clau.sh --new --headless -f /pfad -p "Prompt" -m haiku --effort high --max-turns 8
+
+Headless-/Projekt-Optionen:
+  --headless                      Claude im print/headless mode (nicht interaktiv)
+  -p, --prompt TEXT               Prompt-Text für headless mode (erforderlich bei --headless)
+  -f, --folder PATH               Zielverzeichnis für --new (wird angelegt, falls nicht vorhanden)
+  -m, --mdl MODEL                 Modell für diesen Aufruf: haiku | sonnet | opus
+      --effort LEVEL              low | medium | high | max
+      --max-turns N               Max. agentische Schritte im print mode
+      --max-budget-usd USD        Kostenlimit im print mode
+      --dangerously-skip-permissions
+                                  Alle Permission-Prompts überspringen (Vorsicht!)
+
+Hinweise:
+  - Wenn kein Modell gesetzt ist, fragt clau.sh im interaktiven Modus nach einem Modell.
+  - Wenn keine feste Session-ID gesetzt ist, öffnet clau.sh im interaktiven Modus den Resume-Picker.
+  - Im headless mode (mit --headless) wird kein TUI gestartet, sondern direkt der Prompt ausgeführt.
+
+Model-Mappings:
+  1 = haiku
+  2 = sonnet
+  3 = opus
+HELP_EOF
+}
+
+model_from_number() {
+  case "${1:-}" in
+    1) CLAU_MODEL="haiku" ;;
+    2) CLAU_MODEL="sonnet" ;;
+    3) CLAU_MODEL="opus" ;;
+    *)
+      echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1=haiku, 2=sonnet, 3=opus)" >&2
+      exit 1
+      ;;
+  esac
+}
+
+normalize_model_name() {
+  case "${1:-}" in
+    haiku|sonnet|opus)
+      CLI_MODEL_OVERRIDE="$1"
+      ;;
+    *)
+      echo "Ungültiges Modell: $1 (erlaubt: haiku, sonnet, opus)" >&2
+      exit 1
+      ;;
+  esac
+}
+
+effective_model() {
+  if [[ -n "${CLI_MODEL_OVERRIDE:-}" ]]; then
+    echo "$CLI_MODEL_OVERRIDE"
+  elif [[ -n "${CLAU_MODEL:-}" ]]; then
+    echo "$CLAU_MODEL"
+  else
+    echo ""
+  fi
+}
+
+show_current() {
+  echo "Aktuelles Verzeichnis: $(pwd)"
+  echo "Konfiguriertes Modell : ${CLAU_MODEL:-<nicht gesetzt>}"
+  echo "Feste Session-ID      : ${CLAU_SESSION_ID:-<keine>}"
+}
+
+choose_model_interactive() {
+  while true; do
+    echo
+    echo "Bitte Modell wählen:"
+    echo "  1) haiku   - schnell, günstig"
+    echo "  2) sonnet  - Standard"
+    echo "  3) opus    - stärker, teurer"
+    printf "Auswahl [1-3, Enter=2]: "
+    read -r choice
+
+    case "${choice:-2}" in
+      1) CLAU_MODEL="haiku"; break ;;
+      2) CLAU_MODEL="sonnet"; break ;;
+      3) CLAU_MODEL="opus"; break ;;
+      *) echo "Ungültige Auswahl. Bitte 1, 2 oder 3 eingeben." ;;
+    esac
+  done
+
+  save_config
+  echo "Modell für dieses Verzeichnis gesetzt auf: $CLAU_MODEL"
+}
+
+ensure_model() {
+  if [[ -z "$(effective_model)" ]]; then
+    choose_model_interactive
+  fi
+}
+
+install_self() {
+  local script_path target_path
+  script_path="$(readlink -f "$0")"
+  target_path="${INSTALL_DIR}/${INSTALL_NAME}"
+
+  mkdir -p "$INSTALL_DIR"
+  chmod +x "$script_path"
+  ln -sfn "$script_path" "$target_path"
+
+  echo "Installiert: $target_path -> $script_path"
+
+  case ":$PATH:" in
+    *":${INSTALL_DIR}:"*)
+      echo "${INSTALL_DIR} ist bereits im PATH."
+      ;;
+    *)
+      echo
+      echo "WICHTIG: ${INSTALL_DIR} ist noch nicht im PATH."
+      echo "Füge diese Zeile in ~/.bashrc ein und starte die Shell neu:"
+      echo 'export PATH="$HOME/.local/bin:$PATH"'
+      ;;
+  esac
+}
+
+uninstall_self() {
+  local target_path
+  target_path="${INSTALL_DIR}/${INSTALL_NAME}"
+
+  if [[ -L "$target_path" || -e "$target_path" ]]; then
+    rm -f "$target_path"
+    echo "Entfernt: $target_path"
+  else
+    echo "Nichts zu entfernen: $target_path existiert nicht."
+  fi
+}
+
+run_resume_picker() {
+  local mdl
+  mdl="$(effective_model)"
+  if [[ -z "$mdl" ]]; then
+    ensure_model
+    mdl="$(effective_model)"
+  fi
+  echo "Öffne Session-Auswahl für dieses Verzeichnis mit Modell $mdl ..."
+  exec claude --resume --model "$mdl"
+}
+
+run_saved_session() {
+  local mdl
+  mdl="$(effective_model)"
+  if [[ -z "$mdl" ]]; then
+    ensure_model
+    mdl="$(effective_model)"
+  fi
+  echo "Starte feste Session $CLAU_SESSION_ID mit Modell $mdl ..."
+  exec claude --resume "$CLAU_SESSION_ID" --model "$mdl"
+}
+
+run_new_session() {
+  local mdl
+  mdl="$(effective_model)"
+  if [[ -z "$mdl" ]]; then
+    ensure_model
+    mdl="$(effective_model)"
+  fi
+  echo "Starte neue Session mit Modell $mdl ..."
+  exec claude --model "$mdl"
+}
+
+build_headless_cmd() {
+  local mdl
+  mdl="$(effective_model)"
+
+  CLAUDE_CMD=(claude)
+
+  if [[ -n "$mdl" ]]; then
+    CLAUDE_CMD+=(--model "$mdl")
+  fi
+
+  if [[ -n "${EFFORT_LEVEL:-}" ]]; then
+    CLAUDE_CMD+=(--effort "$EFFORT_LEVEL")
+  fi
+
+  if [[ "$DANGEROUS_SKIP" -eq 1 ]]; then
+    CLAUDE_CMD+=(--dangerously-skip-permissions)
+  fi
+
+  # headless/print mode
+  CLAUDE_CMD+=(-p)
+
+  if [[ -z "${PROMPT_TEXT:-}" ]]; then
+    echo "--headless erfordert einen Prompt mit -p/--prompt." >&2
+    exit 1
+  fi
+
+  if [[ -n "${MAX_TURNS:-}" ]]; then
+    CLAUDE_CMD+=(--max-turns "$MAX_TURNS")
+  fi
+
+  if [[ -n "${MAX_BUDGET_USD:-}" ]]; then
+    CLAUDE_CMD+=(--max-budget-usd "$MAX_BUDGET_USD")
+  fi
+
+  CLAUDE_CMD+=("$PROMPT_TEXT")
+}
+
+run_headless_here() {
+  build_headless_cmd
+  echo "Starte headless im Verzeichnis: $(pwd)"
+  exec "${CLAUDE_CMD[@]}"
+}
+
+run_headless_in_dir() {
+  local dir="$1"
+  mkdir -p "$dir"
+  echo "Projektverzeichnis bereit für headless: $dir"
+  (
+    cd "$dir"
+    build_headless_cmd
+    echo "Starte headless in: $dir"
+    exec "${CLAUDE_CMD[@]}"
+  )
+}
+
+run_new_project_interactive() {
+  local dir="$1"
+  mkdir -p "$dir"
+  echo "Projektverzeichnis bereit: $dir"
+  (
+    cd "$dir"
+    # eigene .clau.conf pro Projekt
+    if [[ -f "$CONFIG_FILE" ]]; then
+      source "$CONFIG_FILE"
+      : "${CLAU_MODEL:=}"
+    fi
+    if [[ -z "${CLAU_MODEL:-}" ]]; then
+      while true; do
+        echo
+        echo "Bitte Modell wählen:"
+        echo "  1) haiku   - schnell, günstig"
+        echo "  2) sonnet  - Standard"
+        echo "  3) opus    - stärker, teurer"
+        printf "Auswahl [1-3, Enter=2]: "
+        read -r choice
+        case "${choice:-2}" in
+          1) CLAU_MODEL="haiku"; break ;;
+          2) CLAU_MODEL="sonnet"; break ;;
+          3) CLAU_MODEL="opus"; break ;;
+          *) echo "Ungültige Auswahl." ;;
+        esac
+      done
+      cat > "$CONFIG_FILE" <<EOF
+CLAU_MODEL="${CLAU_MODEL}"
+CLAU_SESSION_ID=""
+EOF
+    fi
+    echo "Starte neue Session im Projekt mit Modell ${CLAU_MODEL} ..."
+    exec claude --model "${CLAU_MODEL}"
+  )
+}
+
+interactive_start() {
+  ensure_model
+
+  local mdl
+  mdl="$(effective_model)"
+
+  echo
+  echo "Startoptionen für $(pwd):"
+  echo "  1) Verfügbare Sessions auswählen"
+  echo "  2) Neue Session starten"
+  if [[ -n "${CLAU_SESSION_ID:-}" ]]; then
+    echo "  3) Feste gespeicherte Session starten ($CLAU_SESSION_ID)"
+    echo "  4) Modell ändern (aktuell: $mdl)"
+    printf "Auswahl [1-4, Enter=1]: "
+  else
+    echo "  3) Modell ändern (aktuell: $mdl)"
+    printf "Auswahl [1-3, Enter=1]: "
+  fi
+
+  read -r start_choice
+
+  if [[ -n "${CLAU_SESSION_ID:-}" ]]; then
+    case "${start_choice:-1}" in
+      1) run_resume_picker ;;
+      2) run_new_session ;;
+      3) run_saved_session ;;
+      4)
+        choose_model_interactive
+        interactive_start
+        ;;
+      *)
+        echo "Ungültige Auswahl."
+        exit 1
+        ;;
+    esac
+  else
+    case "${start_choice:-1}" in
+      1) run_resume_picker ;;
+      2) run_new_session ;;
+      3)
+        choose_model_interactive
+        interactive_start
+        ;;
+      *)
+        echo "Ungültige Auswahl."
+        exit 1
+        ;;
+    esac
+  fi
+}
+
+# Argumente parsen (erweitert um headless / folder / prompt / -m)
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --help|-h)
+        print_help
+        exit 0
+        ;;
+      --install)
+        install_self
+        exit 0
+        ;;
+      --uninstall)
+        uninstall_self
+        exit 0
+        ;;
+      --model)
+        if [[ -z "${2:-}" ]]; then
+          echo "--model erwartet eine Zahl (1=haiku, 2=sonnet, 3=opus)" >&2
+          exit 1
+        fi
+        model_from_number "$2"
+        save_config
+        echo "Standardmodell für dieses Verzeichnis gesetzt auf: $CLAU_MODEL"
+        exit 0
+        ;;
+      -m|--mdl)
+        if [[ -z "${2:-}" ]]; then
+          echo "-m/--mdl erwartet ein Modell: haiku|sonnet|opus" >&2
+          exit 1
+        fi
+        normalize_model_name "$2"
+        shift 2
+        ;;
+      --take)
+        if [[ -z "${2:-}" ]]; then
+          echo "--take erwartet eine Session-ID" >&2
+          exit 1
+        fi
+        CLAU_SESSION_ID="$2"
+        save_config
+        echo "Feste Session-ID für dieses Verzeichnis gesetzt auf: $CLAU_SESSION_ID"
+        exit 0
+        ;;
+      --forget)
+        CLAU_SESSION_ID=""
+        save_config
+        echo "Feste Session-ID für dieses Verzeichnis entfernt."
+        exit 0
+        ;;
+      --clear-model)
+        CLAU_MODEL=""
+        save_config
+        echo "Gespeichertes Modell entfernt. Beim nächsten Start wird gefragt."
+        exit 0
+        ;;
+      --current)
+        show_current
+        exit 0
+        ;;
+      --list)
+        # später ausgeführt
+        ACTION="list"
+        shift
+        ;;
+      --new)
+        ACTION="new"
+        shift
+        ;;
+      --headless)
+        HEADLESS=1
+        shift
+        ;;
+      -p|--prompt)
+        PROMPT_TEXT="${2:-}"
+        if [[ -z "$PROMPT_TEXT" ]]; then
+          echo "--prompt erwartet einen Text" >&2
+          exit 1
+        fi
+        shift 2
+        ;;
+      -f|--folder)
+        TARGET_DIR="${2:-}"
+        if [[ -z "$TARGET_DIR" ]]; then
+          echo "--folder erwartet einen Pfad" >&2
+          exit 1
+        fi
+        shift 2
+        ;;
+      --effort)
+        EFFORT_LEVEL="${2:-}"
+        case "$EFFORT_LEVEL" in
+          low|medium|high|max) ;;
+          *) echo "--effort erwartet low|medium|high|max" >&2; exit 1 ;;
+        esac
+        shift 2
+        ;;
+      --max-turns)
+        MAX_TURNS="${2:-}"
+        [[ "$MAX_TURNS" =~ ^[0-9]+$ ]] || { echo "--max-turns erwartet eine Zahl" >&2; exit 1; }
+        shift 2
+        ;;
+      --max-budget-usd)
+        MAX_BUDGET_USD="${2:-}"
+        if [[ -z "$MAX_BUDGET_USD" ]]; then
+          echo "--max-budget-usd erwartet einen Wert" >&2
+          exit 1
+        fi
+        shift 2
+        ;;
+      --dangerously-skip-permissions)
+        DANGEROUS_SKIP=1
+        shift
+        ;;
+      *)
+        # Unbekannt -> Fehler + Hilfe
+        echo "Unbekannte Option: $1" >&2
+        echo
+        print_help
+        exit 1
+        ;;
+    esac
+  done
+}
+
+ACTION="interactive"
+
+load_config
+parse_args "$@"
+
+case "${ACTION}" in
+  list)
+    ensure_model
+    run_resume_picker
+    ;;
+  new)
+    if [[ "$HEADLESS" -eq 1 ]]; then
+      if [[ -n "${TARGET_DIR:-}" ]]; then
+        run_headless_in_dir "$TARGET_DIR"
+      else
+        run_headless_here
+      fi
+    else
+      if [[ -n "${TARGET_DIR:-}" ]]; then
+        run_new_project_interactive "$TARGET_DIR"
+      else
+        run_new_session
+      fi
+    fi
+    ;;
+  interactive)
+    if [[ "$HEADLESS" -eq 1 ]]; then
+      if [[ -n "${TARGET_DIR:-}" ]]; then
+        run_headless_in_dir "$TARGET_DIR"
+      else
+        run_headless_here
+      fi
+    else
+      interactive_start
+    fi
+    ;;
+  *)
+    echo "Unbekannte Aktion: $ACTION" >&2
+    exit 1
+    ;;
+esac
