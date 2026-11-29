@@ -607,7 +607,7 @@ def _blocks(m: dict) -> list[dict]:
         return [{"type": "text", "text": c}]
     out = []
     for b in c or []:
-        out.append(b if isinstance(b, dict) else {k: getattr(b, k, None) for k in ("type", "text", "name", "input")})
+        out.append(b if isinstance(b, dict) else {k: getattr(b, k, None) for k in ("type", "text", "name", "input", "id")})
     return out
 
 
@@ -620,31 +620,57 @@ def _is_cc_noise(text: str) -> bool:
     return str(text or "").lstrip().startswith(_CC_NOISE)
 
 
-def _show_recent_history(state: AgentState, n_user: int = 2) -> None:
-    """Beim Fortsetzen: die letzten n_user Nutzer-Eingaben samt Antworten anzeigen (gekürzt), damit man den Faden sieht."""
+# Von Qode selbst eingefügte Nutzernachrichten: beim Wiederanzeigen nicht als Eingabe darstellen
+_OWN_NOTES = (("Dein letztes Nachdenken lieferte keine Antwort", "[Sackgasse – Qode fasste selbst nach]"),
+              ("Please continue from where you left off", ""),
+              ("[Context from earlier in our conversation]", "[ältere Nachrichten sind zusammengefasst – Einzelheiten nicht mehr vorhanden]"))
+
+
+def _show_recent_history(state: AgentState, messages: list | None = None) -> None:
+    """Beim Fortsetzen den Verlauf so anzeigen wie beim Ausführen (gleiche Tool-Zeilen, Ergebnisse, Diffs).
+    Gezeigt werden die letzten NANO_RESUME_MESSAGES Nachrichten (Standard 200, 0 = nichts)."""
     from nano_claude_code import ui
-    msgs = state.messages
-    starts = [i for i, m in enumerate(msgs) if m.get("role") == "user"
-              and any(b.get("type") == "text" and str(b.get("text") or "").strip() and not _is_cc_noise(b.get("text"))
-                      for b in _blocks(m))]
-    if not starts:
+    msgs = messages if messages is not None else state.messages
+    try:
+        limit = int(os.environ.get("NANO_RESUME_MESSAGES") or 200)
+    except ValueError:
+        limit = 200
+    if limit <= 0 or not msgs:
         return
-    first = starts[-n_user] if len(starts) >= n_user else starts[0]
-    print(ui.c(f"  ── letzter Verlauf (ab Nachricht {first} von {len(msgs)}) · /history zeigt alle, /preprompt msgs die Größen ──", ui.GREY))
-    cut = lambda t, n: (t[:n].rstrip() + " …") if len(t) > n else t
+    first = max(0, len(msgs) - limit)
+    results = {b.get("tool_use_id"): b.get("content") for m in msgs for b in _blocks(m) if b.get("type") == "tool_result"}
+    if first:
+        print(ui.c(f"  ── Verlauf ab Nachricht {first} von {len(msgs)} · /history zeigt alle ──", ui.GREY))
+    out = ui.TextOut()
+    after_summary = False
     for m in msgs[first:]:
+        role = m.get("role")
         for b in _blocks(m):
             t = b.get("type")
-            if m.get("role") == "user" and t == "text" and _is_cc_noise(b.get("text")):
-                continue
-            if m.get("role") == "user" and t == "text" and str(b.get("text") or "").strip():
-                print("\n" + ui.c("❯ ", ui.BOLD, ui.ACCENT) + ui.c(cut(str(b["text"]).strip(), 500), ui.GREY))
-            elif m.get("role") == "assistant" and t == "text" and str(b.get("text") or "").strip():
-                print(ui.c("● ", ui.ACCENT) + cut(str(b["text"]).strip(), 900))
+            text = str(b.get("text") or "").strip()
+            if t == "text" and text and role == "user":
+                if _is_cc_noise(text):
+                    continue
+                note = next((n for mark, n in _OWN_NOTES if text.startswith(mark)), None)
+                after_summary = text.startswith(_OWN_NOTES[2][0])
+                if note is None:
+                    print("\n" + ui.c("❯ ", ui.BOLD, ui.ACCENT) + ui.c(text, ui.GREY))
+                elif note:
+                    print("\n" + ui.c("  " + note, ui.GREY))
+            elif t == "text" and text and role == "assistant":
+                if after_summary and text.startswith("Understood. I have the context"):
+                    continue
+                out.write(text)
+                out.end_block()
             elif t == "tool_use":
-                inp = b.get("input") or {}
-                arg = next((str(v) for v in inp.values() if isinstance(v, (str, int))), "")
-                print(ui.tool_line(f"{b.get('name')}({cut(arg.splitlines()[0] if arg else '', 80)})"))
+                inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+                name = b.get("name") or "?"
+                print(ui.tool_line(_tool_desc(name, inp)))
+                res = results.get(b.get("id"))
+                if res is not None:
+                    if isinstance(res, list):
+                        res = "\n".join(str(x.get("text", "")) for x in res if isinstance(x, dict))
+                    print(ui.tool_result(name, inp, res, not str(res).startswith("Denied:")))
     print()
 
 
@@ -1599,7 +1625,7 @@ def _run_repl(config: dict, resume_state: dict | None = None) -> int:
                         session_title=session_title, resumed=_resumed)
     if resume_state and state.messages:
         try:
-            _show_recent_history(state)
+            _show_recent_history(state, resume_state.get("messages"))      # ungekürzt, wie gespeichert
         except Exception as _e:
             print(ui.c(f"  (letzter Verlauf nicht darstellbar: {type(_e).__name__}: {_e})", ui.GREY))
     ui.STATUS.update(model=model, mode=perm_mode, ctx="")
@@ -1625,6 +1651,7 @@ def _run_repl(config: dict, resume_state: dict | None = None) -> int:
             if _screen_on:
                 SCREEN.update_info(model=_model_label(config.get("model", model)), mode=config.get("permission_mode", perm_mode),
                                    effort=_effort_label(), session=config.get("_session_title", ""))
+                SCREEN.ctx_max = _agent_mod.CONTEXT_WINDOW_TOKENS      # nach /model oder gelerntem Backend-Fenster
                 SCREEN.set_state("idle")
                 user_input = SCREEN.read_line(hist, _slash_complete).strip()
                 if user_input:
@@ -1717,6 +1744,7 @@ def _run_repl(config: dict, resume_state: dict | None = None) -> int:
             for event in ui.with_spinner(event_iter, spinner, _lab):
                 if isinstance(event, CompactionNotice):
                     if _screen_on:
+                        SCREEN.ctx_max = _agent_mod.CONTEXT_WINDOW_TOKENS
                         SCREEN.set_state("prefill")      # Komprimieren fertig: ab jetzt wartet nano auf das Modell
                     print(_clr(
                         f"\n  ✔ Verlauf komprimiert: {event.old_count} → {event.new_count} Nachrichten",
