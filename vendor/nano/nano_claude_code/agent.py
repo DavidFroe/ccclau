@@ -12,6 +12,7 @@ import copy
 import json
 import os
 import random
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -330,6 +331,21 @@ def compact_messages(
     if not old:
         return messages
 
+    return _summary_head(old, client, model) + recent
+
+
+def _summary_head(old: list[dict], client: anthropic.Anthropic, model: str, task: str = "") -> list[dict]:
+    """Ersatz für die alten Nachrichten. Mit `task` (Komprimieren mitten im Zug): nur eine Nutzernachricht, die den
+    laufenden Auftrag wörtlich enthält; danach folgt direkt eine Assistant-Nachricht."""
+    def wrap(ctx: str) -> list[dict]:
+        if task:
+            return [{"role": "user", "content": f"[Context from earlier in our conversation]\n{ctx}\n\n"
+                     f"[The request you are currently working on]\n{task}\n\nContinue this work; your latest steps follow."}]
+        return [
+            {"role": "user", "content": f"[Context from earlier in our conversation]\n{ctx}"},
+            {"role": "assistant", "content": "Understood. I have the context from our earlier conversation. Let me continue from where we left off."},
+        ]
+
     pinned = ""
     if _CC_CONT_MARK in _msg_text(old[0])[:200]:
         pinned = _msg_text(old[0])[:8000]
@@ -353,10 +369,7 @@ def compact_messages(
             ctx += f"[Continuation note from the earlier session]\n{pinned}\n\n"
         ctx += (f"[Earlier messages, shortened; {omitted} older ones omitted]\n" if omitted else "[Earlier messages, shortened]\n") + "\n".join(kept)
         _prog(1, 1)
-        return [
-            {"role": "user", "content": f"[Context from earlier in our conversation]\n{ctx}"},
-            {"role": "assistant", "content": "Understood. I have the context from our earlier conversation. Let me continue from where we left off."},
-        ] + recent
+        return wrap(ctx)
 
     if os.environ.get("NANO_COMPACT_LLM") == "0":      # per Menü (clau → Auto-Compact) ausgeschaltet
         return ohne_modell()
@@ -394,11 +407,63 @@ def compact_messages(
     if pinned:
         ctx += f"[Continuation note from the earlier session]\n{pinned}\n\n"
     ctx += f"[Summary of the work since then]\n{summary}"
-    compacted = [
-        {"role": "user", "content": f"[Context from earlier in our conversation]\n{ctx}"},
-        {"role": "assistant", "content": "Understood. I have the context from our earlier conversation. Let me continue from where we left off."},
-    ]
-    return compacted + recent
+    return wrap(ctx)
+
+
+# ── Platz schaffen während eines Zugs ─────────────────────────────────────
+CTX_ERROR_RETRIES = 2
+_CTX_ERR_MARKS = ("prompt is too long", "exceed_context", "exceeds the available context", "maximum context length")
+
+
+def _next_input_tokens(state: "AgentState", overhead: int) -> int:
+    """Erwartete Größe der nächsten Anfrage: letzte gemeldete Eingabe + Antwort + neue Nachricht, sonst Schätzung."""
+    if state.last_input_tokens > 0 and state.messages:
+        return state.last_input_tokens + state.last_output_tokens + _estimate_message_tokens(state.messages[-1:])
+    return overhead + _estimate_message_tokens([{**m, "content": _blocks(m.get("content"))} for m in state.messages])
+
+
+def _cap_results(messages: list[dict], max_chars: int) -> list[dict]:
+    """Jedes Tool-Ergebnis auf max_chars kürzen (auch die neuesten)."""
+    out = []
+    for m in messages:
+        c = m.get("content")
+        if m.get("role") == "user" and isinstance(c, list):
+            blocks = []
+            for b in c:
+                if isinstance(b, dict) and b.get("type") == "tool_result":
+                    t = b.get("content")
+                    t = t if isinstance(t, str) else "\n".join(x.get("text", "") for x in _blocks(t))
+                    if len(t) > max_chars:
+                        b = {**b, "content": t[:max_chars * 3 // 4] + f"\n[… gekürzt, {len(t)} Zeichen; bei Bedarf gezielt in Teilen neu lesen]\n" + t[-max_chars // 4:]}
+                blocks.append(b)
+            m = {**m, "content": blocks}
+        out.append(m)
+    return out
+
+
+def make_room(messages: list[dict], client: anthropic.Anthropic, model: str, hard: bool = False) -> list[dict]:
+    """Verlauf mitten im Zug verkleinern: alte Teile zusammenfassen, die letzten Schritte behalten
+    (Schnitt vor einer Assistant-Nachricht, damit tool_use und tool_result zusammenbleiben).
+    hard = das Backend hat die Anfrage schon abgelehnt: weniger behalten, stärker kürzen."""
+    budget = int(CONTEXT_WINDOW_TOKENS * (0.15 if hard else 0.30))      # Token für die behaltenen Schritte
+    if STATUS_HOOK:
+        try:
+            STATUS_HOOK("compact")
+        except Exception:
+            pass
+    norm = [{**m, "content": _blocks(m.get("content"))} for m in messages]
+    cuts = [i for i, m in enumerate(messages) if i > 0 and m.get("role") == "assistant"]
+    cut = None
+    for i in reversed(cuts):                       # so viele letzte Schritte wie ins Budget passen, mindestens einen
+        if cut is not None and _estimate_message_tokens(norm[i:]) > budget:
+            break
+        cut = i
+    max_chars = max(2000, budget * (1 if hard else 2))
+    if cut is None:
+        return _cap_results(messages, max_chars)
+    old, recent = messages[:cut], _cap_results(messages[cut:], max_chars)
+    task = next((_msg_text(m) for m in reversed(old) if _is_plain_user(m)), "")
+    return _summary_head(old, client, model, task=task[:6000] or "(see summary)") + recent
 
 
 # ── Prompt caching ────────────────────────────────────────────────────────
@@ -524,6 +589,7 @@ class AgentState:
     total_output_tokens: int = 0
     turn_count: int = 0
     last_input_tokens: int = 0
+    last_output_tokens: int = 0
 
 
 # ── API call with retry ──────────────────────────────────────────────────
@@ -588,6 +654,7 @@ def run_streaming(
     Features: retry, auto-continuation, Ctrl+C interrupt, prompt caching,
     automatic context compaction.
     """
+    global CONTEXT_WINDOW_TOKENS
     state.messages = shrink_old_tool_results(state.messages)
     # ── Context compaction check (before adding new message) ──
     if _needs_compaction(state.messages, state.last_input_tokens):
@@ -604,10 +671,22 @@ def run_streaming(
     cached_system = _build_cached_system(system_prompt) if enable_cache else system_prompt
     stream_retries = 0
     dead_nudges = 0
+    ctx_retries = 0
+    overhead = (len(system_prompt) + len(json.dumps(tools, default=str))) // 4
+    limit = int(CONTEXT_WINDOW_TOKENS * COMPACTION_THRESHOLD)     # Auto-Compact aus: riesig, greift nie
 
     while True:
         state.turn_count += 1
         out_started = False  # Text/Tool schon an die UI gegeben? Dann kein stilles Neuanfragen mehr
+
+        if _next_input_tokens(state, overhead) > limit and len(state.messages) > 2:
+            old_count = len(state.messages)
+            state.messages = make_room(state.messages, client, model)
+            state.last_input_tokens = state.last_output_tokens = 0
+            if len(state.messages) < old_count:
+                from nano_claude_code.session import META as _META
+                _META["compactions"] += 1
+                yield CompactionNotice(old_count, len(state.messages))
 
         msgs_for_api = _add_cache_breakpoints(state.messages) if enable_cache else state.messages
 
@@ -662,7 +741,8 @@ def run_streaming(
                 cache_read = usage["cache_read_input_tokens"]
                 state.total_input_tokens += in_tokens
                 state.total_output_tokens += out_tokens
-                state.last_input_tokens = in_tokens
+                state.last_input_tokens = in_tokens + cache_creation + cache_read
+                state.last_output_tokens = out_tokens
                 if CACHE_HOOK:
                     try:
                         CACHE_HOOK(cached_seen, in_tokens)
@@ -680,6 +760,20 @@ def run_streaming(
             yield TextChunk("\n[interrupted by user]\n")
             break
         except (anthropic.APIError, httpx.TransportError) as e:
+            if (COMPACTION_THRESHOLD < 1e8 and not out_started and ctx_retries < CTX_ERROR_RETRIES
+                    and any(k in str(e).lower() for k in _CTX_ERR_MARKS)):
+                ctx_retries += 1
+                real = re.search(r"> (\d+) maximum", str(e))       # echtes Fenster des Backends übernehmen
+                if real and 4000 <= int(real.group(1)) < CONTEXT_WINDOW_TOKENS:
+                    CONTEXT_WINDOW_TOKENS = int(real.group(1))
+                    limit = int(CONTEXT_WINDOW_TOKENS * COMPACTION_THRESHOLD)
+                state.turn_count -= 1
+                old_count = len(state.messages)
+                yield TextChunk(f"\n[Kontext voll – Qode komprimiert und fragt erneut ({ctx_retries}/{CTX_ERROR_RETRIES})]\n")
+                state.messages = make_room(state.messages, client, model, hard=True)
+                state.last_input_tokens = state.last_output_tokens = 0
+                yield CompactionNotice(old_count, len(state.messages))
+                continue
             # Fehler beim Lesen des Streams (503 'Loading model', abgerissene Verbindung):
             # der Retry in _api_call_streaming greift hier nie, weil stream() erst beim Lesen verbindet.
             if (stream_retries < STREAM_RETRY_MAX and (isinstance(e, httpx.TransportError) or _should_retry(e))):
@@ -692,7 +786,7 @@ def run_streaming(
                 continue
             yield TextChunk(f"\n[API Error: {e}]\n")
             break
-        stream_retries = 0
+        stream_retries = ctx_retries = 0
 
         yield TurnDone(in_tokens, out_tokens, cache_creation, cache_read)
 

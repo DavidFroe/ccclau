@@ -26,6 +26,19 @@ Qwen Token Plan, Alibaba und eigene Modelle via QuiteQue (opencode wird mitinsta
 - **Python-GUI** (`clau --gui`, tkinter): Config, Modellwechsel, Session-Liste (fortsetzen/umbenennen/exportieren/löschen) und tmux-Panel
 - **Offline-Betrieb** (`CLAU_OFFLINE=1`): kein Update-Check, keine Websuche, keine Netz-Installation
 
+## Schnellstart mit drei Zeichen
+
+`clau <Session><Modell><Harness>` setzt eine Session dieses Ordners ohne Menüs fort; die Wahl gilt nur für diesen Start.
+
+| Stelle | Bedeutung |
+|---|---|
+| 1. Session | Nummer wie im Hauptmenü (1–9; erst die in tmux laufenden, dann die neuesten) |
+| 2. Modell | 1 haiku · 2 sonnet · 3 opus · 4 fable · 5–9, a, b, 0 = owl-Modelle wie im Modellmenü |
+| 3. Harness | 1 Claude Code · 2 Qode · 3 opencode · 4 atomic · 5 pi |
+
+Beispiele: `clau 121` (1. Session, sonnet, Claude Code), `clau 231` (2. Session, opus, Claude Code), `clau 182` (1. Session, Coder 27B, Qode).
+Qode, atomic und pi laufen nicht mit Claude-Abo-Modellen. Läuft die Session schon in tmux, hängt sich clau nur an.
+
 ## Session-Menü
 
 Eine Session aus der Liste öffnet immer zuerst das Session-Menü, auch wenn sie in tmux läuft (dort hängt `1` sich an).
@@ -90,6 +103,7 @@ ChatGPT- und Gemini-Abos werden nicht unterstützt, nur deren API-Keys.
 
 ```bash
 clau                          # Interaktiver Start: Session/Modell wählen
+clau 231                      # Schnellstart: 2. Session, opus, Claude Code (siehe unten)
 clau --new                    # Neue Session
 clau --list                   # Resume-Picker
 clau --resume ID              # Bestimmte Session fortsetzen (ohne ID = Picker)
@@ -190,7 +204,8 @@ Sessions: nano speichert in `~/.nano_claude/sessions/*.json` (in der Liste „Al
 Claude-Code-Sessions (`~/.claude/projects/*/<uuid>.jsonl`) lassen sich in nano per `--resume <uuid>` fortsetzen;
 die Originaldatei wird nur gelesen, nie verändert. Fortsetzen geht für nano-Sessions, Komprimieren/Löschen nur für Claude-Code-Sessions.
 
-nano-Oberfläche: feste Kopfzeile (Propeller, Modell/API, Tools- und Skill-Liste), scrollender Verlauf, Eingabefeld unten fest mit Statusleiste
+nano-Oberfläche: Kopf (Propeller, Modell/API, Tools- und Skill-Liste) scrollt mit dem Verlauf, sodass Zurückscrollen im Terminal
+wie in Claude Code geht (`NANO_FIXED_HEADER=1` hält den Kopf fest); Eingabefeld unten fest mit Statusleiste
 (Modell · API · Effort · Modus │ Zustand idle/prefill/reasoning/streaming/Tool │ Kontext z.B. `23.4k/94k`). Edit/Write/Read/Bash zeigen
 Code- bzw. Diff-Ausschnitte, Esc unterbricht den laufenden Zug. `NANO_PLAIN=1` schaltet auf die einfache Ausgabe.
 

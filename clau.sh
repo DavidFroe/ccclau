@@ -3194,6 +3194,10 @@ clau.sh - Interaktiver & Headless-Wrapper für Claude Code mit per-Ordner-Config
 
 Verwendung (interaktiv):
   clau                            Interaktiver Start: Session/Modell auswählen
+  clau 122                        Schnellstart mit 3 Zeichen: Session-Nr (wie im Hauptmenü, 1-9), Modell
+                                  (wie im Modellmenü: 1=haiku 2=sonnet 3=opus 4=fable, 5-9 a b 0 = owl),
+                                  Harness (1=claude 2=Qode 3=opencode 4=atomic 5=pi). 231 = 2. Session, opus,
+                                  Claude Code. Qode/atomic/pi nur mit owl-Modellen (z.B. 182)
   clau --list                     Öffnet den Claude-Resume-Picker
   clau --resume [ID]              Setzt eine Session fort (ohne ID = Resume-Picker)
   clau --new                      Startet eine neue Session
@@ -5862,7 +5866,7 @@ _tmux_wrap() {
 ' "$PWD"
     local v
     for v in CLI_MODEL_OVERRIDE CLI_BACKEND_OVERRIDE; do
-      [[ -n "${!v:-}" ]] && printf 'export %s=%q
+      [[ -n "${!v:-}" ]] && printf 'export CLAU_TMUX_%s=%q
 ' "$v" "${!v}"
     done
     printf 'action=%q; sid=%q; name=%q; self=%q
@@ -6580,6 +6584,57 @@ choose_telegram_interactive() {
   done
 }
 
+# Sessions dieses Ordners in der Reihenfolge des Hauptmenüs: erst die in tmux laufenden, dann die neuesten.
+_ordered_here_sessions() {
+  local l sid others=()
+  while IFS= read -r l; do
+    IFS=$'\x1f' read -r _ _ sid _ <<< "$l"
+    if _tmux_running "$sid"; then printf '%s\n' "$l"; else others+=("$l"); fi
+  done < <(_here_sessions_scan)
+  [[ "${#others[@]}" -eq 0 ]] || printf '%s\n' "${others[@]}"
+}
+
+# clau <Session><Modell><Harness>, z.B. clau 122 = 1. Session, sonnet, Qode. Gilt nur für diesen Start.
+run_quick_start() {
+  local spec="$1" snr="${1:0:1}" mkey="${1:1:1}" hkey="${1:2:1}" lines=() l
+  while IFS= read -r l; do [[ -n "$l" ]] && lines+=("$l"); done < <(_ordered_here_sessions)
+  if (( snr > ${#lines[@]} )); then
+    echo "Schnellstart $spec: In diesem Ordner gibt es nur ${#lines[@]} Session(s)." >&2; return 1
+  fi
+  local sid name
+  IFS=$'\x1f' read -r _ _ sid _ name _ <<< "${lines[$((snr - 1))]}"
+
+  if _tmux_running "$sid"; then
+    if [[ -n "${TMUX:-}" ]]; then
+      echo "Session \"$name\" läuft in einer anderen tmux-Sitzung ($(_tmux_name "$sid")) — dort weiterarbeiten (Strg-b s)." >&2; return 1
+    fi
+    echo "Session \"$name\" läuft schon in tmux: Modell und Harness aus $spec wirken nicht, ich hänge mich an."
+    _tmux_wrap resume "$sid" "$name"; return
+  fi
+
+  local saved="$CLAU_MODEL" model backend
+  model_from_number "$mkey"; model="$CLAU_MODEL"; CLAU_MODEL="$saved"
+  case "$hkey" in
+    1) backend=claude ;; 2) backend=nano ;; 3) backend=opencode ;; 4) backend=atomic ;; 5) backend=pi ;;
+  esac
+  local hname; hname="$(_harness_label "$backend")"
+  if [[ "$backend" =~ ^(nano|atomic|pi)$ ]] && ! is_owl_model "$model"; then
+    echo "Schnellstart $spec: $hname läuft nicht mit dem Claude-Abo-Modell $model." >&2
+    echo "  $model mit Claude Code: clau $snr${mkey}1   ·   $hname mit einem owl-Modell, z.B.: clau ${snr}8$hkey (Coder 27B)" >&2
+    return 1
+  fi
+  if [[ "$sid" == *.json && "$backend" != "nano" ]]; then
+    echo "Schnellstart $spec: \"$name\" ist eine ${CLAU_NANO_NAME}-Session und geht nur mit Harness 2." >&2; return 1
+  fi
+  CLI_MODEL_OVERRIDE="$model"; CLI_BACKEND_OVERRIDE="$backend"
+  if [[ "$backend" != claude ]] && team_active; then
+    echo "Schnellstart $spec: Der Team-Modus braucht Claude Code (Harness 1)." >&2; return 1
+  fi
+  apply_timeout_for_model "$model"
+  echo "Schnellstart: Session $snr \"$name\" · $model · $hname"
+  run_resume_id "$sid"
+}
+
 interactive_start() {
   ensure_model
 
@@ -6593,14 +6648,13 @@ interactive_start() {
   team_on && tag+=", Team $(team_set)"
 
   # Sessions, die gerade in tmux laufen, kommen zuerst (alle), danach die neuesten bis insgesamt mindestens 3.
-  local recent=() l nhere=0 intmux=() others=() _sid8
+  local recent=() l nhere=0 intmux=() _sid8
   while IFS= read -r l; do
     ((nhere++)) || true
     IFS=$'\x1f' read -r _ _ _sid8 _ <<< "$l"
-    if _tmux_running "$_sid8"; then intmux+=("$l"); else others+=("$l"); fi
-  done < <(_here_sessions_scan)
-  recent=("${intmux[@]}")
-  for l in "${others[@]}"; do [[ "${#recent[@]}" -ge 3 ]] && break; recent+=("$l"); done
+    if _tmux_running "$_sid8"; then intmux+=("$l"); recent+=("$l")
+    elif [[ "${#recent[@]}" -lt 3 ]]; then recent+=("$l"); fi
+  done < <(_ordered_here_sessions)
   [[ "${#recent[@]}" -gt 9 ]] && recent=("${recent[@]:0:9}")
 
   echo
@@ -7160,7 +7214,11 @@ parse_args() {
         shift
         ;;
       --tmux-inner)
-        # intern: Start innerhalb der tmux-Sitzung (siehe _tmux_wrap)
+        # intern: Start innerhalb der tmux-Sitzung (siehe _tmux_wrap).
+        # Einmal-Wahl aus dem Startskript übernehmen und aus der Umgebung nehmen (nicht an Unteraufrufe vererben)
+        CLI_MODEL_OVERRIDE="${CLAU_TMUX_CLI_MODEL_OVERRIDE:-}"
+        CLI_BACKEND_OVERRIDE="${CLAU_TMUX_CLI_BACKEND_OVERRIDE:-}"
+        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE
         ACTION="tmux-inner"; TMUX_INNER_ACTION="${2:-resume}"; TMUX_INNER_SID="${3:-}"; TMUX_INNER_NAME="${4:-}"
         shift $(( $# < 4 ? $# : 4 ))
         ;;
@@ -7305,6 +7363,10 @@ parse_args() {
         print_help
         exit 1
         ;;
+      [1-9][0-9ab][1-5])
+        if [[ $# -eq 1 ]]; then ACTION="quick"; QUICK_SPEC="$1"; shift
+        else PROMPT_TEXT="$*"; HEADLESS=1; QUICK_TASK=1; break; fi
+        ;;
       *)
         # Kurzauftrag: clau "zeige mir alle Dateien im Home" -- alles ab hier
         # ist der Prompt, läuft wie --headless im aktuellen Ordner.
@@ -7360,6 +7422,9 @@ case "${ACTION}" in
     ;;
   compact)
     run_compact
+    ;;
+  quick)
+    run_quick_start "$QUICK_SPEC" || exit 1
     ;;
   import-md)
     run_import_md "$IMPORT_MD_FILE" || exit 1

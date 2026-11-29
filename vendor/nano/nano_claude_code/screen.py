@@ -107,6 +107,9 @@ class Screen:
         self.rows = 24
         self.cols = 80
         self.header: list[str] = []
+        # Standard: Der Kopf scrollt mit, die Scroll-Region beginnt in Zeile 1. Nur dann übernimmt das Terminal
+        # (SSH, auch durch tmux) herausgescrollte Zeilen in seinen Scrollback. NANO_FIXED_HEADER=1: Kopf bleibt stehen.
+        self.fixed_header = os.environ.get("NANO_FIXED_HEADER") == "1"
         self.info: dict = {}
         self.state = "idle"
         self.state_t0 = time.monotonic()
@@ -276,9 +279,9 @@ class Screen:
             except (ValueError, OSError):
                 pass
 
-    # Zeilen: Kopf 1..H | Region H+1..rows-5 | Arbeitsanzeige rows-4 | Linie rows-3 | Eingabe rows-2 | Linie rows-1 | Status rows
+    # Zeilen: (nur bei festem Kopf: Kopf 1..H) | Region bis rows-5 | Arbeitsanzeige rows-4 | Linie rows-3 | Eingabe rows-2 | Linie rows-1 | Status rows
     def _geom(self):
-        h = len(self.header)
+        h = len(self.header) if self.fixed_header else 0
         return h + 1, self.rows - 5, self.rows - 3, self.rows - 2, self.rows - 1, self.rows
 
     def _layout(self, clear: bool) -> None:
@@ -290,17 +293,23 @@ class Screen:
             if clear:
                 w("\033[2J")
             w("\033[r")
-            for n, line in enumerate(self.header, 1):
-                w(f"\033[{n};1H\033[2K{line}")
+            if self.fixed_header:
+                for n, line in enumerate(self.header, 1):
+                    w(f"\033[{n};1H\033[2K{line}")
             w(f"\033[{r1};1H\033[2K{c('─' * (self.cols - 1), GREY)}")
             w(f"\033[{rin};1H\033[2K{c('❯ ', BOLD, ACCENT)}")
             w(f"\033[{r2};1H\033[2K{c('─' * (self.cols - 1), GREY)}")
             self._last_status = None
             self._last_spin = None
             w(f"\033[{top};{bot}r\033[{top if clear else bot};1H")
+            first = clear and not self.fixed_header and self.hist == [""]
+            if first:                       # Start: Kopf als normale Ausgabe, scrollt mit dem Verlauf weg
+                for line in self.header:
+                    w(line + "\r\n")
+                    self._record(line + "\n")
             self.real.flush()
         self.draw_status()
-        if clear and (len(self.hist) > 1 or self.hist[0]):
+        if clear and not first and (len(self.hist) > 1 or self.hist[0]):
             self._repaint_region()      # nach Resize/Neuzeichnen den Verlauf wiederherstellen (sonst bleibt der Bereich leer)
         if self.queue or self._typed:
             self._draw_typeahead()
@@ -331,7 +340,7 @@ class Screen:
             return
         self._layout(clear=True)
 
-    # ── Verlauf zum Zurückblättern (tmux/Terminal behalten bei fester Eingabezeile keinen Scrollback) ──
+    # ── Verlauf zum Zurückblättern mit PgUp (auch für Terminals ohne eigenen Scrollback) ──
     def _record(self, s: str) -> None:
         h = self.hist
         for m in _TOK.finditer(s):
@@ -456,7 +465,7 @@ class Screen:
             try:        # Kopfzeile (Modell, forge on/off) nachziehen, wenn sich etwas geändert hat
                 with self.lock:
                     h0 = self.build_header()[0]
-                    if self.header and h0 != self.header[0]:
+                    if self.fixed_header and self.header and h0 != self.header[0]:
                         self.header[0] = h0
                         self.real.write(f"\0337\033[1;1H\033[2K{h0}\0338")
                         self.real.flush()
