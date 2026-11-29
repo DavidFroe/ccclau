@@ -13,7 +13,7 @@
   "clau.menu.main.switch_backend": "   h) Trocar harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
   "clau.menu.main.switch_model": "   w) Trocar modelo",
   "clau.menu.main.switch_user": "   u) Trocar usuário            (%s; aplica-se a todos os harnesses)",
-  "clau.menu.main.tmux_hint": "  ⧉ = rodando no tmux: o número anexa diretamente (desanexar: Ctrl-b d)",
+  "clau.menu.main.tmux_hint": "  ⧉ = no tmux: escolha o número e depois 1 para anexar (desanexar: Ctrl-b d)",
   "clau.menu.main.tmux_menu": "   t) Sessões tmux …             (%d em execução nesta máquina)",
   "clau.menu.main.tools_menu": "   x) Ferramentas, MCP, Skills …         (permissões para este diretório)",
   "clau.menu.remote.api": "  2) API HTTP (clau --api)     : %s  (%s)",

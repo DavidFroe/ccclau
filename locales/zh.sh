@@ -15,7 +15,7 @@ I18N_ZH["clau.menu.main.settings"]='   e) 设置 …              (框架、机�
 I18N_ZH["clau.menu.main.switch_backend"]='   h) 切换框架             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_ZH["clau.menu.main.switch_model"]='   w) 切换模型'
 I18N_ZH["clau.menu.main.switch_user"]='   u) 切换用户            (%s; 适用于所有框架)'
-I18N_ZH["clau.menu.main.tmux_hint"]='  ⧉ = 在 tmux 中运行: 数字直接连接 (断开: Ctrl-b d)'
+I18N_ZH["clau.menu.main.tmux_hint"]='  ⧉ = 正在 tmux 中运行:先选编号,再按 1 接入(分离:Ctrl-b d)'
 I18N_ZH["clau.menu.main.tmux_menu"]='   t) tmux 会话 …             (此机器上 %d 个运行中)'
 I18N_ZH["clau.menu.main.tools_menu"]='   x) 工具、MCP、技能 …         (此目录的权限)'
 I18N_ZH["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'

@@ -15,7 +15,7 @@ I18N_JA["clau.menu.main.settings"]='   e) 設定 …              (ハネス、�
 I18N_JA["clau.menu.main.switch_backend"]='   h) ハネスを変更             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_JA["clau.menu.main.switch_model"]='   w) モデルを変更'
 I18N_JA["clau.menu.main.switch_user"]='   u) ユーザーを変更            (%s; すべてのハネスに適用)'
-I18N_JA["clau.menu.main.tmux_hint"]='  ⧉ = tmuxで実行中: 番号で直接接続 (切断: Ctrl-b d)'
+I18N_JA["clau.menu.main.tmux_hint"]='  ⧉ = tmux で実行中: 番号を選び、1 で接続(切り離し: Ctrl-b d)'
 I18N_JA["clau.menu.main.tmux_menu"]='   t) tmuxセッション …             (このマシンで%d実行中)'
 I18N_JA["clau.menu.main.tools_menu"]='   x) ツール、MCP、スキル …         (このディレクトリの権限)'
 I18N_JA["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'

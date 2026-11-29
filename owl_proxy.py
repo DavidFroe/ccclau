@@ -257,6 +257,8 @@ def _parse_routes(spec):
 ROUTES = _parse_routes(os.environ.get("OWL_ROUTES", ""))
 # Direkt-Backends aus ~/.config/clau/backends.json (backends.py); OWL_ROUTES gewinnt.
 ROUTE_KEYS = {}
+EXTERN = {}          # Basis-URL -> Cloud-Anbieter (providers.py)
+EXTERN_MAX = {}      # Zielmodell -> Obergrenze max_tokens
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import backends as _backends
@@ -264,6 +266,9 @@ try:
         ROUTES.setdefault(_k, (_v["url"], _v["model"]))
         if _v["api_key"]:
             ROUTE_KEYS[_v["url"]] = _v["api_key"]
+        if _v.get("extern"):
+            EXTERN[_v["url"]] = _v["extern"]
+            EXTERN_MAX[_k] = _v.get("max_tokens") or 0
 except Exception as _e:  # fehlende/kaputte Datei darf den Proxy nie stoppen
     log(f"backends.json nicht geladen: {_e!r}")
 
@@ -272,6 +277,44 @@ def backend_for(target):
     """(Basis-URL, Modellname fürs Backend) für ein Zielmodell."""
     url, name = ROUTES.get(target, (OWL_BASE, None))
     return url, name or target
+
+
+def backend_headers(base):
+    """Header je Ziel. Fremde Anbieter bekommen nur den Key, nie Benutzer-/Projekt-Header."""
+    h = {"Content-Type": "application/json"}
+    if base not in EXTERN:
+        h.update({"X-OwlTrail-User": OWL_USER, **MAX_WAIT_HEADERS, **ACTIVITY_HEADERS})
+    if base in ROUTE_KEYS:
+        h["Authorization"] = "Bearer " + ROUTE_KEYS[base]
+    return h
+
+
+def anpassen_extern(payload, base, target):
+    """Eigenheiten fremder APIs; ändert nichts für lokale Ziele."""
+    anbieter = EXTERN.get(base)
+    if not anbieter:
+        return payload
+    p = dict(payload)
+    p.pop("compact", None)                       # QuiteQue-eigenes Feld
+    grenze = EXTERN_MAX.get(target) or 0
+    if grenze and (p.get("max_tokens") or 0) > grenze:
+        p["max_tokens"] = grenze
+    if anbieter == "openai":
+        # Reasoning-Modelle: max_completion_tokens statt max_tokens, nur Standard-Temperatur
+        if "max_tokens" in p:
+            p["max_completion_tokens"] = p.pop("max_tokens")
+        p.pop("temperature", None)
+    elif anbieter == "google":
+        # Gemini verlangt bei Tool-Aufrufen im Verlauf eine Gedanken-Signatur; die geht durch die
+        # Übersetzung verloren -> von Google dokumentierter Platzhalter.
+        msgs = []
+        for m in p.get("messages", []):
+            if m.get("tool_calls"):
+                skip = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+                m = {**m, "tool_calls": [{**t, "extra_content": skip} for t in m["tool_calls"]]}
+            msgs.append(m)
+        p["messages"] = msgs
+    return p
 
 
 # ── Laufzeit-Eskalation (eskalation.py), Default aus, per /_clau/eskalation steuerbar ──
@@ -919,17 +962,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
             for attempt in range(UEBERLAST_VERSUCHE + 1):
                 resp = requests.post(
                     f"{base}/chat/completions",
-                    json=oai_payload,
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-OwlTrail-User": OWL_USER,
-                        # Wie lange QuiteQue serverseitig auf diesen Request warten darf
-                        # (inkl. eines evtl. internen Retries bei Watchdog-Timeout),
-                        # etwas unter unserem eigenen Timeout.
-                        **MAX_WAIT_HEADERS,
-                        **ACTIVITY_HEADERS,
-                        **({"Authorization": "Bearer " + ROUTE_KEYS[base]} if base in ROUTE_KEYS else {}),
-                    },
+                    json=anpassen_extern(oai_payload, base, target),
+                    headers=backend_headers(base),
                     stream=stream,
                     timeout=REQUEST_TIMEOUT
                 )
@@ -1006,14 +1040,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 pl = dict(oai_payload)
                 pl["temperature"] = min(1.0, (pl.get("temperature") or 0.3) + 0.2)
                 return requests.post(
-                    f"{base}/chat/completions", json=pl, stream=True, timeout=REQUEST_TIMEOUT,
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-OwlTrail-User": OWL_USER,
-                        **MAX_WAIT_HEADERS,
-                        **ACTIVITY_HEADERS,
-                        **({"Authorization": "Bearer " + ROUTE_KEYS[base]} if base in ROUTE_KEYS else {}),
-                    })
+                    f"{base}/chat/completions", json=anpassen_extern(pl, base, target), stream=True, timeout=REQUEST_TIMEOUT,
+                    headers=backend_headers(base))
             def _retry_laenge():
                 # Denken hat das ganze Token-Limit aufgebraucht: kurz denken, direkt antworten.
                 pl = dict(oai_payload)
@@ -1033,14 +1061,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         msgs[0]["content"] += "\n\n" + hinweis
                 pl["messages"] = msgs
                 return requests.post(
-                    f"{base}/chat/completions", json=pl, stream=True, timeout=REQUEST_TIMEOUT,
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-OwlTrail-User": OWL_USER,
-                        **MAX_WAIT_HEADERS,
-                        **ACTIVITY_HEADERS,
-                        **({"Authorization": "Bearer " + ROUTE_KEYS[base]} if base in ROUTE_KEYS else {}),
-                    })
+                    f"{base}/chat/completions", json=anpassen_extern(pl, base, target), stream=True, timeout=REQUEST_TIMEOUT,
+                    headers=backend_headers(base))
             self._stream(resp, model_name, est_input_tokens, target, sse, retry_fn=_retry_leer, len_retry_fn=_retry_laenge)
         else:
             self._single(resp, model_name, est_input_tokens, target)

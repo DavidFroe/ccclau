@@ -13,7 +13,7 @@
   "clau.menu.main.switch_backend": "   h) تغيير الإطار             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
   "clau.menu.main.switch_model": "   w) تغيير النموذج",
   "clau.menu.main.switch_user": "   u) تغيير المستخدم            (%s; ينطبق على جميع الإطارات)",
-  "clau.menu.main.tmux_hint": "  ⧉ = يعمل في tmux: الرقم يربط مباشرة (فصل: Ctrl-b d)",
+  "clau.menu.main.tmux_hint": "  ⧉ = تعمل في tmux: اختر الرقم ثم 1 للاتصال (فصل: Ctrl-b d)",
   "clau.menu.main.tmux_menu": "   t) جلسات tmux …             (%d نشطة على هذا الجهاز)",
   "clau.menu.main.tools_menu": "   x) الأدوات، MCP، المهارات …         (الأذونات لهذا المجلد)",
   "clau.menu.remote.api": "  2) HTTP API (clau --api)     : %s  (%s)",

@@ -15,7 +15,7 @@ I18N_AR["clau.menu.main.settings"]='   e) الإعدادات …              (�
 I18N_AR["clau.menu.main.switch_backend"]='   h) تغيير الإطار             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_AR["clau.menu.main.switch_model"]='   w) تغيير النموذج'
 I18N_AR["clau.menu.main.switch_user"]='   u) تغيير المستخدم            (%s; ينطبق على جميع الإطارات)'
-I18N_AR["clau.menu.main.tmux_hint"]='  ⧉ = يعمل في tmux: الرقم يربط مباشرة (فصل: Ctrl-b d)'
+I18N_AR["clau.menu.main.tmux_hint"]='  ⧉ = تعمل في tmux: اختر الرقم ثم 1 للاتصال (فصل: Ctrl-b d)'
 I18N_AR["clau.menu.main.tmux_menu"]='   t) جلسات tmux …             (%d نشطة على هذا الجهاز)'
 I18N_AR["clau.menu.main.tools_menu"]='   x) الأدوات، MCP، المهارات …         (الأذونات لهذا المجلد)'
 I18N_AR["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'

@@ -15,7 +15,7 @@ I18N_TR["clau.menu.main.settings"]='   e) Ayarlar …              (harness, bot
 I18N_TR["clau.menu.main.switch_backend"]='   h) Harness değiştir             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_TR["clau.menu.main.switch_model"]='   w) Model değiştir'
 I18N_TR["clau.menu.main.switch_user"]='   u) Kullanıcı değiştir            (%s; tüm harness'\''ler için geçerli)'
-I18N_TR["clau.menu.main.tmux_hint"]='  ⧉ = tmux'\''te çalışıyor: numara doğrudan bağlanır (ayır: Ctrl-b d)'
+I18N_TR["clau.menu.main.tmux_hint"]='  ⧉ = tmux içinde çalışıyor: numarayı seçin, ardından 1 bağlanır (ayrılma: Ctrl-b d)'
 I18N_TR["clau.menu.main.tmux_menu"]='   t) tmux oturumları …             (bu makinede %d çalışıyor)'
 I18N_TR["clau.menu.main.tools_menu"]='   x) Araçlar, MCP, Beceriler …         (bu dizin için izinler)'
 I18N_TR["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'

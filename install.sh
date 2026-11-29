@@ -58,5 +58,11 @@ echo
 echo "==> Führe clau --install aus (Symlink + Abhängigkeiten) ..."
 bash "$TARGET_DIR/clau.sh" --install
 
+# Anbieter/API-Keys abfragen -- nur mit Terminal (bei "curl | bash" ist stdin die Pipe, daher /dev/tty)
+PROV_CONF="${CLAU_PROVIDERS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/providers.json}"
+if [[ "${CLAU_SKIP_SETUP:-0}" != "1" && ! -f "$PROV_CONF" ]] && { : </dev/tty; } 2>/dev/null; then
+  python3 "$TARGET_DIR/providers.py" setup </dev/tty || echo "    Einrichtung übersprungen — später: clau --setup-providers"
+fi
+
 echo
 echo "==> Fertig. 'clau' ist einsatzbereit (ggf. Shell neu starten wegen PATH)."
