@@ -13,7 +13,7 @@
   "clau.menu.main.switch_backend": "   h) Змінити harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
   "clau.menu.main.switch_model": "   w) Змінити модель",
   "clau.menu.main.switch_user": "   u) Змінити користувача            (%s; для всіх harness'ів)",
-  "clau.menu.main.tmux_hint": "  ⧉ = працює в tmux: номер підключається напряму (від'єднатися: Ctrl-b d)",
+  "clau.menu.main.tmux_hint": "  ⧉ = працює в tmux: виберіть номер, потім 1 — під’єднатися (від’єднання: Ctrl-b d)",
   "clau.menu.main.tmux_menu": "   t) Сесії tmux …             (%d активних на цьому комп'ютері)",
   "clau.menu.main.tools_menu": "   x) Інструменти, MCP, Навички …         (дозвіли для цієї папки)",
   "clau.menu.remote.api": "  2) HTTP API (clau --api)     : %s  (%s)",

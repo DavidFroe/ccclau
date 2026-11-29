@@ -1,15 +1,17 @@
 # ccclau
 
-Wrapper für Claude Code, nano und eigene Modelle via QuiteQue (opencode wird mitinstalliert).
+Wrapper für Claude Code, nano und weitere Modelle: Claude-Abo oder API-Key, OpenRouter, OpenAI, Google Gemini,
+Qwen Token Plan, Alibaba und eigene Modelle via QuiteQue (opencode wird mitinstalliert).
 
 ## Features
 
 - **Modell pro Projektordner** in `.clau.conf` speichern
 - **Session-Auswahl** beim Start (Resume-Picker, neue Session, feste Session-ID)
 - **Zwei Backends**:
-  - **Claude Code** (agentisch) — `haiku` (4.5), `sonnet` (5.5), `opus` (5.5), `fable` (5)
+  - **Claude Code** (agentisch) — `haiku` (5.5), `sonnet` (5.5), `opus` (5.5), `fable` (5.1)
   - **QuiteQue** (lokale/cloud-Modelle) — `owl:<ID>` (z.B. `owl:120` = PropellerA)
-- **Standard**: Modell `sonnet` (Sonnet 5.5), Autonomie-Level `0` (vollautomatisch/durchlaufen)
+- **Eigene Anbieter** ohne QuiteQue, über API-Key (siehe „Anbieter und API-Keys“)
+- **Standard**: Modell laut Anbieter-Einrichtung (Vorschlag `sonnet`), ohne Einrichtung `owl:222` (QuiteQue); Autonomie-Level `0` (vollautomatisch/durchlaufen)
 - **opencode** wird beim `--install` automatisch mitinstalliert (eigenständiges Tool, spricht QuiteQue direkt im OpenAI-Format)
 - **Pre-Flight-Check**: Session-Größe vs. Modell-Context-Window vor Start
 - **Auto-Compact**: Konfigurierbarer Threshold (Prozent oder festes Token-Limit)
@@ -23,6 +25,14 @@ Wrapper für Claude Code, nano und eigene Modelle via QuiteQue (opencode wird mi
 - **Fernsteuerung** (`clau --api`, Default aus): HTTP-Schnittstelle für Rollen-Sessions (teamleiter/planer/tester)
 - **Python-GUI** (`clau --gui`, tkinter): Config, Modellwechsel, Session-Liste (fortsetzen/umbenennen/exportieren/löschen) und tmux-Panel
 - **Offline-Betrieb** (`CLAU_OFFLINE=1`): kein Update-Check, keine Websuche, keine Netz-Installation
+
+## Session-Menü
+
+Eine Session aus der Liste öffnet immer zuerst das Session-Menü, auch wenn sie in tmux läuft (dort hängt `1` sich an).
+
+- **Größe:** Tokens und Anteil am Kontextfenster; ab 150k (`CLAU_BIG_SESSION`) oder 60 % wird Komprimieren empfohlen.
+- **Komprimieren:** über QuiteQue (neue Session) oder mit `/compact` von Claude Code (ohne QuiteQue).
+- **Läuft im Hintergrund:** clau fragt: einsteigen (`claude attach`), beenden und fortsetzen, oder Kopie abzweigen.
 
 ## Installation
 
@@ -55,6 +65,27 @@ git clone git@github.com:DavidFroe/ccclau.git ~/ccclau
 ~/ccclau/clau.sh --install
 ```
 
+### Anbieter und API-Keys
+
+`install.sh` fragt beim ersten Mal die Anbieter ab; später jederzeit mit `clau --setup-providers`
+(oder im Modellmenü `w` → `k`). QuiteQue ist dafür nicht nötig.
+
+| Anbieter | Zugang | Modell-ID | Vorschläge |
+|---|---|---|---|
+| Anthropic | Claude-Abo (Standard) oder API-Key | `sonnet`, `opus`, … | Sonnet |
+| OpenRouter | API-Key | `owl:or-…` | DeepSeek V4.1 Flash, DeepSeek V4 Pro, Kimi K3 |
+| OpenAI | API-Key | `owl:oa-…` | GPT-6.1 Sol, GPT-6 Luna |
+| Google Gemini | API-Key | `owl:gg-…` | Gemini 3.8 Flash, Gemini 3.1 Pro |
+| Qwen Token Plan | Plan-Key | `owl:qp-…` | Qwen3.8 Max/Flash |
+| Alibaba Model Studio | API-Key | `owl:al-…` | Qwen3.8 Max/Flash |
+
+ChatGPT- und Gemini-Abos werden nicht unterstützt, nur deren API-Keys.
+
+- **Wechseln:** `clau` → `w` → `2` (Sonnet) bzw. `p1`, `p2`, … (eigene Anbieter). Eine laufende Session
+  wechselt das Modell beim nächsten Start (Session wählen → `w`).
+- **Keys** liegen in `~/.config/clau/providers.json` (chmod 600). An fremde Anbieter schickt der Proxy
+  nur den Key, keine Benutzer- oder Projekt-Header.
+
 ## Verwendung
 
 ```bash
@@ -63,11 +94,13 @@ clau --new                    # Neue Session
 clau --list                   # Resume-Picker
 clau --resume ID              # Bestimmte Session fortsetzen (ohne ID = Picker)
 clau --compact                # Session extern komprimieren (QuiteQue) + fortsetzen
-clau -m fable                 # Mit Claude Fable 5 starten
-clau -m opus                  # Mit Claude Opus 5 starten
+clau -m fable                 # Mit Claude Fable 5.1 starten
+clau -m opus                  # Mit Claude Opus 5.5 starten
 clau -m owl:120               # Mit eigenem Modell (QuiteQue) starten
 clau --headless -p "Prompt"   # Headless-Modus
 clau --current                # Aktuelle Config anzeigen
+clau --setup-providers        # Anbieter/API-Keys einrichten
+clau -m owl:or-kimi-k3        # Mit Modell eines eigenen Anbieters starten
 clau --git-up                 # Commit & Push
 clau --doctor                 # Claude Code prüfen (claude doctor), auch Einstellungen → 7 und GUI
 clau --claude-update          # Claude Code aktualisieren (claude update), Einstellungen → 8

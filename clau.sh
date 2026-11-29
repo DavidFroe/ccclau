@@ -452,6 +452,9 @@ with open(sf) as f:
         except Exception:
             continue
         rows.append(d)
+        if d.get('subtype') == 'compact_boundary':
+            last_in = (d.get('compactMetadata') or {}).get('postTokens') or 0
+            last_cache_read = last_cache_creation = 0
         u = (d.get('message') or {}).get('usage') or {}
         if u:
             last_in = u.get('input_tokens', 0) or 0
@@ -1186,6 +1189,7 @@ _tg_claude_turn() {  # $1=thread $2=dir $3=sid $4=prompt
   local -a args=(-p "$prompt" --output-format json --dangerously-skip-permissions)
   [[ -n "$sid" ]] && args=(--resume "$sid" "${args[@]}")
   local raw
+  _anthropic_key_env
   raw="$(cd "$dir" && CLAU_TG_SUPPRESS=1 claude "${args[@]}" 2>&1)" || true
   local parsed result newsid
   parsed="$(printf '%s' "$raw" | python3 -c '
@@ -2160,7 +2164,7 @@ run_owl_via_claude() {
   # Tool-Blocking: generiert/aktualisiert .claude/settings.json
   apply_tool_blocking
 
-  echo "Starte owlAPI-Proxy für Modell $owl_id ..."
+  echo "Starte Proxy für Modell $owl_id ..."
   if team_active; then
     echo "Team-Modus: Teamleiter owl-$(team_lead_model), Ausführer owl-$(team_exec_model) (max. $(_team_exec_slots) parallel, bis ${CLAU_TEAM_MAX_AGENTS:-5} Agenten, Subagenten: $(team_pi_active && echo "pi ($(_team_pi_bin))" || echo "Claude Code"))"
   fi
@@ -2174,7 +2178,8 @@ run_owl_via_claude() {
   # (_owl_cc_model); die eigentliche Compact-Grenze kommt aus
   # _apply_compact_window. CLAUDE_CODE_MAX_CONTEXT_TOKENS wirkt bei bekannten
   # Modellnamen nur zusammen mit DISABLE_COMPACT -- hier also nicht nutzbar.
-  echo "Claude Code → Proxy :${port} → QuiteQue (Modell $owl_id${cw:+, ctx=$cw})"
+  local ziel="QuiteQue"; _is_provider_model "$owl_id" && ziel="Cloud-Anbieter"
+  echo "Claude Code → Proxy :${port} → ${ziel} (Modell $owl_id${cw:+, ctx=$cw})"
   if [[ -n "$cw" && "$cw" -lt 200000 ]]; then
     echo "Hinweis: Modell $owl_id hat nur $cw Token Kontext."
     echo "         Bei langen Sessions regelmäßig /compact aufrufen,"
@@ -2641,7 +2646,13 @@ choose_tools_menu() {
 }
 
 # Startet ein owl-Modell mit der gewählten CLI-Engine (nano oder Claude Code).
+# 0 = Modell eines eigenen Anbieters (providers.py), IDs wie or-…, oa-…
+_is_provider_model() { [[ "${1:-}" =~ ^(or|oa|gg|qp|al)- ]]; }
+
 _run_owl() {
+  if _is_provider_model "$1" && ! curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" 2>/dev/null; then
+    local CLAU_WEBSEARCH=0   # die Websuche läuft über QuiteQue
+  fi
   if [[ "$(effective_backend)" == "nano" ]]; then
     _nano_or_claude "$@"
   else
@@ -2719,7 +2730,7 @@ run_owl_headless_via_claude() {
   fi
   export BASH_MAX_TIMEOUT_MS="${CLAU_TIMEOUT_MAX:-7200000}"
 
-  echo "Claude Code headless → Proxy :${port} → QuiteQue (Modell $owl_id${cw:+, ctx=$cw})"
+  echo "Claude Code headless → Proxy :${port} → $(_is_provider_model "$owl_id" && echo Cloud-Anbieter || echo QuiteQue) (Modell $owl_id${cw:+, ctx=$cw})"
   if [[ -n "$cw" && "$cw" -lt 200000 ]]; then
     echo "Hinweis: Modell $owl_id hat $cw Token Kontext."
   fi
@@ -2806,6 +2817,8 @@ load_config() {
     CLAU_WEBSEARCH=0
     export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
   fi
+  # Startmodell aus der Anbieter-Einrichtung (providers.py), sonst wie bisher owl:222
+  [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
   : "${CLAU_MODEL_FAVS:=120 350 351 41 42 46 382 399 45 513}"
@@ -3195,6 +3208,7 @@ Verwendung (interaktiv):
   clau --model N                  Setzt das Standardmodell (1=haiku, 2=sonnet, 3=opus5.5, 4=fable)
   clau --take ID                  Merkt sich eine feste Session-ID für dieses Verzeichnis
   clau --forget                   Entfernt die gemerkte Session-ID
+  clau --setup-providers          Anbieter/API-Keys einrichten (OpenRouter, OpenAI, Gemini, Qwen, Alibaba, Anthropic)
   clau --current                  Zeigt aktuelle Session/Model-Config
   clau --gui                      Grafische Oberfläche (tkinter): Config, Modell, Sessions, tmux
   clau --api                      Fernsteuerung (HTTP, CLAU_API_BIND) im Vordergrund starten
@@ -3493,12 +3507,39 @@ choose_model_interactive() {
     rows+=("$line")
   done < <(_owl_models_tsv 2>/dev/null)
 
+  # Eigene Anbieter (providers.py): Auswahl p1, p2, …; ohne erreichbare owlAPI entfällt deren Block
+  local prov=() pid pname pctx pmodel
+  while IFS= read -r line; do [[ -n "$line" ]] && prov+=("$line"); done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
+  local owl_da=1
+  [[ "${#rows[@]}" -eq 0 && "${#prov[@]}" -gt 0 ]] && owl_da=0
+  # Anbieter-Modelle stehen im eigenen Block, nicht zusätzlich in der owlAPI-Liste
+  if [[ "${#prov[@]}" -gt 0 ]]; then
+    local keep=() pl
+    for line in "${rows[@]}"; do
+      for pl in "${prov[@]}"; do [[ "${pl%%$'\t'*}" == "${line%%$'\t'*}" ]] && continue 2; done
+      keep+=("$line")
+    done
+    rows=("${keep[@]}")
+    [[ "${#rows[@]}" -eq 0 ]] && owl_da=0
+  fi
+
   local show_more=0
   while true; do
     echo
     echo "Modell wählen:"
     echo "  --- Claude Code mit Claude-Abo ---"
     _print_cols 38 "1) haiku   Haiku 5.5" "2) sonnet  Sonnet 5.5 1M" "3) opus    Opus 5.5 1M" "4) fable   Fable 5.1"
+    if [[ "${#prov[@]}" -gt 0 ]]; then
+      echo "  --- Eigene Anbieter (API-Key) ---"
+      local pi=1
+      for line in "${prov[@]}"; do
+        IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
+        printf '  %-4s %-34.34s %5s  %s\n' "p$pi)" "$pmodel" "$((pctx / 1000))k" "$pname"
+        pi=$((pi + 1))
+      done
+    fi
+    echo "  k) Anbieter/API-Keys einrichten"
+    if [[ "$owl_da" -eq 1 ]]; then
     echo "  --- Lokal (PropellerA, gratis) + Free-Plan, via owlAPI ---"
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' "" "Name" "ID" "Ctx" "Sessions" "Info"
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' \
@@ -3560,9 +3601,15 @@ choose_model_interactive() {
       echo "  m) weniger  (zurück zu den häufig genutzten)"
     fi
     echo "  o) owlAPI-ID direkt eingeben"
-    printf "Auswahl [1-9, a, b, 0, owl-ID, m, o, Enter=9]: "
+    fi
+    local dflt=9; [[ "$owl_da" -eq 1 ]] || dflt=2
+    if [[ "$owl_da" -eq 1 ]]; then
+      printf "Auswahl [1-9, a, b, 0, p<Nr>, owl-ID, k, m, o, Enter=%s]: " "$dflt"
+    else
+      printf "Auswahl [1-4, p<Nr>, k, Enter=%s]: " "$dflt"
+    fi
     local choice; read -r choice
-    choice="${choice:-9}"
+    choice="${choice:-$dflt}"
 
     case "$choice" in
       1) CLAU_MODEL="haiku"; break ;;
@@ -3571,6 +3618,15 @@ choose_model_interactive() {
       4) CLAU_MODEL="fable"; break ;;
       5|6|7|a|A|b|B|8|9|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
       m|M) show_more=$((1 - show_more)); continue ;;
+      k|K)
+        python3 "$CLAU_DIR/providers.py" setup || true
+        choose_model_interactive; return ;;
+      p[1-9]|p[1-9][0-9])
+        local pn="${choice#p}"
+        if [[ "$pn" -le "${#prov[@]}" ]]; then
+          line="${prov[$((pn - 1))]}"; CLAU_MODEL="owl:${line%%$'\t'*}"; break
+        fi
+        echo "Ungültige Auswahl." ;;
       o|O)
         printf "owlAPI-Modell-ID: "
         local tmp_id; read -r tmp_id
@@ -4489,8 +4545,15 @@ _claude_exec_check() {
 
 # claude starten (ersetzt "exec claude"): scheitert schon der Start (126 = nicht ausführbar, 127 = nicht gefunden),
 # wird die Ursache gezeigt und die Reparatur angeboten, danach startet claude erneut. Sonst Rückgabewert von claude.
+_anthropic_key_env() {
+  local k; k="$(python3 "$CLAU_DIR/providers.py" anthropic-key 2>/dev/null || true)"
+  [[ -n "$k" ]] && export ANTHROPIC_API_KEY="$k"
+  return 0
+}
+
 _exec_claude() {
   local rc=0 t0=$SECONDS
+  _anthropic_key_env
   claude "$@" || rc=$?       # set -e: Rückgabewert bewusst abfangen
   # 126/127: nicht startbar. Exit 1 innerhalb von 3 s: möglicherweise unvollständige Installation (Postinstall fehlt)
   if [[ $rc -eq 126 || $rc -eq 127 ]] || { [[ $rc -eq 1 ]] && (( SECONDS - t0 < 3 )) && ! claude --version >/dev/null 2>&1; }; then
@@ -4930,6 +4993,87 @@ run_import_md() {
 # Listet die letzten Sessions im aktuellen Projekt mit Größe/Token-Schätzung
 # und Inhalts-Vorschau, lässt eine auswählen, und fragt dann: fortsetzen
 # oder komprimieren (auf genau dieser gewählten Datei, nicht "die neueste").
+# Läuft die Session $1 als Hintergrund-Session von Claude Code? Gibt "<Kurz-ID> <Status>" aus, sonst Rückgabe 1.
+_bg_session_info() {
+  command -v claude >/dev/null 2>&1 || return 1
+  local json; json="$(timeout 15 claude agents --json </dev/null 2>/dev/null)" || return 1
+  python3 -c '
+import json, sys
+try:
+    for a in json.loads(sys.argv[1]):
+        if a.get("sessionId") == sys.argv[2] and a.get("kind") == "background" and a.get("pid"):
+            print(a.get("id") or sys.argv[2][:8], a.get("status") or a.get("state") or "?")
+            sys.exit(0)
+except Exception:
+    pass
+sys.exit(1)' "$json" "$1"
+}
+
+# Vor dem Fortsetzen: Claude Code öffnet eine Hintergrund-Session kein zweites Mal.
+# Rückgabe 0 = weiter fortsetzen (ggf. RESUME_FORK=1), 1 = abbrechen. "Einsteigen" kehrt nicht zurück.
+_handle_background_session() {
+  local sid="$1" info id st a
+  info="$(_bg_session_info "$sid")" || return 0
+  read -r id st <<< "$info"
+  echo
+  echo "Diese Session läuft im Hintergrund (${id}, Status: ${st})."
+  if [[ ! -t 0 ]]; then
+    echo "  Einsteigen: claude attach $id    Beenden: claude stop $id" >&2
+    return 1
+  fi
+  echo "  1) Einsteigen (claude attach) — Modell bleibt wie gestartet      [Enter]"
+  echo "  2) Beenden und mit $(_model_label "$(effective_model)") fortsetzen"
+  [[ "$st" == "busy" ]] && echo "     Achtung: sie arbeitet gerade, Beenden bricht das ab."
+  echo "  3) Kopie abzweigen — das Original läuft weiter"
+  echo "  0) Zurück"
+  printf "Auswahl [0-3, Enter=1]: "
+  _flush_input
+  read -r a || return 1
+  case "${a:-1}" in
+    1) local rc=0; claude attach "$id" || rc=$?; exit "$rc" ;;
+    2) if ! claude stop "$id"; then echo "✗ Beenden fehlgeschlagen." >&2; return 1; fi
+       local i; for i in 1 2 3 4 5 6 7 8 9 10; do _bg_session_info "$sid" >/dev/null || return 0; sleep 1; done
+       echo "✗ Die Session läuft noch — bitte gleich erneut versuchen." >&2; return 1 ;;
+    3) RESUME_FORK=1; return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Liegengebliebene Eingaben verwerfen (doppeltes Enter, Terminal-Antworten wie "62;22c"), damit sie
+# nicht ungesehen das nächste Menü beantworten.
+_flush_input() {
+  [[ -t 0 ]] || return 0
+  local _junk
+  while read -r -s -t 0.05 -n 1000 _junk; do :; done
+  return 0
+}
+
+# Kontextfenster des für diesen Start gewählten Modells; leer = unbekannt
+_menu_context_window() {
+  local m; m="$(effective_model)"
+  if is_owl_model "$m"; then owl_context_window "$(owl_model_id "$m")"
+  elif [[ "$m" == "sonnet" || "$m" == "opus" ]]; then
+    [[ "${CLAU_CC_1M:-1}" == "1" ]] && echo 1000000 || echo 200000
+  fi
+}
+
+# Größen-Zeile fürs Session-Menü ($1 = Tokens). Setzt SA_BIG=1, wenn Komprimieren sinnvoll ist.
+_session_size_line() {
+  local tok="${1:-0}" cw pct="" txt
+  [[ "$tok" =~ ^[0-9]+$ ]] || tok=0
+  SA_BIG=0
+  if [[ "$tok" -ge 1000 ]]; then txt="~$(( tok / 1000 ))k Tokens"; else txt="~$tok Tokens"; fi
+  cw="$(_menu_context_window)"
+  if [[ "$cw" =~ ^[0-9]+$ && "$cw" -gt 0 ]]; then
+    pct=$(( tok * 100 / cw ))
+    txt+=" = ${pct} % von $(( cw / 1000 ))k ($(_model_label "$(effective_model)"))"
+  fi
+  [[ "$tok" -ge "${CLAU_BIG_SESSION:-150000}" || ( -n "$pct" && "$pct" -ge 60 ) ]] && SA_BIG=1
+  echo "  Größe:   $txt"
+  [[ "$SA_BIG" -eq 1 ]] && echo "  ⚠ Große Session: jede Anfrage schickt das alles mit — 2) Komprimieren empfohlen."
+  return 0
+}
+
 # Aktionen für eine Session ($1 = Scan-Zeile). Läuft im Ordner der Session
 # (Claude löst --resume gegen den Bucket des Arbeitsordners auf).
 session_action_menu() {
@@ -4946,12 +5090,17 @@ session_action_menu() {
   local cur; cur="$(_current_model_spec)"
   echo
   echo "Session: $name   (${sid:0:8}…, ${cwd/#$HOME/\~})"
-  echo "  Zuletzt: $(_model_label "$model") · $(_rel_time "$epoch") · ~${tokens:-0} Tokens"
+  echo "  Zuletzt: $(_model_label "$model") · $(_rel_time "$epoch")"
+  _session_size_line "${tokens:-0}"
   [[ -n "$preview" && "$preview" != "$name" ]] && echo "  Start:   \"${preview:0:70}\""
   [[ -s "$(_usage_dir)/${sid%.json}.jsonl" ]] && _usage_report "$sid"
+  local in_tmux=0 bg=""
+  _tmux_running "$sid" && in_tmux=1
+  [[ "$sid" != *.json && "$in_tmux" -eq 0 ]] && bg="$(_bg_session_info "$sid" || true)"
+  [[ -n "$bg" ]] && echo "  ⚑ Läuft gerade im Hintergrund (${bg%% *}) — bei Fortsetzen wird gefragt."
   echo
   echo "  1) Fortsetzen                      [Enter]"
-  echo "  2) Komprimieren (custom-compact über QuiteQue) und fortsetzen"
+  echo "  2) Komprimieren und fortsetzen"
   echo "  3) Umbenennen"
   echo "  4) Als Markdown exportieren"
   echo "  5) Löschen (unwiderruflich!)"
@@ -4962,7 +5111,8 @@ session_action_menu() {
   echo "  w) Modell nur für diesen Start wählen    (jetzt: $(_model_label "$(_current_model_spec)"))"
   echo "  0) Zurück"
   printf "Auswahl [0-8, h, w, Enter=1]: "
-  local action; read -r action
+  _flush_input
+  local action; read -r action || return 0
   # 6 (tmux fixieren) ist eine Meta-Einstellung in .clau-session-meta.json und berührt die
   # Session-Datei nicht → geht auch für ${CLAU_NANO_NAME}-Sessions (run_resume_id hängt sie an).
   if [[ "$sid" == *.json && ! "${action:-1}" =~ ^([16hHwW])$ ]]; then
@@ -4983,6 +5133,8 @@ session_action_menu() {
       session_action_menu "$1"
       ;;
     1)
+      # Läuft schon in tmux: nur anhängen, Harness-/Modellfragen wären wirkungslos
+      if [[ "$in_tmux" -eq 1 && -z "${TMUX:-}" ]]; then _tmux_wrap resume "$sid" "$name" || true; fi
       local _ob0="$CLI_BACKEND_OVERRIDE" _om0="$CLI_MODEL_OVERRIDE"
       # Engine weicht ab → fragen (wie beim Modell), womit fortgesetzt wird
       local old_eng; old_eng="$(_session_engine_get "$sid")"
@@ -5016,19 +5168,44 @@ session_action_menu() {
       run_resume_id "$sid"
       ;;
     2)
-      local sum_id="121"
-      is_owl_model "$(effective_model)" && sum_id="$(owl_model_id "$(effective_model)")"
-      echo "Komprimiere ${sid:0:8}… (Zusammenfassung mit owl:$sum_id) ..."
-      local sf; sf="$(_session_file_for_id "$sid" 2>/dev/null)"
-      local new_id; new_id="$(_compact_session_file "$sf" "$sum_id")"
-      if [[ -n "$new_id" ]]; then
-        echo "✓ Komprimiert → neue Session: $new_id"
-        _set_session_title "$proj_dir" "$new_id" "$name (komprimiert)"
-        run_resume_id "$new_id"
-      else
-        echo "✗ Komprimieren fehlgeschlagen." >&2
-        return 1
+      if [[ "$in_tmux" -eq 1 ]]; then
+        echo "Die Session läuft in tmux — dort /compact eingeben (1 hängt sich an)."
+        session_action_menu "$1"; return
       fi
+      local sum_id="121"
+      if is_owl_model "$(effective_model)" && ! _is_provider_model "$(owl_model_id "$(effective_model)")"; then
+        sum_id="$(owl_model_id "$(effective_model)")"
+      fi
+      local qq=0 how def=b
+      curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" 2>/dev/null && { qq=1; def=a; }
+      echo
+      echo "  Komprimieren (~$(( ${tokens:-0} / 1000 ))k Tokens):"
+      [[ "$qq" -eq 1 ]] && echo "    a) über QuiteQue (owl:$sum_id) — neue Session, Original bleibt$([[ "$def" == a ]] && echo "   [Enter]")"
+      echo "    b) mit /compact von Claude Code ($(_model_label "$(effective_model)"), verbraucht dessen Tokens)$([[ "$def" == b ]] && echo "   [Enter]")"
+      echo "    0) Zurück"
+      printf "  Auswahl: "
+      read -r how || return 0
+      case "${how:-$def}" in
+        b|B)
+          if _ext_engine || [[ "$(effective_backend)" == "nano" ]]; then
+            echo "/compact geht nur mit dem Harness claude (Taste h)."; session_action_menu "$1"; return
+          fi
+          RESUME_COMPACT=1; run_resume_id "$sid" ;;
+        a|A)
+          [[ "$qq" -eq 1 ]] || { echo "QuiteQue ist nicht erreichbar."; session_action_menu "$1"; return; }
+          echo "Komprimiere ${sid:0:8}… (Zusammenfassung mit owl:$sum_id) ..."
+          local sf; sf="$(_session_file_for_id "$sid" 2>/dev/null)"
+          local new_id; new_id="$(_compact_session_file "$sf" "$sum_id")"
+          if [[ -n "$new_id" ]]; then
+            echo "✓ Komprimiert → neue Session: $new_id"
+            _set_session_title "$proj_dir" "$new_id" "$name (komprimiert)"
+            run_resume_id "$new_id"
+          else
+            echo "✗ Komprimieren fehlgeschlagen." >&2
+            return 1
+          fi ;;
+        *) session_action_menu "$1" ;;
+      esac
       ;;
     3)
       printf "Neuer Name: "
@@ -5288,11 +5465,6 @@ choose_sessions_browser() {
           elif [[ "$psid" == pi:* || "$psid" == atomic:* || "$psid" == oc:* ]]; then
             ( _open_foreign_session "$pick" ) || true
           else
-            local _mn; IFS=$SEP read -r _ cwd _ _ _mn _ <<< "$pick"
-            if [[ -z "${TMUX:-}" ]] && _tmux_running "$psid"; then
-              [[ -d "$cwd" ]] && cd "$cwd"
-              _tmux_wrap resume "$psid" "$_mn" || true
-            fi
             session_action_menu "$pick"
           fi
         else
@@ -5345,6 +5517,8 @@ def block_chars(b):
 def estimate_tokens(rows):
     last = 0
     for d in rows:
+        if d.get('subtype') == 'compact_boundary':
+            last = (d.get('compactMetadata') or {}).get('postTokens') or 0
         u = (d.get('message') or {}).get('usage') or {}
         if u:
             last = (u.get('input_tokens', 0) or 0) + (u.get('cache_read_input_tokens', 0) or 0) \
@@ -6093,8 +6267,18 @@ run_resume_id() {
     ensure_model
     mdl="$(effective_model)"
   fi
-  ! _ext_engine && _session_meta_set "$rid" "$(_current_model_spec)"
-  if [[ -z "${TMUX:-}" ]] && { _tmux_running "$rid" || _session_tmux_get "$rid"; }; then
+  local fork_args=() prompt_args=()
+  if [[ "$(effective_backend)" == "claude" && "$rid" != *.json ]] && ! _tmux_running "$rid"; then
+    _handle_background_session "$rid" || { RESUME_FORK=""; RESUME_COMPACT=""; return 0; }
+  fi
+  [[ -n "${RESUME_FORK:-}" ]] && fork_args=(--fork-session)
+  [[ -n "${RESUME_COMPACT:-}" ]] && prompt_args=("/compact")
+  # Beim bloßen Anhängen an eine laufende tmux-Sitzung das gemerkte Modell nicht überschreiben
+  if ! _ext_engine && ! _tmux_running "$rid" && [[ -z "${RESUME_FORK:-}" ]]; then
+    _session_meta_set "$rid" "$(_current_model_spec)"
+  fi
+  # Abzweigen und /compact laufen direkt (die Wahl ginge im tmux-Startskript verloren)
+  if [[ -z "${TMUX:-}" && -z "${RESUME_FORK:-}${RESUME_COMPACT:-}" ]] && { _tmux_running "$rid" || _session_tmux_get "$rid"; }; then
     _tmux_wrap resume "$rid" "$(_get_session_title "$(_claude_projects_dir)/$(_project_hash_for)" "$rid")" || true
   fi
   if _ext_engine; then
@@ -6120,7 +6304,8 @@ run_resume_id() {
     return
   fi
   if is_owl_model "$mdl"; then
-    _run_owl "$(owl_model_id "$mdl")" --resume "$rid"
+    RESUME_FORK=""; RESUME_COMPACT=""
+    _run_owl "$(owl_model_id "$mdl")" --resume "$rid" "${fork_args[@]}" "${prompt_args[@]}"
     return
   fi
   echo "Setze Session $rid fort (Modell: $mdl, Autonomie: $(interaction_label)) ..."
@@ -6134,7 +6319,8 @@ run_resume_id() {
   _team_cc_args_fill
   # shellcheck disable=SC2086
   _reset_cc_context_env
-  _exec_claude --resume "$rid" --model "$(claude_cli_model "$mdl")" $extra "${api_args[@]}" "${API_PROMPT_ARGS[@]}" "${TEAM_CC_ARGS[@]}"
+  # prompt_args direkt hinter die Session-ID: dahinter folgen Optionen mit beliebig vielen Werten
+  _exec_claude --resume "$rid" "${prompt_args[@]}" "${fork_args[@]}" --model "$(claude_cli_model "$mdl")" $extra "${api_args[@]}" "${API_PROMPT_ARGS[@]}" "${TEAM_CC_ARGS[@]}"
 }
 
 # Custom-Compact: komprimiert die aktuelle Session extern via QuiteQue (cc_compact.py)
@@ -6180,6 +6366,7 @@ run_compact() {
 }
 
 build_headless_cmd() {
+  _anthropic_key_env
   local mdl
   mdl="$(effective_model)"
   _reset_cc_context_env
@@ -6440,12 +6627,6 @@ interactive_start() {
   case "${c:-n}" in
     [1-9])
       if [[ "$c" -le "${#recent[@]}" ]]; then
-        local _msid _mname
-        IFS=$'\x1f' read -r _ _ _msid _ _mname _ <<< "${recent[$((c-1))]}"
-        # Läuft die Session schon in tmux: direkt anhängen, ohne Aktionsmenü
-        if [[ -z "${TMUX:-}" ]] && _tmux_running "$_msid"; then
-          _tmux_wrap resume "$_msid" "$_mname" || true
-        fi
         session_action_menu "${recent[$((c-1))]}"
       fi
       interactive_start ;;
@@ -6801,6 +6982,10 @@ parse_args() {
       --self-update)
         self_update
         exit 0
+        ;;
+      --setup-providers)
+        local _prc=0; python3 "$CLAU_DIR/providers.py" setup || _prc=$?
+        exit "$_prc"
         ;;
       --doctor)
         claude_doctor

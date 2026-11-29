@@ -15,7 +15,7 @@ I18N_HI["clau.menu.main.settings"]='   e) सेटिंग्स …          
 I18N_HI["clau.menu.main.switch_backend"]='   h) हार्नेस बदलें             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_HI["clau.menu.main.switch_model"]='   w) मॉडल बदलें'
 I18N_HI["clau.menu.main.switch_user"]='   u) उपयोगकर्ता बदलें            (%s; सभी हार्नेस पर लागू)'
-I18N_HI["clau.menu.main.tmux_hint"]='  ⧉ = tmux में चल रहा है: संख्या सीधे जोड़ती है (अलग करें: Ctrl-b d)'
+I18N_HI["clau.menu.main.tmux_hint"]='  ⧉ = tmux में चल रहा है: नंबर चुनें, फिर 1 से जुड़ें (अलग होना: Ctrl-b d)'
 I18N_HI["clau.menu.main.tmux_menu"]='   t) tmux सत्र …             (इस मशीन पर %d चल रहे)'
 I18N_HI["clau.menu.main.tools_menu"]='   x) उपकरण, MCP, कौशल …         (इस फ़ोल्डर के लिए अनुमतियाँ)'
 I18N_HI["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'

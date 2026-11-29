@@ -13,7 +13,7 @@
   "clau.menu.main.switch_backend": "   h) Harness değiştir             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
   "clau.menu.main.switch_model": "   w) Model değiştir",
   "clau.menu.main.switch_user": "   u) Kullanıcı değiştir            (%s; tüm harness'ler için geçerli)",
-  "clau.menu.main.tmux_hint": "  ⧉ = tmux'te çalışıyor: numara doğrudan bağlanır (ayır: Ctrl-b d)",
+  "clau.menu.main.tmux_hint": "  ⧉ = tmux içinde çalışıyor: numarayı seçin, ardından 1 bağlanır (ayrılma: Ctrl-b d)",
   "clau.menu.main.tmux_menu": "   t) tmux oturumları …             (bu makinede %d çalışıyor)",
   "clau.menu.main.tools_menu": "   x) Araçlar, MCP, Beceriler …         (bu dizin için izinler)",
   "clau.menu.remote.api": "  2) HTTP API (clau --api)     : %s  (%s)",

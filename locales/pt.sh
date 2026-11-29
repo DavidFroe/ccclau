@@ -15,7 +15,7 @@ I18N_PT["clau.menu.main.settings"]='   e) Configurações …              (harn
 I18N_PT["clau.menu.main.switch_backend"]='   h) Trocar harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_PT["clau.menu.main.switch_model"]='   w) Trocar modelo'
 I18N_PT["clau.menu.main.switch_user"]='   u) Trocar usuário            (%s; aplica-se a todos os harnesses)'
-I18N_PT["clau.menu.main.tmux_hint"]='  ⧉ = rodando no tmux: o número anexa diretamente (desanexar: Ctrl-b d)'
+I18N_PT["clau.menu.main.tmux_hint"]='  ⧉ = no tmux: escolha o número e depois 1 para anexar (desanexar: Ctrl-b d)'
 I18N_PT["clau.menu.main.tmux_menu"]='   t) Sessões tmux …             (%d em execução nesta máquina)'
 I18N_PT["clau.menu.main.tools_menu"]='   x) Ferramentas, MCP, Skills …         (permissões para este diretório)'
 I18N_PT["clau.menu.remote.api"]='  2) API HTTP (clau --api)     : %s  (%s)'

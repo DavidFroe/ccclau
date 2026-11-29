@@ -33,7 +33,7 @@ def load(path=None):
         with open(path or PATH, encoding="utf-8") as f:
             raw = json.load(f)
     except (OSError, ValueError):
-        return {}
+        raw = {}
     out = {}
     for k, v in (raw or {}).items():
         if k.startswith("_") or not isinstance(v, dict) or not v.get("url"):
@@ -51,6 +51,13 @@ def load(path=None):
         for key, ent in _entdecke(q).items():
             if not any(e["url"] == ent["url"] and e["model"] == ent["model"] for e in out.values()):
                 out.setdefault(key, ent)
+    # Cloud-Anbieter mit eigenem Key (providers.py); ein kaputter Eintrag darf Direkt-Modelle nicht stören
+    try:
+        import providers
+        for key, ent in providers.entries().items():
+            out.setdefault(key, ent)
+    except Exception as e:
+        print(f"providers.json nicht geladen: {e!r}", file=sys.stderr)
     return out
 
 
@@ -124,6 +131,9 @@ def main(argv):
         print(routes_string(cfg))
     elif cmd == "tsv":
         for k, v in cfg.items():
+            if v.get("extern"):
+                print("\t".join([k, "OK", v["extern"], str(v["ctx"]), "API", v["name"]]))
+                continue
             st = "OK" if check(v, 1.5) else "OFFLINE"
             print("\t".join([k, st, "direkt", str(v["ctx"]), "GRATIS", v["name"] + " [direkt]"]))
     elif cmd == "ctx":

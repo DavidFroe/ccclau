@@ -13,7 +13,7 @@
   "clau.menu.main.switch_backend": "   h) 하네스 변경             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
   "clau.menu.main.switch_model": "   w) 모델 변경",
   "clau.menu.main.switch_user": "   u) 사용자 변경            (%s; 모든 하네스에 적용)",
-  "clau.menu.main.tmux_hint": "  ⧉ = tmux에서 실행 중: 번호로 직접 연결 (분리: Ctrl-b d)",
+  "clau.menu.main.tmux_hint": "  ⧉ = tmux에서 실행 중: 번호 선택 후 1로 연결 (분리: Ctrl-b d)",
   "clau.menu.main.tmux_menu": "   t) tmux 세션 …             (이 컴퓨터에서 %d 실행 중)",
   "clau.menu.main.tools_menu": "   x) 도구, MCP, 스킬 …         (이 디렉토리의 권한)",
   "clau.menu.remote.api": "  2) HTTP API (clau --api)     : %s  (%s)",

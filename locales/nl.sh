@@ -15,7 +15,7 @@ I18N_NL["clau.menu.main.settings"]='   e) Instellingen …              (harness
 I18N_NL["clau.menu.main.switch_backend"]='   h) Harness wisselen             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_NL["clau.menu.main.switch_model"]='   w) Model wisselen'
 I18N_NL["clau.menu.main.switch_user"]='   u) Gebruiker wisselen            (%s; geldt voor alle harnesses)'
-I18N_NL["clau.menu.main.tmux_hint"]='  ⧉ = draait in tmux: nummer koppelt direct (loskoppelen: Ctrl-b d)'
+I18N_NL["clau.menu.main.tmux_hint"]='  ⧉ = draait in tmux: kies het nummer, daarna koppelt 1 aan (loskoppelen: Ctrl-b d)'
 I18N_NL["clau.menu.main.tmux_menu"]='   t) tmux-sessies …             (%d actief op deze machine)'
 I18N_NL["clau.menu.main.tools_menu"]='   x) Tools, MCP, Skills …         (toestemmingen voor deze map)'
 I18N_NL["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'

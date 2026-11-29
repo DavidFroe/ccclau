@@ -15,7 +15,7 @@ I18N_UK["clau.menu.main.settings"]='   e) Налаштування …          
 I18N_UK["clau.menu.main.switch_backend"]='   h) Змінити harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
 I18N_UK["clau.menu.main.switch_model"]='   w) Змінити модель'
 I18N_UK["clau.menu.main.switch_user"]='   u) Змінити користувача            (%s; для всіх harness'\''ів)'
-I18N_UK["clau.menu.main.tmux_hint"]='  ⧉ = працює в tmux: номер підключається напряму (від'\''єднатися: Ctrl-b d)'
+I18N_UK["clau.menu.main.tmux_hint"]='  ⧉ = працює в tmux: виберіть номер, потім 1 — під’єднатися (від’єднання: Ctrl-b d)'
 I18N_UK["clau.menu.main.tmux_menu"]='   t) Сесії tmux …             (%d активних на цьому комп'\''ютері)'
 I18N_UK["clau.menu.main.tools_menu"]='   x) Інструменти, MCP, Навички …         (дозвіли для цієї папки)'
 I18N_UK["clau.menu.remote.api"]='  2) HTTP API (clau --api)     : %s  (%s)'
