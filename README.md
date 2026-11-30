@@ -205,7 +205,7 @@ Claude-Code-Sessions (`~/.claude/projects/*/<uuid>.jsonl`) lassen sich in nano p
 die Originaldatei wird nur gelesen, nie verändert. Fortsetzen geht für nano-Sessions, Komprimieren/Löschen nur für Claude-Code-Sessions.
 
 nano-Oberfläche: Kopf (Propeller, Modell/API, Tools- und Skill-Liste) scrollt mit dem Verlauf, sodass Zurückscrollen im Terminal
-wie in Claude Code geht (`NANO_FIXED_HEADER=1` hält den Kopf fest); Eingabefeld unten fest mit Statusleiste
+wie in Claude Code geht (**Strg+O** oder `/kopf` blendet ihn oben ein und aus; `NANO_FIXED_HEADER=1` startet mit festem Kopf); Eingabefeld unten fest mit Statusleiste
 (Modell · API · Effort · Modus │ Zustand idle/prefill/reasoning/streaming/Tool │ Kontext z.B. `23.4k/94k`). Edit/Write/Read/Bash zeigen
 Code- bzw. Diff-Ausschnitte, Esc unterbricht den laufenden Zug. `NANO_PLAIN=1` schaltet auf die einfache Ausgabe.
 
