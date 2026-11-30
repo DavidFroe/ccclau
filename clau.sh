@@ -2209,11 +2209,12 @@ run_owl_via_claude() {
   while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args)
   while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args interactive)
   _api_prompt_args
+  _start_prompt_args
   team_active && team_export_env
   # shellcheck disable=SC2086
   ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" \
   ANTHROPIC_API_KEY="sk-ant-api03-owl-dummy-key-not-real" \
-  claude --model "$(_owl_cc_model "$cw")" $extra "${tool_args[@]}" "${real_args[@]}" "${API_PROMPT_ARGS[@]}" || true
+  claude "${START_ARGS[@]}" --model "$(_owl_cc_model "$cw")" $extra "${tool_args[@]}" "${real_args[@]}" "${API_PROMPT_ARGS[@]}" || true
 
   _kill_owl_proxy
   _usage_report "$CLAU_USAGE_SID"
@@ -2353,6 +2354,7 @@ print((u + "/" + d["fork"]) if d.get("fork") and u else "")' "$_gi" 2>/dev/null)
   NANO_COMPACT_MODEL="${CLAU_COMPACT_MODEL:-}" \
   NANO_API_LABEL="QuiteQue ${OWL_BASE_URL#http://}" \
   NANO_MODEL_LABEL="owl:${owl_id}" \
+  NANO_START_PROMPT="${_START_PROMPT:-}" \
   NANO_PICK_MODEL_CMD="bash $(printf %q "$(readlink -f "$0")") --pick-model" \
   NANO_EFFORT_LABEL="${OWL_REASONING_EFFORT:-auto}" \
   NANO_APPEND_SYSTEM_PROMPT_FILE="$hint" \
@@ -4474,6 +4476,58 @@ _pi_env() {
   return 0
 }
 
+install_self() {
+  local script_path target_path
+  script_path="$(readlink -f "$0")"
+  target_path="${INSTALL_DIR}/${INSTALL_NAME}"
+
+  mkdir -p "$INSTALL_DIR"
+  chmod +x "$script_path"
+  ln -sfn "$script_path" "$target_path"
+
+  echo "Installiert: $target_path -> $script_path"
+
+  # Abhängigkeiten automatisch mitinstallieren (idempotent, überspringt Vorhandenes)
+  echo
+  echo "Prüfe/Installiere Abhängigkeiten ..."
+  _ensure_claude_code || true
+  _ensure_opencode || true
+  [[ "${CLAU_ATOMIC_INSTALL:-0}" == "1" ]] && { _ensure_atomic || true; }
+  [[ "${CLAU_PI_INSTALL:-0}" == "1" ]] && { _ensure_pi || true; }
+  _ensure_tmux || true
+  _ensure_python_requests || true
+
+  case ":$PATH:" in
+    *":${INSTALL_DIR}:"*)
+      echo "${INSTALL_DIR} ist bereits im PATH."
+      ;;
+    *)
+      echo
+      echo "WICHTIG: ${INSTALL_DIR} ist noch nicht im PATH."
+      echo "Füge diese Zeile in ~/.bashrc ein und starte die Shell neu:"
+      echo 'export PATH="$HOME/.local/bin:$PATH"'
+      ;;
+  esac
+
+  echo
+  echo "Fertig. 'clau' ist einsatzbereit."
+  _have claude   || echo "  Hinweis: 'claude' evtl. erst nach Shell-Neustart im PATH."
+  _have opencode || echo "  Hinweis: 'opencode' evtl. erst nach Shell-Neustart im PATH."
+  _atomic_bin >/dev/null || echo "  Optional: 'atomic' (https://github.com/bastani-inc/atomic, MIT) als Harness: CLAU_ATOMIC_INSTALL=1 clau --install, oder 'clau --backend atomic' (holt es dann von GitHub)."
+}
+
+uninstall_self() {
+  local target_path
+  target_path="${INSTALL_DIR}/${INSTALL_NAME}"
+
+  if [[ -L "$target_path" || -e "$target_path" ]]; then
+    rm -f "$target_path"
+    echo "Entfernt: $target_path"
+  else
+    echo "Nichts zu entfernen: $target_path existiert nicht."
+  fi
+}
+
 # ── Claude Code selbst: Diagnose und Update ─────────────────────────────────
 # "Auto-update failed · Run claude doctor" kommt von Claude Code, nicht von
 # clau -- meist ist beim Auto-Update das Netz weggebrochen. Beides hier
@@ -5078,6 +5132,131 @@ _session_size_line() {
   return 0
 }
 
+# Kontext leeren: neue, leere Session mit gleichem Namen/Modell/Harness (optional mit Startauftrag, z.B. eine
+# Markdown-Datei). Die alte bleibt als "<Name> (alt …)" erhalten. $1 sid, $2 Name, $3 Modell, $4 Harness
+_session_reset() {
+  local sid="$1" name="$2" model="$3" harness="$4"
+  local proj_dir; proj_dir="$(_claude_projects_dir)/$(_project_hash_for)"
+  [[ -n "${SA_PICKED_H:-}" ]] || CLI_BACKEND_OVERRIDE="${harness:-claude}"
+  local eng; eng="$(effective_backend)"
+  if [[ "$eng" != "claude" && "$eng" != "nano" ]]; then
+    echo "Kontext leeren geht nur mit Claude Code und ${CLAU_NANO_NAME} (Taste h)."; return 0
+  fi
+  name="${name#"[${CLAU_NANO_NAME}] "}"
+  local old_start old_model
+  { IFS= read -r old_start; IFS= read -r old_model; } < <(python3 - "$proj_dir/.clau-session-meta.json" "$sid" <<'PY' 2>/dev/null
+import json, os, re, sys
+path, sid = sys.argv[1:3]
+try:
+    meta = json.load(open(path))
+except Exception:
+    meta = {}
+e = dict(meta.get(re.sub(r"^cc-|\.json$", "", sid)) or {}, **(meta.get(sid) or {}))
+model = e.get("model", "")
+if not model and sid.endswith(".json"):
+    try:
+        m = json.load(open(os.path.expanduser("~/.nano_claude/sessions/" + sid))).get("model", "")
+        model = "owl:" + m[4:] if m.startswith("owl-") else ""
+    except Exception:
+        pass
+print(str(e.get("start", "")).replace("\n", " "))
+print(model)
+PY
+) || true
+  [[ -n "$model" && "$model" != "owl:?" ]] || model="$old_model"
+  [[ -n "${SA_PICKED_M:-}" ]] || _apply_model_spec "$model" || true
+  local mdl; mdl="$(effective_model)"
+  if [[ "$eng" == "nano" ]] && ! is_owl_model "$mdl"; then
+    echo "${CLAU_NANO_NAME} braucht ein owl-Modell (Taste w)."; return 0
+  fi
+
+  echo
+  echo "Kontext leeren: \"$name\" startet bei null ($(_model_label "$mdl"), $(_harness_label "$eng"))."
+  echo "Der bisherige Verlauf bleibt als eigene Session \"… (alt)\" erhalten. Dateien im Projekt bleiben unberührt."
+  echo "Startauftrag = erste Nachricht der neuen Session: Pfad einer Datei (z.B. AUFTRAG.md) oder freier Text."
+  printf "Startauftrag [Enter = %s, - = keiner, 0 = abbrechen]: " "${old_start:-keiner}"
+  local start; read -r start || return 0
+  [[ "$start" == "0" ]] && return 0
+  [[ -n "$start" ]] || start="$old_start"
+  [[ "$start" == "-" ]] && start=""
+  local prompt="$start" f="${start/#\~/$HOME}"
+  if [[ -n "$start" && -f "$f" ]]; then
+    prompt="Lies die Datei $f vollständig und arbeite danach."
+    start="$(readlink -f "$f")"
+  fi
+
+  local tn bg="" y in_tmux=0
+  tn="$(_tmux_name "$sid")"
+  if _tmux_running "$sid"; then
+    in_tmux=1
+    if [[ -n "${TMUX:-}" && "$(tmux display-message -p '#S' 2>/dev/null)" == "$tn" ]]; then
+      echo "Du bist gerade in dieser tmux-Sitzung — erst loslösen (Strg-b d), dann zurücksetzen."; return 0
+    fi
+    local z; z="$(_tmux_states "$tn")"
+    echo "⚠ Läuft in tmux ($tn), Zustand: $(_state_label "${z##*|}"). Sie wird beendet."
+  elif [[ "$sid" != *.json ]]; then
+    bg="$(_bg_session_info "$sid" || true)"
+    [[ -n "$bg" ]] && echo "⚠ Läuft im Hintergrund (${bg}). Sie wird beendet."
+  fi
+  printf "Kontext jetzt leeren? [j/N]: "
+  read -r y || return 0
+  [[ "$y" =~ ^[jJyY] ]] || { echo "Abgebrochen."; return 0; }
+  if [[ "$in_tmux" -eq 1 ]]; then
+    tmux kill-session -t "=$tn" || { echo "✗ tmux-Sitzung ließ sich nicht beenden." >&2; return 1; }
+  elif [[ -n "$bg" ]]; then
+    claude stop "${bg%% *}" || { echo "✗ Beenden fehlgeschlagen." >&2; return 1; }
+  fi
+
+  local new; new="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || python3 -c 'import uuid;print(uuid.uuid4())')"
+  mkdir -p "$proj_dir"
+  local alt; alt="$name (alt $(date '+%d.%m. %H:%M'))"
+  _set_session_title "$proj_dir" "$sid" "$alt"
+  _set_session_title "$proj_dir" "$new" "$name"
+  # tmux-Fixierung, Session-Tools und Startauftrag übernehmen; ${CLAU_NANO_NAME}-eigene Sessions tragen den Namen selbst
+  python3 - "$proj_dir/.clau-session-meta.json" "$sid" "$new" "$mdl" "$eng" "$start" "$in_tmux" "$alt" <<'PY' || true
+import json, os, re, sys, time
+path, sid, new, model, eng, start, in_tmux, alt = sys.argv[1:9]
+try:
+    d = json.load(open(path))
+except Exception:
+    d = {}
+old = dict(d.get(re.sub(r"^cc-|\.json$", "", sid)) or {}, **(d.get(sid) or {}))
+e = {k: old[k] for k in ("tmux", "tools") if k in old}
+e.update(model=model, engine=eng, t=int(time.time()))
+if start:
+    e["start"] = start
+if in_tmux == "1":
+    e["tmux"] = True
+d[new] = e
+json.dump(d, open(path, "w"), indent=1)
+if sid.endswith(".json"):
+    p = os.path.expanduser("~/.nano_claude/sessions/" + sid)
+    try:
+        s = json.load(open(p))
+        s["title"] = alt
+        json.dump(s, open(p, "w"), indent=2)
+    except Exception:
+        pass
+PY
+  [[ "${CLAU_SESSION_ID:-}" == "$sid" ]] && CLAU_SESSION_ID="$new"
+  CLAU_SESSION_NAME="$name"
+  save_config
+  echo "✓ Geleert. Alt: \"$alt\""
+  _session_tools_apply "$new"
+  NEW_SESSION_ARGS=(--session-id "$new" --name "$name")
+  _START_PROMPT="$prompt"
+  if _session_tmux_get "$new" || [[ "${CLAU_TMUX:-0}" == "1" ]]; then
+    _tmux_wrap new "$new" "$name" || true
+  fi
+  run_new_session
+}
+
+# Startauftrag als erste Nachricht für Claude Code (steht vor allen Optionen, damit keine ihn verschluckt)
+_start_prompt_args() {
+  START_ARGS=()
+  [[ -z "${_START_PROMPT:-}" ]] || START_ARGS=("$_START_PROMPT")
+}
+
 # Aktionen für eine Session ($1 = Scan-Zeile). Läuft im Ordner der Session
 # (Claude löst --resume gegen den Bucket des Arbeitsordners auf).
 session_action_menu() {
@@ -5109,21 +5288,23 @@ session_action_menu() {
   echo "  4) Als Markdown exportieren"
   echo "  5) Löschen (unwiderruflich!)"
   echo "  6) In tmux fixieren          : $(_session_tmux_get "$sid" && echo an || echo aus)$(_tmux_running "$sid" && echo "   (läuft gerade in tmux → Fortsetzen hängt sich an)")"
+  echo "  k) Kontext leeren — neu bei null, gleicher Name (optional mit Startauftrag)"
   echo "  7) Tools/MCP nur für diese Session : $(_session_tools_has "$sid" && echo "angepasst" || echo "wie Verzeichnis")"
   _session_tools_has "$sid" && echo "  8) Session-Tools zurücksetzen (Verzeichnis-Einstellung gilt wieder)"
   echo "  h) Harness nur für diesen Start wählen   (jetzt: $(effective_backend))"
   echo "  w) Modell nur für diesen Start wählen    (jetzt: $(_model_label "$(_current_model_spec)"))"
   echo "  0) Zurück"
-  printf "Auswahl [0-8, h, w, Enter=1]: "
+  printf "Auswahl [0-8, k, h, w, Enter=1]: "
   _flush_input
   local action; read -r action || return 0
   # 6 (tmux fixieren) ist eine Meta-Einstellung in .clau-session-meta.json und berührt die
   # Session-Datei nicht → geht auch für ${CLAU_NANO_NAME}-Sessions (run_resume_id hängt sie an).
-  if [[ "$sid" == *.json && ! "${action:-1}" =~ ^([16hHwW])$ ]]; then
-    echo "Für ${CLAU_NANO_NAME}-Sessions geht nur Fortsetzen und tmux fixieren (Dateien liegen in ~/.nano_claude/sessions)."
+  if [[ "$sid" == *.json && ! "${action:-1}" =~ ^([16hHwWkK])$ ]]; then
+    echo "Für ${CLAU_NANO_NAME}-Sessions geht nur Fortsetzen, Kontext leeren und tmux fixieren (Dateien liegen in ~/.nano_claude/sessions)."
     return 0
   fi
   case "${action:-1}" in
+    k|K) _session_reset "$sid" "$name" "$model" "$harness" ;;
     h|H)
       local _ob="$CLAU_BACKEND"; choose_backend_interactive
       CLI_BACKEND_OVERRIDE="$CLAU_BACKEND"; CLAU_BACKEND="$_ob"; save_config
@@ -5758,13 +5939,21 @@ _here_sessions_scan() { _sessions_scan "$(_claude_projects_dir)/$(_project_hash_
 # "tmux": true) oder CLAU_TMUX=1 beim Anlegen galt. tmux-Sitzung "clau-<id8>":
 # überlebt Terminal-Abstürze; stürzt Claude Code selbst ab, bleibt das Fenster
 # offen und bietet Fortsetzen an. Läuft sie schon, wird nur angehängt.
-_tmux_name() { echo "clau-${1:0:8}"; }
+_tmux_name() {
+  local s="${1#cc-}"
+  # Sitzungen aus früheren Versionen hießen clau-cc-xxxxx
+  if [[ "$s" != "$1" ]] && tmux has-session -t "=clau-${1:0:8}" 2>/dev/null; then echo "clau-${1:0:8}"; else echo "clau-${s:0:8}"; fi
+}
 _tmux_running() { _have tmux && tmux has-session -t "=$(_tmux_name "$1")" 2>/dev/null; }
 
 _session_tmux_get() {
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
   [[ -f "$bdir/.clau-session-meta.json" ]] || return 1
-  python3 -c 'import json,sys; sys.exit(0 if (json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("tmux") else 1)' \
+  # neue ${CLAU_NANO_NAME}-Sessions: gemerkt unter der ID, gelistet als cc-<id>.json
+  python3 -c 'import json,re,sys
+d = json.load(open(sys.argv[1])); k = sys.argv[2]
+e = d[k] if k in d else d.get(re.sub(r"^cc-|\.json$", "", k))
+sys.exit(0 if (e or {}).get("tmux") else 1)' \
     "$bdir/.clau-session-meta.json" "$1" 2>/dev/null
 }
 
@@ -5869,6 +6058,7 @@ _tmux_wrap() {
       [[ -n "${!v:-}" ]] && printf 'export CLAU_TMUX_%s=%q
 ' "$v" "${!v}"
     done
+    [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
     cat <<'TMUXLOOP'
@@ -5891,10 +6081,77 @@ TMUXLOOP
   exec tmux new-session -s "$tn" -c "$PWD" "bash $(printf %q "$script")"
 }
 
-# Modell, Zustand und letzte Ausgabezeile einer tmux-Session: "modell|zustand|zeile"
+# Zustand laufender tmux-Sitzungen, am Bildschirm abgelesen. Je Argument eine Zeile "name|zustand":
+# arbeitet · frage (wartet auf Freigabe/Antwort) · pausiert (unterbrochen, Limit) · fehler · fertig · laeuft (unbekanntes Programm)
+_tmux_states() {
+  [[ "$#" -gt 0 ]] || return 0
+  python3 - "$@" <<'PY' 2>/dev/null || true
+import re, subprocess, sys
+
+SEP = re.compile(r"^\s*[─━]{10,}")
+# Arbeitszeile von Claude Code / Qode: "✶ Swirling… (4s · …)"; fertig ("✻ Gewerkelt · 14m") hat kein "…"
+SPIN = re.compile(r"^\s*[·✢✳✶✻✽*]\s+(\S+…\s*$|[^…]{1,60}…\s*\(.*\b\d+s\b)")
+QODE_BUSY = re.compile(r"[◐◑◉◒▪] (prefill|reasoning|streaming|komprimiere|running)")
+PAUSE = re.compile(r"^\W*(interrupted by user|Interrupted\b.*What should Claude|Request interrupted|Reached max continuations)"
+                   r"|^\W*(You've hit your .*limit|.*\b(usage|session|weekly) limit reached)", re.I)
+ERROR = re.compile(r"^\W*(API Error\b|Modell \S+ hat das Token-Limit|Error: .*API)")
+
+def state(name):
+    r = subprocess.run(["tmux", "capture-pane", "-p", "-t", "=" + name + ":"], capture_output=True, text=True)
+    if r.returncode:
+        return "laeuft"
+    txt = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", r.stdout)
+    lines = [l.rstrip() for l in txt.split("\n") if l.strip()]
+    if any("beendet (Exit " in l for l in lines[-4:]):      # Fenster des clau-Startskripts nach Absturz
+        return "fehler"
+    seps = [i for i, l in enumerate(lines) if SEP.match(l)]
+    boxed = len(seps) >= 2                                   # Eingabefeld zwischen zwei Linien
+    body = lines[:seps[-2]] if boxed else lines
+    foot = "\n".join(lines[seps[-1] + 1:] if boxed else lines[-4:])
+    tail = lines[-15:]
+    # Rückfrage-Dialog: ersetzt das Eingabefeld
+    if "awaiting approval" in foot or (body and "[y/N/a(ccept-all)]" in lines[-1]) \
+            or any(re.match(r"^[\s│]*❯\s*1\.\s", l) for l in tail) \
+            or any(re.match(r"^\s*Enter to select\b", l) for l in tail):
+        return "frage"
+    idle = "● idle" in foot
+    if not idle and (QODE_BUSY.search(foot) or "to interrupt" in foot
+                     or any(SPIN.match(l) or "Esc unterbricht)" in l for l in body[-14:])):
+        return "arbeitet"
+    # nur das Ende der letzten Antwort ansehen: ab der letzten Eingabe, höchstens 8 Zeilen
+    end = body[-8:]
+    for i in range(len(end) - 1, -1, -1):
+        if re.match(r"^\s*[❯>]\s+\S", end[i]):
+            end = end[i + 1:]
+            break
+    for l in reversed(end):
+        if PAUSE.search(l):
+            return "pausiert"
+        if ERROR.search(l):
+            return "fehler"
+    return "fertig" if boxed or idle else "laeuft"
+
+for n in sys.argv[1:]:
+    print(n + "|" + state(n))
+PY
+}
+
+_state_label() {
+  case "${1:-}" in
+    arbeitet) echo "▶ arbeitet" ;;
+    frage)    echo "? Frage" ;;
+    pausiert) echo "‖ pausiert" ;;
+    fehler)   echo "✖ Fehler" ;;
+    fertig)   echo "✔ fertig" ;;
+    laeuft)   echo "· läuft" ;;
+    *)        echo "" ;;
+  esac
+}
+
+# Modell und letzte Ausgabezeile einer tmux-Session: "modell|zeile"
 _tmux_info() {
   local sn="$1" pdir="$2"
-  python3 - "$sn" "$pdir" <<'PY' 2>/dev/null || echo "?|?|"
+  python3 - "$sn" "$pdir" <<'PY' 2>/dev/null || echo "?|"
 import glob, json, os, re, subprocess, sys
 sn, pdir = sys.argv[1:3]
 sid8 = sn[5:] if sn.startswith("clau-") else ""
@@ -5911,16 +6168,12 @@ txt = subprocess.run(["tmux", "capture-pane", "-p", "-t", "=" + sn + ":"],
                      capture_output=True, text=True).stdout
 txt = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", txt)
 lines = [l.rstrip() for l in txt.split("\n") if l.strip()]
-busy = any("esc to interrupt" in l or "to interrupt" in l or "Esc unterbricht" in l
-           or re.search(r"[◐◑◉◒▪] (prefill|reasoning|streaming|komprimiere|running)", l) for l in lines[-8:])
-approval = any("awaiting approval" in l for l in lines[-8:])
 skip = re.compile(r"^[\s─━│╭╮╰╯┌┐└┘├┤╌-]*$|^\s*[│>❯]?\s*>?\s*$|shortcuts|⏵⏵|bypass permissions|accept edits|auto-compact|esc to interrupt|^\s*[│|]\s*[>❯]")
 cand = [l.strip(" │") for l in lines if not skip.search(l)]
 last = cand[-1] if cand else ""
 if len(last) > 90:
     last = last[:89] + "…"
-zst = "arbeitet" if busy else ("wartet auf Freigabe" if approval else "wartet")
-print(f"{model}|{zst}|{last.replace('|', '/')}")
+print(f"{model}|{last.replace('|', '/')}")
 PY
 }
 
@@ -5963,8 +6216,8 @@ PY
         [[ -z "$what" ]] && what="$cmd"
         # Modell, Arbeitszustand und letzte Ausgabe (eine Zeile) der Session
         info="$(_tmux_info "$sn" "$(_claude_projects_dir)")"
-        local mdl="${info%%|*}"; info="${info#*|}"
-        local zst="${info%%|*}"; local last="${info#*|}"
+        local mdl="${info%%|*}" last="${info#*|}" zst
+        zst="$(_tmux_states "$sn")"; zst="$(_state_label "${zst##*|}")"
         printf "  %3s  %s %s\n" "$i)" "$(_pad "$sn" 16)" "$(_pad "$what" 30)"
         printf "       Ordner: %s · Modell: %s · %s · %s\n" "${path/#$HOME/\~}" "${mdl:-?}" \
           "$([[ "$att" -gt 0 ]] && echo angehängt || echo Hintergrund)" "$zst"
@@ -6087,20 +6340,42 @@ _harness_label() {
 }
 
 # Spalten: Nr, Name(26), Harness(8), Modell(11), Zuletzt(9), Tokens(5) [, Ordner]
+# Läuft irgendeine clau-Session in tmux: Name(24) und zusätzlich Status(10) hinter dem Namen
 _session_table() {
   local show_cwd="$1" i="$2"; shift 2
-  local l mstr cwd sid tokens name model preview epoch harness tok
-  printf "  %3s  %-26s %-8s %-11s %-9s %5s" "" "Name" "Harness" "Modell" "Zuletzt" "Tok"
+  local mstr cwd sid tokens name model preview epoch harness tok
+  local tm="" nw=26 st=0 l
+  _have tmux && tm=" $( { tmux ls -F '#S' 2>/dev/null || true; } | tr '\n' ' ')"
+  # Statusspalte: global entschieden, damit Kopf und seitenweise gedruckte Zeilen zusammenpassen
+  [[ "$tm" == *" clau-"* ]] && { st=1; nw=24; }
+  # Zustände aller gelisteten tmux-Sessions in einem Aufruf holen
+  local want=() sn
+  local -A zst=()
+  for l in "$@"; do
+    IFS=$'\x1f' read -r _ _ sn _ <<< "$l"
+    if [[ "$sn" == tmux:* ]]; then sn="${sn#tmux:}"; else sn="$(_tmux_name "$sn")"; fi
+    [[ "$tm" == *" $sn "* ]] && want+=("$sn")
+  done
+  if [[ "${#want[@]}" -gt 0 ]]; then
+    st=1; nw=24
+    while IFS='|' read -r sn l; do [[ -n "$sn" ]] && zst["$sn"]="$l"; done < <(_tmux_states "${want[@]}")
+  fi
+  printf "  %3s  %s" "" "$(_pad "Name" "$nw")"
+  [[ "$st" == 1 ]] && printf " %-10s" "Status"
+  printf " %-8s %-11s %-9s %5s" "Harness" "Modell" "Zuletzt" "Tok"
   [[ "$show_cwd" == "1" ]] && printf "  %s" "Ordner"
   echo
-  local tm=""
-  _have tmux && tm=" $( { tmux ls -F '#S' 2>/dev/null || true; } | tr '\n' ' ')"
   for l in "$@"; do
     IFS=$'\x1f' read -r mstr cwd sid tokens name model preview epoch harness <<< "$l"
     if [[ "${tokens:-0}" -ge 1000 ]]; then tok="$(( tokens / 1000 ))k"; else tok="${tokens:-0}"; fi
-    local _s8="${sid#cc-}"
-    [[ "$tm" == *" clau-${_s8:0:8} "* ]] && name="⧉ $name"
-    printf "  %3s  %s %s %s %s %5s" "$i)" "$(_pad "$name" 26)" "$(_pad "$(_harness_label "$harness")" 8)" \
+    if [[ "$sid" == tmux:* ]]; then sn="${sid#tmux:}"
+    else
+      sn="$(_tmux_name "$sid")"
+      [[ "$tm" == *" $sn "* ]] && name="⧉ $name"
+    fi
+    printf "  %3s  %s" "$i)" "$(_pad "$name" "$nw")"
+    [[ "$st" == 1 ]] && printf " %s" "$(_pad "$(_state_label "${zst[$sn]:-}")" 10)"
+    printf " %s %s %s %5s" "$(_pad "$(_harness_label "$harness")" 8)" \
       "$(_pad "$(_model_label "$model")" 11)" "$(_pad "$(_rel_time "$epoch")" 9)" "$tok"
     [[ "$show_cwd" == "1" ]] && printf "  %s" "${cwd/#$HOME/\~}"
     echo
@@ -6259,7 +6534,8 @@ run_new_session() {
   _team_cc_args_fill
   # shellcheck disable=SC2086
   _reset_cc_context_env
-  _exec_claude --model "$(claude_cli_model "$mdl")" $extra "${api_args[@]}" "${API_PROMPT_ARGS[@]}" "${NEW_SESSION_ARGS[@]}" "${TEAM_CC_ARGS[@]}"
+  _start_prompt_args
+  _exec_claude "${START_ARGS[@]}" --model "$(claude_cli_model "$mdl")" $extra "${api_args[@]}" "${API_PROMPT_ARGS[@]}" "${NEW_SESSION_ARGS[@]}" "${TEAM_CC_ARGS[@]}"
 }
 
 # Setzt eine konkrete Session-ID fort (z.B. nach custom-compact)
@@ -7218,7 +7494,8 @@ parse_args() {
         # Einmal-Wahl aus dem Startskript übernehmen und aus der Umgebung nehmen (nicht an Unteraufrufe vererben)
         CLI_MODEL_OVERRIDE="${CLAU_TMUX_CLI_MODEL_OVERRIDE:-}"
         CLI_BACKEND_OVERRIDE="${CLAU_TMUX_CLI_BACKEND_OVERRIDE:-}"
-        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE
+        _START_PROMPT="${CLAU_TMUX_START_PROMPT:-}"
+        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT
         ACTION="tmux-inner"; TMUX_INNER_ACTION="${2:-resume}"; TMUX_INNER_SID="${3:-}"; TMUX_INNER_NAME="${4:-}"
         shift $(( $# < 4 ? $# : 4 ))
         ;;
@@ -7440,6 +7717,7 @@ case "${ACTION}" in
       NEW_SESSION_ARGS=(--session-id "$TMUX_INNER_SID" --name "$TMUX_INNER_NAME")
       run_new_session
     else
+      _START_PROMPT=""      # Fortsetzen nach Absturz: Auftrag nicht erneut senden
       run_resume_id "$TMUX_INNER_SID"
     fi
     ;;

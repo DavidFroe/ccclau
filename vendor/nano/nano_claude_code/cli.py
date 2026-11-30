@@ -1657,6 +1657,7 @@ def _run_repl(config: dict, resume_state: dict | None = None) -> int:
         SCREEN.live_cmd = _live_command
 
     last_ctrl_c = 0.0
+    start_prompt = os.environ.pop("NANO_START_PROMPT", "").strip()     # Startauftrag von clau, einmalig
     while True:
         try:
             cwd_short = Path.cwd().name
@@ -1665,11 +1666,17 @@ def _run_repl(config: dict, resume_state: dict | None = None) -> int:
                                    effort=_effort_label(), session=config.get("_session_title", ""))
                 SCREEN.ctx_max = _agent_mod.CONTEXT_WINDOW_TOKENS      # nach /model oder gelerntem Backend-Fenster
                 SCREEN.set_state("idle")
-                user_input = SCREEN.read_line(hist, _slash_complete).strip()
+                if start_prompt:
+                    user_input, start_prompt = start_prompt, ""
+                else:
+                    user_input = SCREEN.read_line(hist, _slash_complete).strip()
                 if user_input:
                     hist.append(user_input)
                     _save_history(user_input)
                     print("\n" + ui.c("❯ ", ui.BOLD, ui.ACCENT) + ui.c(user_input, ui.GREY))
+            elif start_prompt:
+                user_input, start_prompt = start_prompt, ""
+                print(ui.prompt_plain() + user_input)
             elif pt_session:
                 from prompt_toolkit.formatted_text import HTML
                 from prompt_toolkit.formatted_text import ANSI
