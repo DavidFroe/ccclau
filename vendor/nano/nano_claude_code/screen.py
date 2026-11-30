@@ -335,6 +335,17 @@ class Screen:
             self.pastes.clear()
         return out
 
+    def toggle_header(self) -> bool:
+        """Kopf oben fest einblenden bzw. wieder ausblenden (Strg+O, /kopf). False = Fenster dafür zu klein."""
+        if not self.active:
+            return False
+        if not self.fixed_header and self.rows - 5 - len(self.build_header()) < 4:
+            self._hint = c("Fenster zu klein für den Kopf", AMBER)
+            return False
+        self.fixed_header = not self.fixed_header
+        self._layout(clear=True)
+        return True
+
     def _resize(self) -> None:
         if not self.active:
             return
@@ -674,7 +685,7 @@ class Screen:
                 name = {0x0d: "enter", 0x0a: "enter", 0x7f: "bs", 0x08: "bs", 0x01: "home", 0x05: "end",
                         0x0b: "kill_end", 0x15: "kill_start", 0x17: "wdel", 0x03: "ctrl_c", 0x04: "ctrl_d",
                         0x09: "tab", 0x0c: "redraw", 0x02: "left", 0x06: "right", 0x10: "up", 0x0e: "down",
-                        0x1a: None}.get(b)
+                        0x0f: "header", 0x1a: None}.get(b)
                 if name:
                     yield ("key", name)
                 continue
@@ -836,6 +847,9 @@ class Screen:
                             buf = history[hist_i] if hist_i < len(history) else draft
                             pos = len(buf)
                         sugg, sel, self._hint = [], -1, ""
+                elif val == "header":
+                    self.toggle_header()
+                    self.real.write(f"\033[{self._geom()[1]};1H\0337")   # Ausgabeposition neu merken
                 elif val == "redraw":
                     self._layout(clear=False)
                 draw()

@@ -674,6 +674,16 @@ def _show_recent_history(state: AgentState, messages: list | None = None) -> Non
     print()
 
 
+def _cmd_kopf(_args: str, _state: AgentState, _config: dict) -> bool:
+    """/kopf: Kopf (Modell, Tools, Session) oben ein- oder ausblenden."""
+    from nano_claude_code.screen import SCREEN
+    if not SCREEN.active:
+        _info("Den Kopf gibt es nur in der Oberfläche mit festem Eingabefeld.")
+    elif not SCREEN.toggle_header():
+        _info("Fenster zu klein für den Kopf.")
+    return True
+
+
 def _cmd_tools(_args: str, _state: AgentState, _config: dict) -> bool:
     """/tools: alle aktiven Tools, eingebaute und je MCP-Server, mit Token-Größe der Schemas."""
     defs = anthropic_tool_defs()
@@ -1227,6 +1237,7 @@ _COMMANDS: dict[str, Any] = {
     "context": _cmd_context,
     "preprompt": _cmd_preprompt,
     "tools": _cmd_tools,
+    "kopf": _cmd_kopf,
     "cost": _cmd_cost,
     "todos": _cmd_todos,
     # System
@@ -1304,6 +1315,7 @@ _CMD_META: dict[str, tuple[str, str]] = {
     "context":     ("Navigate",   "Show token usage estimate"),
     "cost":        ("Navigate",   "Show API cost for this session"),
     "tools":       ("Navigate",   "List active tools and MCP servers"),
+    "kopf":        ("Navigate",   "Kopf ein-/ausblenden (Strg+O)"),
     "preprompt":   ("Navigate",   "Show what is sent before your message (parts, sizes)"),
     "todos":       ("Navigate",   "Show current task list"),
     "permissions": ("System",     "Get/set permission mode"),
@@ -1618,7 +1630,7 @@ def _run_repl(config: dict, resume_state: dict | None = None) -> int:
         _agent_mod.CACHE_HOOK = SCREEN.set_cache
         _agent_mod.PROGRESS_HOOK = SCREEN.set_progress
         SCREEN.start_ticker()
-        print(ui.c("  /help for commands · Tab completes · PgUp scrolls back · Esc interrupts · Ctrl+C twice exits", ui.GREY))
+        print(ui.c("  /help for commands · Tab completes · PgUp scrolls back · Ctrl+O header · Esc interrupts · Ctrl+C twice exits", ui.GREY))
         hist = _load_history()
     else:
         ui.print_banner(model, provider, len(tools), skill_count=skill_count,
