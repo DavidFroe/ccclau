@@ -149,6 +149,13 @@ clau — mario  [owl:120, Harness: claude]
   mit der Voreinstellung oder mit dem alten Modell fortsetzen.
 - Bei alten owl-Sessions zeigt die Tabelle `owl:?` (die Modell-ID steht nicht in der Session-Datei).
 
+### Kontext leeren (Worker neu bei null)
+
+Session wählen → `k) Kontext leeren`. clau startet eine neue, leere Session mit **gleichem Namen, Modell und Harness**
+(Claude Code oder Qode). Der bisherige Verlauf bleibt als `Name (alt TT.MM. HH:MM)` erhalten, Projektdateien bleiben
+unberührt. Der **Startauftrag** (Pfad einer Markdown-Datei oder freier Text) wird als erste Nachricht geschickt und
+gemerkt: beim nächsten Mal reicht Enter, `-` startet ohne. Eine laufende tmux-Sitzung wird nach Rückfrage beendet.
+
 ### Sessions in tmux (gegen Abstürze)
 
 - **Pro Session:** Session wählen → `6) In tmux fixieren`. Fixierte Sessions starten immer in einer
@@ -158,6 +165,9 @@ clau — mario  [owl:120, Harness: claude]
   sich an die laufende tmux-Sitzung an, statt sie doppelt zu starten. Loslösen: `Strg-b d`.
 - Stürzt Claude Code selbst ab, bleibt das tmux-Fenster offen: Enter setzt die Session fort,
   `q` schließt das Fenster.
+- **Status in den Session-Listen** (Hauptmenü, Browser, `t`-Menü), abgelesen vom tmux-Bildschirm beim Anzeigen:
+  `▶ arbeitet` · `✔ fertig` · `‖ pausiert` (unterbrochen, Nutzungslimit) · `✖ Fehler` (API-Fehler, Sackgasse, Absturz) ·
+  `? Frage` (wartet auf Freigabe) · `· läuft` (Bildschirm nicht erkannt).
 - **Hauptmenü `t)`** listet alle tmux-Sitzungen des Rechners (clau-Sessions mit Namen, dazu fremde
   wie `cockpit`): reinlinken (zurück ins Menü mit `Strg-b d`), beenden, neue clau-Session in tmux.
   Von einem anderen Rechner: `ssh -t <user>@<host> tmux attach -t clau-<id8>` (zeigt das Menü an).
