@@ -5609,7 +5609,7 @@ choose_sessions_browser() {
       done
     fi
     echo
-    printf "Auswahl [Nr, n=weiter, p=zurück, t=nur tmux, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen, k=tmux verwalten, 0=Hauptmenü]: "
+    printf "Auswahl [Nr, n=weiter, p=zurück, t=nur tmux, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen, k=tmux verwalten, d<Nr>=löschen, 0=Hauptmenü]: "
     local c; read -r c
     case "$c" in
       ""|0|z|Z) return 0 ;;
@@ -5620,6 +5620,17 @@ choose_sessions_browser() {
       h|H) printf "Harness-Filter (claude, %s, opencode, atomic, pi; leer = alle): " "${CLAU_NANO_NAME}"; read -r f_harn; page=0 ;;
       a|A) f_tmux=0; f_model=""; f_harn=""; page=0 ;;
       k|K) choose_tmux_menu ;;
+      [dD][0-9]*)
+        local dn="${c:1}" dforce=""
+        [[ "$dn" == *'!' ]] && { dforce="!"; dn="${dn%!}"; }
+        if [[ "$dn" =~ ^[0-9]+$ && "$dn" -ge 1 && "$dn" -le "$total" ]]; then
+          local dline="${fi_items[$((dn-1))]}" dsid drc=0
+          IFS=$SEP read -r _ _ dsid _ <<< "$dline"
+          msg="$(_session_delete "$dline" "$dforce")" || drc=$?
+          [[ "$drc" -eq 3 ]] && msg+=" Trotzdem beenden und löschen: d${dn}!"
+          # sonst schriebe das nächste save_config die gelöschte ID zurück
+          [[ "$drc" -eq 0 && "${CLAU_SESSION_ID:-}" == "$dsid" ]] && CLAU_SESSION_ID=""
+        else msg="Ungültige Nummer."; fi ;;
       [qQ][0-9]*)
         local qn="${c:1}"
         if [[ "$qn" -ge 1 && "$qn" -le "$total" ]]; then
@@ -5647,6 +5658,18 @@ choose_sessions_browser() {
         fi ;;
     esac
   done
+}
+
+# d<Nr> in der Session-Liste: spurlos löschen, ohne Rückfrage. Läuft die Session noch,
+# passiert nur mit d<Nr>! etwas. $1 = Scan-Zeile, $2 = "!" erzwingt. Ausgabe: eine Meldung.
+_session_delete() {
+  local sid cwd name tn="" rc=0 out
+  IFS=$'\x1f' read -r _ cwd sid _ name _ <<< "$1"
+  if [[ "$sid" == tmux:* ]]; then tn="${sid#tmux:}"
+  elif [[ "$sid" != pi:* && "$sid" != atomic:* && "$sid" != oc:* ]]; then tn="$(_tmux_name "$sid")"; fi
+  out="$(python3 "$CLAU_DIR/session_delete.py" ${2:+--force} "$(_claude_projects_dir)" "$sid" "$cwd" "$tn" 2>&1)" || rc=$?
+  echo "\"$name\": ${out##*$'\n'}"
+  return "$rc"
 }
 
 # Untermenü "Weitere Sessions"
