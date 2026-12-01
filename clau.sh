@@ -5749,7 +5749,7 @@ choose_sessions_browser() {
     echo
     echo "Sessions — Seite $((page+1))/$pages · $total Einträge   Filter: tmux=$([[ $f_tmux == 1 ]] && echo an || echo aus), Modell=${f_model:-alle}, Harness=${f_harn:-alle}"
     if [[ -n "$pending" ]]; then       # Nummer erst hier bestimmen: so steht sie in der Liste darunter
-      [[ -n "${SID_NR[$pending]:-}" ]] && msg+=" Trotzdem beenden und löschen: d${SID_NR[$pending]}!"
+      [[ -n "${SID_NR[$pending]:-}" ]] && msg+=" Beenden und löschen: d${SID_NR[$pending]}!   Nur beenden (Session bleibt): x${SID_NR[$pending]}"
       pending=""
     fi
     [[ -n "$msg" ]] && { echo "$msg"; msg=""; }
@@ -5766,7 +5766,7 @@ choose_sessions_browser() {
       done
     fi
     echo
-    local k_t=", t=nur tmux" k_k=", k=tmux verwalten"
+    local k_t=", t=nur tmux" k_k=", k=tmux verwalten, x<Nr>=tmux beenden"
     if _is_windows; then k_t=""; k_k=""; fi
     printf "Auswahl [Nr, n=weiter, p=zurück${k_t}, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen${k_k}, d<Nr>=löschen, 0=Hauptmenü]: "
     local c; read -r c
@@ -5779,6 +5779,10 @@ choose_sessions_browser() {
       h|H) printf "Harness-Filter (claude, %s, opencode, atomic, pi; leer = alle): " "${CLAU_NANO_NAME}"; read -r f_harn; page=0 ;;
       a|A) f_tmux=0; f_model=""; f_harn=""; page=0 ;;
       k|K) choose_tmux_menu ;;
+      [xX][0-9]*)
+        local xn="${c:1}"
+        if [[ "$xn" =~ ^[1-9][0-9]*$ && -n "${at[$xn]:-}" ]]; then msg="$(_session_beenden "${fi_items[${at[$xn]}]}")"
+        else msg="Ungültige Nummer."; fi ;;
       [dD][0-9]*)
         local dn="${c:1}" dforce=""
         [[ "$dn" == *'!' ]] && { dforce="!"; dn="${dn%!}"; }
@@ -5822,6 +5826,23 @@ choose_sessions_browser() {
 
 # d<Nr> in der Session-Liste: spurlos löschen, ohne Rückfrage. Läuft die Session noch,
 # passiert nur mit d<Nr>! etwas. $1 = Scan-Zeile, $2 = "!" erzwingt. Ausgabe: eine Meldung.
+# x<Nr> in der Session-Liste: die tmux-Sitzung beenden (das Programm darin endet), die Session selbst bleibt gespeichert.
+# $1 = Scan-Zeile. Ausgabe: eine Meldung. Kein Löschen — dafür gibt es d<Nr>.
+_session_beenden() {
+  local sid name tn=""
+  IFS=$'\x1f' read -r _ _ sid _ name _ <<< "$1"
+  if _is_windows; then echo "tmux gibt es unter Windows nicht."; return 0; fi
+  if [[ "$sid" == tmux:* ]]; then tn="${sid#tmux:}"
+  elif [[ "$sid" != pi:* && "$sid" != atomic:* && "$sid" != oc:* ]]; then tn="$(_tmux_name "$sid")"; fi
+  if [[ -z "$tn" ]] || ! tmux has-session -t "=$tn" 2>/dev/null; then
+    echo "\"$name\": läuft nicht in tmux — nichts beendet."; return 0
+  fi
+  if tmux kill-session -t "=$tn" 2>/dev/null; then
+    echo "\"$name\": tmux-Sitzung $tn beendet${sid:+, die Session bleibt gespeichert}."
+  else
+    echo "\"$name\": tmux-Sitzung $tn ließ sich nicht beenden."
+  fi
+}
 _session_delete() {
   local sid cwd name tn="" rc=0 out
   IFS=$'\x1f' read -r _ cwd sid _ name _ <<< "$1"
