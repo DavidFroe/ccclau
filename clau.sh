@@ -137,8 +137,8 @@ _owl_models_refresh() {
     mkdir -p "$(dirname "$OWL_MODELS_CACHE")" 2>/dev/null
     local tmp="${OWL_MODELS_CACHE}.tmp.$$"
     if curl -sf -m 3 "${OWL_BASE_URL}/v1/models" \
-         -H "X-User: ${CLAU_USER_TAG:-$(whoami)}" \
-         -H "X-Agent-Tool: ${CLAU_AGENT_TOOL:-ccclau-$(whoami)}" -o "$tmp" 2>/dev/null \
+         -H "X-User: $(_header_wert "${CLAU_USER_TAG:-$(whoami)}")" \
+         -H "X-Agent-Tool: $(_header_wert "${CLAU_AGENT_TOOL:-ccclau-$(whoami)}")" -o "$tmp" 2>/dev/null \
        && python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["data"]' "$tmp" 2>/dev/null; then
       mv -f "$tmp" "$OWL_MODELS_CACHE"
     else
@@ -153,8 +153,8 @@ _owl_models_refresh() {
 _owl_models_tsv() {
   local direct; direct="$(python3 "$CLAU_DIR/backends.py" tsv 2>/dev/null)"
   # QuiteQue gerade nicht erreichbar: keine veralteten Cache-Zeilen anbieten, nur Direkt-Modelle
-  if ! curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" -H "X-User: ${CLAU_USER_TAG:-$(whoami)}" \
-       -H "X-Agent-Tool: ${CLAU_AGENT_TOOL:-ccclau-$(whoami)}" 2>/dev/null; then
+  if ! curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" -H "X-User: $(_header_wert "${CLAU_USER_TAG:-$(whoami)}")" \
+       -H "X-Agent-Tool: $(_header_wert "${CLAU_AGENT_TOOL:-ccclau-$(whoami)}")" 2>/dev/null; then
     [[ -n "$direct" ]] || return 1
     printf '%s\n' "$direct"; return 0
   fi
@@ -395,40 +395,46 @@ _get_session_title() {
   local proj_dir="$1" sid="$2"
   local tf; tf="$(_session_titles_file "$proj_dir")"
   [[ -f "$tf" ]] || return 0
-  python3 - "$tf" "$sid" <<'PY' 2>/dev/null
-import json
-import sys
-
-path, sid = sys.argv[1], sys.argv[2]
+  python3 - "$tf" "$sid" "$CLAU_DIR" <<'PY' 2>/dev/null
+import json, sys
+path, sid, clau_dir = sys.argv[1:4]
+sys.path.insert(0, clau_dir)
+from clau_header import anzeigename
 try:
-    with open(path) as f:
-        titles = json.load(f)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        t = str(json.load(f).get(sid, ""))
 except Exception:
-    titles = {}
-print(titles.get(sid, ""))
+    t = ""
+print(anzeigename(t))
 PY
 }
-
 _set_session_title() {
   local proj_dir="$1" sid="$2" title="$3"
   local tf; tf="$(_session_titles_file "$proj_dir")"
-  python3 - "$tf" "$sid" "$title" <<'PY'
-import json
-import sys
-
-path, sid, title = sys.argv[1], sys.argv[2], sys.argv[3]
+  python3 - "$tf" "$sid" "$title" "$CLAU_DIR" <<'PY'
+import json, os, sys, tempfile
+path, sid, title, clau_dir = sys.argv[1:5]
+sys.path.insert(0, clau_dir)
+from clau_header import anzeigename, reparieren
 try:
-    with open(path) as f:
-        titles = json.load(f)
-except Exception:
+    with open(path, encoding="utf-8", errors="replace") as f:
+        titles = {k: anzeigename(v) if reparieren(v) != v else v for k, v in json.load(f).items()}
+except FileNotFoundError:
     titles = {}
+except Exception:
+    os.replace(path, path + ".defekt")
+    titles = {}
+title = anzeigename(title)
 if title:
     titles[sid] = title
 else:
     titles.pop(sid, None)
-with open(path, "w") as f:
+# erst vollständig schreiben, dann ersetzen: ein Fehler darf die Datei nicht halb zurücklassen
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", suffix=".tmp")
+with os.fdopen(fd, "w", encoding="utf-8") as f:
     json.dump(titles, f, indent=2, ensure_ascii=False)
     f.write("\n")
+os.replace(tmp, path)
 PY
 }
 
@@ -615,13 +621,14 @@ _start_owl_proxy() {
   local port
   port="$(_free_port)"
   mkdir -p "$OWL_PROXY_LOG_DIR" 2>/dev/null || true
-  # Rollen-Sessions der Fernsteuerung laufen parallel -- eigenes Log je Rolle,
-  # sonst kappen sie sich gegenseitig die gemeinsame Datei.
-  [[ -n "${CLAU_API_ROLE:-}" ]] && OWL_PROXY_LOG_FILE="${OWL_PROXY_LOG_DIR}/owl_proxy-${CLAU_API_ROLE}.log"
-  # Log-Datei bei jedem Start kappen statt endlos wachsen zu lassen
-  # Das Log der vorigen Sitzung bleibt als .1 erhalten (sonst ist nach einem Neustart weg, was zum Abbruch geführt hat)
-  [[ -s "$OWL_PROXY_LOG_FILE" ]] && mv -f "$OWL_PROXY_LOG_FILE" "$OWL_PROXY_LOG_FILE.1" 2>/dev/null || true
-  : > "$OWL_PROXY_LOG_FILE" 2>/dev/null || true
+  # Jeder Proxy schreibt sein eigenes Log (Sitzung, Modell, PID); owl_proxy[-<rolle>].log zeigt auf das neueste
+  local logdir="${OWL_PROXY_LOG_DIR}/proxy" lsid="${CLAU_USAGE_SID:-run-$$}" lmod="${owl_id//[^A-Za-z0-9._-]/_}"
+  local logfile="$logdir/${lsid}-${lmod}-start$$.log"
+  mkdir -p "$logdir" 2>/dev/null || true
+  find "$logdir" -name '*.log' -mtime +14 -delete 2>/dev/null || true
+  : > "$logfile" 2>/dev/null || logfile=/dev/null
+  # Datei schon hier öffnen: so kann sie gleich auf die PID des Proxys umbenannt werden (kein Wettlauf)
+  local logfd; exec {logfd}>>"$logfile"
   _owl_activity_env "chat"
   # Team-Modus: parallele Agent-Requests durchlassen, aber höchstens
   # CLAU_TEAM_SLOTS_<ID> gleichzeitig ans Ausführer-Modell (Rest wartet im Proxy).
@@ -639,13 +646,23 @@ _start_owl_proxy() {
   OWL_TRACE="${CLAU_TRACE:-0}" OWL_TRACE_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.trace.jsonl" \
   OWL_PROXY_THREADED="$threaded" OWL_SLOT_LIMITS="$slot_limits" OWL_ROUTES="${CLAU_OWL_ROUTES:-}" \
   OWL_CLAW_COMPACT="$([[ "${CLAU_COMPACT_MODE:-harness}" == "harness" ]] && echo 0 || echo 1)" \
-  OWL_USAGE_FILE="${CLAU_USAGE_FILE:-}" \
+  OWL_USAGE_FILE="${CLAU_USAGE_FILE:-}" OWL_STATUS_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.status.json" \
   OWL_PROXY_PORT="$port" OWL_MODEL="$owl_id" OWL_BASE_URL="${OWL_BASE_URL}/v1" OWL_PROXY_USER="$QQ_USER" \
     OWL_PROXY_TIMEOUT="${CLAU_OWL_TIMEOUT:-1800}" OWL_MAX_WAIT="${CLAU_OWL_MAX_WAIT:-}" OWL_CTX_LIMIT="$(owl_context_window "$owl_id")" \
     OWL_HDR_AGENT_TOOL="$OWL_HDR_AGENT_TOOL" OWL_HDR_REQUEST_CONTEXT="$OWL_HDR_REQUEST_CONTEXT" \
     OWL_HDR_PROJECT="$OWL_HDR_PROJECT" OWL_HDR_USER="$OWL_HDR_USER" \
-    python3 "$OWL_PROXY_SCRIPT" "$port" >>"$OWL_PROXY_LOG_FILE" 2>&1 &
-  echo "$!" > "$_OWL_PID_FILE"
+    python3 "$OWL_PROXY_SCRIPT" "$port" >&"$logfd" 2>&1 {logfd}>&- &
+  local ppid=$!
+  exec {logfd}>&-
+  echo "$ppid" > "$_OWL_PID_FILE"
+  if [[ "$logfile" != /dev/null ]] && mv -f "$logfile" "$logdir/${lsid}-${lmod}-${ppid}.log" 2>/dev/null; then
+    logfile="$logdir/${lsid}-${lmod}-${ppid}.log"
+  fi
+  local zeiger="$OWL_PROXY_LOG_FILE"
+  [[ -n "${CLAU_API_ROLE:-}" ]] && zeiger="${OWL_PROXY_LOG_DIR}/owl_proxy-${CLAU_API_ROLE}.log"
+  # alte, geteilte Logdatei nicht überschreiben, solange noch ein alter Proxy hineinschreiben könnte
+  [[ -f "$zeiger" && ! -L "$zeiger" ]] && mv -f "$zeiger" "$zeiger.alt" 2>/dev/null
+  _is_windows || ln -sfn "$logfile" "$zeiger" 2>/dev/null || true
   echo "$port"
 }
 
@@ -658,6 +675,61 @@ _kill_owl_proxy() {
   rm -f "${OWL_PROXY_LOG_DIR}/team_anweisung_$$.md" 2>/dev/null || true
   # Claude CLI aktiviert Mouse-Tracking — bei Exit sauber deaktivieren
   { printf '\e[?1000l\e[?1002l\e[?1003l\e[?1004l\e[?1006l\e[?1015l\e[?1016l' > /dev/tty; } 2>/dev/null || true
+}
+
+# ── Freie Eingaben (Namen) sicher machen ── die Regeln stehen nur in clau_header.py ──
+# Schon unbedenklich (druckbares ASCII, höchstens 80 Zeichen)?
+_ist_schlicht() { local LC_ALL=C; [[ "${#1}" -le 80 && "$1" != *[!\ -~]* && "$1" != " "* && "$1" != *" " ]]; }
+# Anzeigename: gültiges UTF-8, eine Zeile, Umlaute bleiben
+_name_sauber() {
+  if _ist_schlicht "${1:-}"; then printf '%s\n' "${1:-}"; return 0; fi
+  python3 "$CLAU_DIR/clau_header.py" name "$1" 2>/dev/null \
+    || { printf '%s' "$1" | LC_ALL=C tr -cd ' -~' | cut -c1-80; }
+}
+# HTTP-Header-Werte: je Argument eine Zeile
+_header_werte() {
+  python3 "$CLAU_DIR/clau_header.py" header "$@" 2>/dev/null && return 0
+  local v t
+  for v in "$@"; do t="$(printf '%s' "$v" | LC_ALL=C tr -cd ' -~' | cut -c1-80)"; printf '%s\n' "${t:-unbenannt}"; done
+}
+_header_wert() { if [[ -n "${1:-}" ]] && _ist_schlicht "$1"; then printf '%s\n' "$1"; else _header_werte "${1:-}"; fi; }
+# Namen einlesen. Ergebnis in NAME_EINGABE; zeigt, was gespeichert wird, falls es abweicht.
+_name_lesen() {   # $1 = Aufforderung
+  local roh
+  [[ -t 0 ]] && { stty iutf8 2>/dev/null || true; }     # sonst löscht die Rücktaste nur ein Byte eines Umlauts
+  printf '%s' "$1"
+  IFS= read -r roh || return 1
+  NAME_EINGABE="$(_name_sauber "$roh")"
+  if [[ -n "$NAME_EINGABE" && "$NAME_EINGABE" != "$roh" ]]; then echo "  Gespeichert wird: \"$NAME_EINGABE\""; fi
+}
+# Wert für eine Zeile VAR="..." in der .clau.conf (die Datei wird mit source geladen)
+_conf_q() {
+  local s="${1:-}"
+  s="${s//$'\r'/}"; s="${s//$'\n'/ }"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//\$/\\\$}"; s="${s//\`/\\\`}"
+  printf '%s' "$s"
+}
+# Kaputte Namen aus früheren Versionen beim Fortsetzen heilen (Verlauf und Session-ID bleiben unberührt)
+_heal_title() {   # $1 = sid
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  local tf; tf="$(_session_titles_file "$bdir")"
+  [[ -f "$tf" ]] || return 0
+  # Ausgabe "1<TAB>Name" nur, wenn etwas zu reparieren ist (halbe Zeichen in der Datei, Steuerzeichen, Überlänge)
+  local erg; erg="$(python3 - "$tf" "$1" "$CLAU_DIR" <<'PY' 2>/dev/null
+import json, sys
+path, sid, clau_dir = sys.argv[1:4]
+sys.path.insert(0, clau_dir)
+from clau_header import anzeigename
+roh = open(path, "rb").read()
+text = roh.decode("utf-8", "replace")
+t = json.loads(text).get(sid)
+if t is not None and (text.encode("utf-8") != roh or anzeigename(t) != t):
+    sys.stdout.buffer.write(("1\t" + anzeigename(t)).encode("utf-8"))
+PY
+)" || return 0
+  [[ "$erg" == 1$'\t'* ]] || return 0
+  _set_session_title "$bdir" "$1" "${erg#*$'\t'}" && echo "Session-Name repariert: \"${erg#*$'\t'}\""
+  return 0
 }
 
 # ── Token-Protokoll je Session (der owl_proxy schreibt, hier wird gelesen) ──
@@ -1655,23 +1727,24 @@ _owl_mcp_config_base() {
     fi
     local pi_json="{}"
     team_pi_active && pi_json="$(_pi_team_server_json)"
-    python3 - "$ws" "$LLM_STATUS_MCP_SCRIPT" "$WEBSEARCH_MCP_SCRIPT" "$pi_json" <<PY_MCP
-import json, sys
-ws, llm, web, pi_json = sys.argv[1] == "1", sys.argv[2], sys.argv[3], json.loads(sys.argv[4] or "{}")
-servers = {"llm_status": {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [llm], "env": {
-    "CLAU_TEAM_STATUS_URL": "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}",
-    "CLAU_TEAM_EXEC_MODEL": "$(team_exec_model)",
-    "CLAU_TEAM_MAX_AGENTS": "${CLAU_TEAM_MAX_AGENTS:-5}"}}}
+    python3 - "$ws" "$LLM_STATUS_MCP_SCRIPT" "$WEBSEARCH_MCP_SCRIPT" "$pi_json" \
+      "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}" "$(team_exec_model)" "${CLAU_TEAM_MAX_AGENTS:-5}" \
+      "$(_paperless_server_json)" "$OWL_BASE_URL" "$QQ_USER" "${OWL_HDR_AGENT_TOOL:-}" \
+      "${OWL_HDR_REQUEST_CONTEXT:-}" "${OWL_HDR_PROJECT:-}" "${OWL_HDR_USER:-}" <<'PY_MCP'
+import json, os, sys
+ws, llm, web, pi_json, turl, texec, tmax, pl, url, user, h_agent, h_ctx, h_proj, h_user = sys.argv[1:15]
+ws, pi_json = ws == "1", json.loads(pi_json or "{}")
+py = os.environ.get("CLAU_PYTHON_EXE") or "python3"
+servers = {"llm_status": {"type": "stdio", "command": py, "args": [llm], "env": {
+    "CLAU_TEAM_STATUS_URL": turl, "CLAU_TEAM_EXEC_MODEL": texec, "CLAU_TEAM_MAX_AGENTS": tmax}}}
 if pi_json:
     servers["pi_team"] = pi_json
-pl = r'''$(_paperless_server_json)'''
 if pl.strip():
     servers["paperless"] = json.loads(pl)
 if ws:
-    servers["websearch"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [web], "env": {
-        "QUITEQUE_URL": "$OWL_BASE_URL", "OWL_PROXY_USER": "$QQ_USER",
-        "OWL_HDR_AGENT_TOOL": "${OWL_HDR_AGENT_TOOL:-}", "OWL_HDR_REQUEST_CONTEXT": "${OWL_HDR_REQUEST_CONTEXT:-}",
-        "OWL_HDR_PROJECT": "${OWL_HDR_PROJECT:-}", "OWL_HDR_USER": "${OWL_HDR_USER:-}"}}
+    servers["websearch"] = {"type": "stdio", "command": py, "args": [web], "env": {
+        "QUITEQUE_URL": url, "OWL_PROXY_USER": user, "OWL_HDR_AGENT_TOOL": h_agent,
+        "OWL_HDR_REQUEST_CONTEXT": h_ctx, "OWL_HDR_PROJECT": h_proj, "OWL_HDR_USER": h_user}}
 print(json.dumps({"mcpServers": servers}))
 PY_MCP
     return
@@ -1793,8 +1866,9 @@ print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU
 _team_pi_setup() {
   local d; d="$(_team_pi_dir)"
   mkdir -p "$d" 2>/dev/null || return 1
+  _owl_activity_env "team"
   python3 - "$d" "${OWL_BASE_URL}/v1" "$QQ_USER" \
-    "${CLAU_AGENT_TOOL:-ccclau-$(whoami)}" "${CLAU_SESSION_NAME:-$(basename "$PWD")}" "${CLAU_USER_TAG:-$(whoami)}" \
+    "$OWL_HDR_AGENT_TOOL" "$OWL_HDR_PROJECT" "$OWL_HDR_USER" \
     "$(team_lead_model)" "$(owl_context_window "$(team_lead_model)")" \
     "$(team_exec_model)" "$(owl_context_window "$(team_exec_model)")" <<'PY_PI'
 import json, os, sys
@@ -2830,12 +2904,13 @@ load_config() {
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
   : "${CLAU_MODEL_FAVS:=120 350 351 41 42 46 382 399 45 513}"
-  QQ_USER="$CLAU_QQ_USER"
+  QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"
   : "${CLAU_DURCHARBEITEN:=1}"
   : "${CLAU_EFFORT:=}"
   : "${CLAU_SESSION_NAME:=}"
+  [[ -z "$CLAU_SESSION_NAME" ]] || CLAU_SESSION_NAME="$(_name_sauber "$CLAU_SESSION_NAME")"
   : "${CLAU_AUTO_COMPACT_ENABLED:=1}"
   : "${CLAU_AUTO_COMPACT_WINDOW:=}"
   : "${CLAU_AUTO_COMPACT_PCT:=80}"
@@ -2893,10 +2968,10 @@ _owl_activity_env() {
   # ein leerer Wert (z.B. weil load_config() für dieses Verzeichnis nie lief,
   # wie im Telegram-Bot-Poller der über viele Projektordner zyklisch läuft)
   # würde denselben 400-Fehler reproduzieren, den wir gerade beheben.
-  OWL_HDR_AGENT_TOOL="${CLAU_AGENT_TOOL:-ccclau-$(whoami)}"
-  OWL_HDR_REQUEST_CONTEXT="${1:-chat}"
-  OWL_HDR_PROJECT="${CLAU_SESSION_NAME:-$(basename "$PWD")}"
-  OWL_HDR_USER="${CLAU_USER_TAG:-$(whoami)}"
+  { IFS= read -r OWL_HDR_AGENT_TOOL; IFS= read -r OWL_HDR_REQUEST_CONTEXT
+    IFS= read -r OWL_HDR_PROJECT; IFS= read -r OWL_HDR_USER; } < <(_header_werte \
+      "${CLAU_AGENT_TOOL:-ccclau-$(whoami)}" "${1:-chat}" \
+      "${CLAU_SESSION_NAME:-$(basename "$PWD")}" "${CLAU_USER_TAG:-$(whoami)}")
 }
 
 # Prüft, ob im aktuellen Verzeichnis .claude/settings.json schreibbar (anlegbar) ist.
@@ -2952,12 +3027,12 @@ save_config() {
     _note_config_fallback "$target"
   fi
   cat > "$target" <<CONF_EOF
-CLAU_MODEL="${CLAU_MODEL}"
-CLAU_SESSION_ID="${CLAU_SESSION_ID}"
+CLAU_MODEL="$(_conf_q "${CLAU_MODEL}")"
+CLAU_SESSION_ID="$(_conf_q "${CLAU_SESSION_ID}")"
 CLAU_INTERACTION_LEVEL="${CLAU_INTERACTION_LEVEL}"
 CLAU_DURCHARBEITEN="${CLAU_DURCHARBEITEN:-1}"
 CLAU_EFFORT="${CLAU_EFFORT:-}"
-CLAU_SESSION_NAME="${CLAU_SESSION_NAME:-}"
+CLAU_SESSION_NAME="$(_conf_q "${CLAU_SESSION_NAME:-}")"
 CLAU_AUTO_COMPACT_ENABLED="${CLAU_AUTO_COMPACT_ENABLED:-1}"
 CLAU_AUTO_COMPACT_WINDOW="${CLAU_AUTO_COMPACT_WINDOW:-}"
 CLAU_AUTO_COMPACT_PCT="${CLAU_AUTO_COMPACT_PCT:-80}"
@@ -2983,15 +3058,15 @@ CLAU_TEAM_LEAD_MODEL="${CLAU_TEAM_LEAD_MODEL:-122}"
 CLAU_TEAM_EXEC_MODEL="${CLAU_TEAM_EXEC_MODEL:-121}"
 CLAU_TEAM_MAX_AGENTS="${CLAU_TEAM_MAX_AGENTS:-5}"
 CLAU_TEAM_SLOTS_121="${CLAU_TEAM_SLOTS_121:-2}"
-CLAU_TEAM_STATUS_URL="${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}"
+CLAU_TEAM_STATUS_URL="$(_conf_q "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}")"
 CLAU_TEAM_SUBAGENTS="${CLAU_TEAM_SUBAGENTS:-pi}"
 CLAU_TEAM_SET="${CLAU_TEAM_SET:-lokal}"
 CLAU_TMUX="${CLAU_TMUX:-0}"
 CLAU_TEAM_CLAUDE_LEAD="${CLAU_TEAM_CLAUDE_LEAD:-opus}"
 CLAU_TEAM_CLAUDE_EXEC="${CLAU_TEAM_CLAUDE_EXEC:-sonnet}"
 CLAU_API="${CLAU_API:-0}"
-CLAU_API_BIND="${CLAU_API_BIND:-127.0.0.1:7010}"
-CLAU_API_TOKEN="${CLAU_API_TOKEN:-}"
+CLAU_API_BIND="$(_conf_q "${CLAU_API_BIND:-127.0.0.1:7010}")"
+CLAU_API_TOKEN="$(_conf_q "${CLAU_API_TOKEN:-}")"
 CLAU_OFFLINE="${CLAU_OFFLINE:-0}"
 CLAU_OWL_ROUTES="${CLAU_OWL_ROUTES:-}"   # leer: owl_proxy liest ~/.config/clau/backends.json selbst
 CLAU_QQ_USER="${CLAU_QQ_USER:-ccclau}"
@@ -3329,7 +3404,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_TIMEOUT_MAX="7200000"         Max Bash-Timeout in ms (120 Min = 7200000)
   CLAU_OWL_TIMEOUT="1800"            owlAPI-Request-Timeout in Sekunden (Default 1800 = 30 Min)
   CLAU_OWL_MAX_WAIT=""               X-Owl-Max-Wait an QuiteQue: leer = Timeout-60 (1740), Zahl = fest, 0 = nicht senden
-  owlAPI-Proxy-Log: ~/.cache/clau/owl_proxy.log (wird bei jedem Start überschrieben)
+  owlAPI-Proxy-Logs: ~/.cache/clau/proxy/<Session>-<Modell>-<PID>.log (owl_proxy.log = das neueste)
   CLAU_OWL_MINIMAL_TOOLS="1"         Schlankes Tool-Set + keine MCP-Server für owlAPI (Default an)
   CLAU_OWL_TOOLS="Read,Write,Edit,Bash"  Tool-Allowlist für owl-Modelle (Standard; Hauptmenü x schaltet pro Verzeichnis um)
   CLAU_UPDATE_CHECK="1"              Beim Start gegen GitHub auf Updates prüfen (0 = aus)
@@ -4059,9 +4134,8 @@ NEW_SESSION_ARGS=()
 run_new_session_named() {
   local sname=""
   while [[ -z "$sname" ]]; do
-    printf "Name der neuen Session: "
-    read -r sname || return 1
-    sname="$(printf '%s' "$sname" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+    _name_lesen "Name der neuen Session: " || return 1
+    sname="$NAME_EINGABE"
     [[ -z "$sname" ]] && echo "  Bitte einen Namen eingeben (zum Wiederfinden in der Session-Liste)."
   done
   _new_session_wizard
@@ -5180,7 +5254,7 @@ _session_reset() {
   if [[ "$eng" != "claude" && "$eng" != "nano" ]]; then
     echo "Kontext leeren geht nur mit Claude Code und ${CLAU_NANO_NAME} (Taste h)."; return 0
   fi
-  name="${name#"[${CLAU_NANO_NAME}] "}"
+  name="$(_name_sauber "${name#"[${CLAU_NANO_NAME}] "}")"
   local old_start old_model
   { IFS= read -r old_start; IFS= read -r old_model; } < <(python3 - "$proj_dir/.clau-session-meta.json" "$sid" <<'PY' 2>/dev/null
 import json, os, re, sys
@@ -5342,6 +5416,8 @@ _session_menu() {
   local in_tmux=0 bg=""
   _tmux_running "$sid" && in_tmux=1
   [[ "$sid" != *.json && "$in_tmux" -eq 0 ]] && bg="$(_bg_session_info "$sid" || true)"
+  local astat; astat="$(python3 "$CLAU_DIR/session_info.py" --status "$(_usage_dir)" "$sid" 2>/dev/null | cut -f3)" || astat=""
+  [[ -n "$astat" ]] && printf '  %-11s %s\n' "Anfrage" "$astat"
   [[ -n "$bg" ]] && printf '  %-11s %s\n' "Zustand" "⚑ läuft im Hintergrund (${bg%% *}) — Fortsetzen steigt ein"
   [[ "$in_tmux" -eq 1 ]] && printf '  %-11s %s\n' "Zustand" "⧉ läuft in tmux — Fortsetzen hängt sich an"
   echo
@@ -5432,8 +5508,8 @@ _session_menu() {
       esac
       ;;
     3)
-      printf "Neuer Name: "
-      local new_title; read -r new_title
+      local new_title=""
+      _name_lesen "Neuer Name: " && new_title="$NAME_EINGABE"
       [[ -n "$new_title" ]] && _set_session_title "$proj_dir" "$sid" "$new_title" && echo "✓ Umbenannt."
       ;;
     4)
@@ -5620,9 +5696,8 @@ choose_sessions_browser() {
         [[ "$seen" == *" $sid "* ]] && continue      # schon in der Verzeichnisliste (⧉)
         seen+="$sid "; items+=("$found"); grp+=("tmux-Sitzungen")
       else
-        local tnm="" tsh="${XDG_CACHE_HOME:-$HOME/.cache}/clau/tmux/$sn.sh"
-        # Name der Sitzung aus dem tmux-Startskript (auch wenn noch keine Session-Datei existiert)
-        [[ -r "$tsh" ]] && tnm="$( eval "$(sed -n '3p' "$tsh")" 2>/dev/null; printf '%s' "${name:-}" )"
+        local tnm=""      # Name der Sitzung (auch wenn noch keine Session-Datei existiert)
+        tnm="$(_tmux_display_name "$sn")"
         [[ -n "$tnm" ]] && tnm="$tnm ($sn)" || tnm="$sn"
         tl="$(date -d "@$cre" '+%d.%m.%Y %H:%M' 2>/dev/null)${SEP}${path}${SEP}tmux:${sn}${SEP}0${SEP}⧉ ${tnm}${SEP}-${SEP}${SEP}${cre}${SEP}tmux"
         items+=("$tl"); grp+=("tmux-Sitzungen")
@@ -5806,7 +5881,10 @@ def first_text(msg):
     return ""
 
 def clean(s):
-    return (s or "").strip().replace("\n", " ").replace("\t", " ").replace(SEP, " ")
+    s = str(s or "").encode("utf-8", "replace").decode("utf-8")      # halbe Zeichen -> "?"
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", s).strip()
+
+sys.stdout.reconfigure(errors="replace")
 
 def spec_from_model(m):
     if not m or m == "<synthetic>":
@@ -5823,7 +5901,7 @@ def spec_from_model(m):
 
 def load_json(path):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             return json.load(f)
     except Exception:
         return {}
@@ -6081,6 +6159,7 @@ _here_sessions_scan() { _sessions_scan "$(_claude_projects_dir)/$(_project_hash_
 # offen und bietet Fortsetzen an. Läuft sie schon, wird nur angehängt.
 _tmux_name() {
   local s="${1#cc-}"
+  s="${s//[^A-Za-z0-9_-]/_}"
   # Sitzungen aus früheren Versionen hießen clau-cc-xxxxx
   if [[ "$s" != "$1" ]] && tmux has-session -t "=clau-${1:0:8}" 2>/dev/null; then echo "clau-${1:0:8}"; else echo "clau-${s:0:8}"; fi
 }
@@ -6177,6 +6256,12 @@ PY
 
 # Startet bzw. hängt die Session in tmux an (kehrt nur zurück, wenn tmux nicht
 # geht -- dann läuft die Session normal weiter). $1 = new|resume, $2 = sid, $3 = Name
+# Anzeigename zu einer tmux-Sitzung. Gelesen, nie ausgeführt.
+_tmux_display_name() {
+  local f="${XDG_CACHE_HOME:-$HOME/.cache}/clau/tmux/$1.name" n=""
+  [[ -r "$f" ]] && IFS= read -r n < "$f"
+  [[ -z "$n" ]] || _name_sauber "$n"
+}
 _tmux_wrap() {
   local action="$1" sid="$2" name="${3:-}"
   [[ -z "${TMUX:-}" ]] || return 1          # schon in tmux → normal starten
@@ -6210,13 +6295,14 @@ while true; do
   # Sauber beendet (exit/quit, Exit 0): Fenster direkt schließen. Nur bei Absturz fragen, ob fortgesetzt werden soll.
   [[ "$rc" -eq 0 ]] && break
   echo
-  echo "── Claude Code beendet (Exit $rc). Enter = Session "${name:-$sid}" wieder fortsetzen, q = Fenster schließen"
+  printf '── Claude Code beendet (Exit %s). Enter = Session "%s" wieder fortsetzen, q = Fenster schließen\n' "$rc" "${name:-$sid}"
   read -r a || break
   [[ "$a" == q || "$a" == Q ]] && break
 done
 TMUXLOOP
   } > "$script"
   chmod +x "$script"
+  printf '%s\n' "$(_name_sauber "$name")" > "$dir/$tn.name"
   echo "Starte in tmux ($tn). Loslösen: Strg-b d — wieder ran: clau → Session wählen (oder tmux attach -t $tn)"
   sleep 1
   exec tmux new-session -s "$tn" -c "$PWD" "bash $(printf %q "$script")"
@@ -6350,10 +6436,8 @@ PY
       for l in "${rows[@]}"; do
         IFS='|' read -r sn att cre path cmd <<< "$l"
         what="${tnames[$sn]:-}"
-        if [[ -z "$what" && -r "${XDG_CACHE_HOME:-$HOME/.cache}/clau/tmux/$sn.sh" ]]; then
-          # nano-Sessions stehen nicht in den Titel-Dateien: Name aus dem tmux-Startskript lesen
-          what="$( eval "$(sed -n '3p' "${XDG_CACHE_HOME:-$HOME/.cache}/clau/tmux/$sn.sh")" 2>/dev/null; printf '%s' "${name:-}" )"
-        fi
+        # nano-Sessions stehen nicht in den Titel-Dateien
+        [[ -n "$what" ]] || what="$(_tmux_display_name "$sn")"
         [[ -z "$what" ]] && what="$cmd"
         # Modell, Arbeitszustand und letzte Ausgabe (eine Zeile) der Session
         info="$(_tmux_info "$sn" "$(_claude_projects_dir)")"
@@ -6602,6 +6686,15 @@ _session_table() {
     st=1; nw=24
     while IFS='|' read -r sn l; do [[ -n "$sn" ]] && zst["$sn"]="$l"; done < <(_tmux_states "${want[@]}")
   fi
+  # laufende owl-Anfragen (Proxy-Fehler / wartet in QuiteQue / wartet auf Modell / rechnet)
+  local -A anf=()
+  local ids=() k_ v_
+  for l in "$@"; do IFS=$'\x1f' read -r _ _ sn _ <<< "$l"; ids+=("$sn"); done
+  if [[ "${#ids[@]}" -gt 0 ]]; then
+    while IFS=$'\t' read -r k_ v_ _; do [[ -n "$k_" ]] && anf["$k_"]="$v_"; done \
+      < <(python3 "$CLAU_DIR/session_info.py" --status "$(_usage_dir)" "${ids[@]}" 2>/dev/null)
+    [[ "${#anf[@]}" -gt 0 ]] && { st=1; nw=24; }
+  fi
   printf "  %3s  %s" "" "$(_pad "Name" "$nw")"
   [[ "$st" == 1 ]] && printf " %-10s" "Status"
   printf " %-8s %-11s %-9s %5s" "Harness" "Modell" "Zuletzt" "Tok"
@@ -6616,7 +6709,10 @@ _session_table() {
       [[ "$tm" == *" $sn "* ]] && name="⧉ $name"
     fi
     printf "  %3s  %s" "${SID_NR[$sid]:-$i})" "$(_pad "$name" "$nw")"
-    [[ "$st" == 1 ]] && printf " %s" "$(_pad "$(_state_label "${zst[$sn]:-}")" 10)"
+    if [[ "$st" == 1 ]]; then
+      if [[ -n "${anf[$sid]:-}" ]]; then printf " %s" "$(_pad "${anf[$sid]}" 10)"
+      else printf " %s" "$(_pad "$(_state_label "${zst[$sn]:-}")" 10)"; fi
+    fi
     printf " %s %s %s %5s" "$(_pad "$(_harness_label "$harness")" 8)" \
       "$(_pad "$(_model_label "$model")" 11)" "$(_pad "$(_rel_time "$epoch")" 9)" "$tok"
     [[ "$show_cwd" == "1" ]] && printf "  %s" "${cwd/#$HOME/\~}"
@@ -6784,6 +6880,7 @@ run_new_session() {
 run_resume_id() {
   local rid="$1"
   SESSION_RAN=1
+  _heal_title "$rid"
   _session_tools_apply "$rid"      # Tools/MCP nur für diese Session (falls eingestellt)
   local mdl; mdl="$(effective_model)"
   if [[ -z "$mdl" ]]; then
@@ -8025,7 +8122,7 @@ case "${ACTION}" in
     ;;
   tmux-inner)
     if [[ "$TMUX_INNER_ACTION" == "new" ]]; then
-      NEW_SESSION_ARGS=(--session-id "$TMUX_INNER_SID" --name "$TMUX_INNER_NAME")
+      NEW_SESSION_ARGS=(--session-id "$TMUX_INNER_SID" --name "$(_name_sauber "$TMUX_INNER_NAME")")
       run_new_session
     else
       _START_PROMPT=""      # Fortsetzen nach Absturz: Auftrag nicht erneut senden

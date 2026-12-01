@@ -28,6 +28,9 @@ import sys
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clau_header
+
 QUITEQUE_URL = os.environ.get("QUITEQUE_URL", "http://11.0.0.13:7077").rstrip("/")
 USER = os.environ.get("OWL_PROXY_USER", "ccclau")
 DEFAULT_DEPTH = os.environ.get("WEBSEARCH_DEPTH", "speed")
@@ -37,17 +40,8 @@ PROTOCOL_FALLBACK = "2024-11-05"
 
 
 def _activity_headers():
-    """Freiwillige Aktivitäts-Header fürs PropellerA-Panel (power-activity.jsonl).
-    clau.sh setzt sie als OWL_HDR_*-Env-Vars beim Spawnen dieses MCP-Servers;
-    fehlt einer, zeigt das Panel "unbekannt" -- daher hier nur mitschicken
-    wenn gesetzt."""
-    mapping = {
-        "OWL_HDR_AGENT_TOOL": "X-Agent-Tool",
-        "OWL_HDR_REQUEST_CONTEXT": "X-Request-Context",
-        "OWL_HDR_PROJECT": "X-Project",
-        "OWL_HDR_USER": "X-User",
-    }
-    return {h: os.environ[e] for e, h in mapping.items() if os.environ.get(e)}
+    """Aktivitäts-Header (OWL_HDR_*, setzt clau), bereinigt: siehe clau_header.py."""
+    return clau_header.aktivitaets_header()
 
 TOOL = {
     "name": "websearch",
@@ -117,7 +111,7 @@ def do_search(query, depth, max_sources):
         data=payload,
         headers={
             "Content-Type": "application/json",
-            "X-OwlTrail-User": USER,
+            "X-OwlTrail-User": clau_header.header_wert(USER, "ccclau"),
             "Accept": "text/event-stream",
             **_activity_headers(),
         },

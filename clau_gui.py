@@ -18,6 +18,7 @@ Bereiche:
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -94,12 +95,15 @@ def _load_config(d):
     if not os.path.isfile(path):
         return out
     try:
-        for line in open(path, encoding="utf-8"):
+        for line in open(path, encoding="utf-8", errors="replace"):
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             k, _, v = line.partition("=")
-            out[k.strip()] = v.strip().strip('"')
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] == '"':
+                v = re.sub(r'\\([\\"$`])', r"\1", v[1:-1])      # save_config maskiert diese Zeichen
+            out[k.strip()] = v.strip('"') if v.count('"') == 1 else v
     except Exception:
         pass
     return out
