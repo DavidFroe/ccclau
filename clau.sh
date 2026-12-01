@@ -2292,7 +2292,9 @@ run_owl_via_claude() {
   _start_prompt_args
   team_active && team_export_env
   # shellcheck disable=SC2086
-  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" \
+  # Hinter dem Proxy steht ein lokales Modell, nicht Anthropic: die Prüfung im Auto-Modus macht Claude Code selbst.
+  # Das ausdrücklich sagen, sonst erscheint in jeder Session der Hinweis "not eligible for no-charge classifier".
+  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 \
   ANTHROPIC_API_KEY="sk-ant-api03-owl-dummy-key-not-real" \
   claude "${START_ARGS[@]}" --model "$(_owl_cc_model "$cw")" $extra "${tool_args[@]}" "${real_args[@]}" "${API_PROMPT_ARGS[@]}" || true
 
@@ -2834,7 +2836,7 @@ run_owl_headless_via_claude() {
     # und belegt damit dessen Slots.
     [[ "${DANGEROUS_SKIP:-0}" -eq 1 ]] && perm_args=(--dangerously-skip-permissions)
   fi
-  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" \
+  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 \
   ANTHROPIC_API_KEY="sk-owl" \
   claude -p "$prompt" --model "$(_owl_cc_model "$cw")" "${perm_args[@]}" "${tool_args[@]}" || true
 
