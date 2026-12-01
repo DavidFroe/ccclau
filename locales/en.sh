@@ -37,3 +37,5 @@ I18N_EN["clau.menu.settings.tmux"]='  6) New sessions in tmux     : %s   (surviv
 I18N_EN["clau.menu.settings.update"]='  5) Update from GitHub (self-update)'
 I18N_EN["clau.menu.settings.update_claude"]='  8) Update Claude Code (claude update)'
 I18N_EN["clau.menu.settings.user"]='  9) User (Quiteque)       : %s   (ccclau = normal, master = highest priority)'
+I18N_EN["clau.menu.main.daemon"]='   d) Restart daemon'
+I18N_EN["clau.menu.main.reboot"]='   reboot) Reboot this machine       (immediately, no confirmation)'

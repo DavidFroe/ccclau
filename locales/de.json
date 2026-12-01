@@ -7,6 +7,8 @@
   "clau.menu.main.more_sessions_menu": "   s) Weitere Sessions …           (alle hier / alle auf dem System / laufende)",
   "clau.menu.main.new_session": "   n) Neue Session                 [Enter]",
   "clau.menu.main.prompt": "Auswahl [%s]: ",
+  "clau.menu.main.daemon": "   d) Daemon neu starten",
+  "clau.menu.main.reboot": "   reboot) Rechner neu starten       (sofort, ohne Rückfrage)",
   "clau.menu.main.quit": "   q) Beenden",
   "clau.menu.main.remote_menu": "   f) Fernsteuerung …              (Telegram/Handy, API)",
   "clau.menu.main.settings": "   e) Einstellungen …              (Harness, Bot, Team, Update)",
