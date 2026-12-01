@@ -26,6 +26,14 @@ Qwen Token Plan, Alibaba und eigene Modelle via QuiteQue (opencode wird mitinsta
 - **Python-GUI** (`clau --gui`, tkinter): Config, Modellwechsel, Session-Liste (fortsetzen/umbenennen/exportieren/löschen) und tmux-Panel
 - **Offline-Betrieb** (`CLAU_OFFLINE=1`): kein Update-Check, keine Websuche, keine Netz-Installation
 
+## owl-Sessions und der Auto-Modus
+
+Bei Sessions mit **lokalem Modell** läuft die Prüfung des Auto-Modus über das lokale Modell: Sie dauert 1 bis 2 Minuten und
+blockiert die Aktion, wenn sie scheitert. Deshalb gilt **standardmäßig**: als root und bei Autonomie 0 („alle Rechte“) startet clau
+owl-Sessions ohne diese Prüfung (`--dangerously-skip-permissions` mit `IS_SANDBOX=1`, das ist nur ein Etikett für Claude Code,
+keine Abschottung). Das Modell darf dann alles, was root darf. Abschalten: Einstellungen → Bot-Einstellungen → 7 oder
+`CLAU_OWL_BYPASS="0"` in der `.clau.conf`. Echte Claude-Modelle und andere Autonomie-Stufen bleiben unverändert.
+
 ## Session-Nummern
 
 Es gibt nur **Sessions**. tmux ist ein Merkmal einer Session (Aktionsmenü Punkt 6 schaltet es ein oder aus, ⧉ in der Liste = läuft gerade in tmux),

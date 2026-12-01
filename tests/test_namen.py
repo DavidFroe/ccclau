@@ -79,6 +79,7 @@ if sid:
         open(p, "w").write(json.dumps({"type": "user", "cwd": cwd, "message": {"role": "user", "content": "hallo"}}) + "\n")
 base = os.environ.get("ANTHROPIC_BASE_URL")
 open(os.environ["HOME"] + "/auto.log", "a").write("%s\n" % os.environ.get("CLAUDE_CODE_AUTO_MODE_SERVER", "-"))
+open(os.environ["HOME"] + "/rechte.log", "a").write("sandbox=%s bypass=%s\n" % (os.environ.get("IS_SANDBOX", ""), "--dangerously-skip-permissions" in a))
 if base:
     req = urllib.request.Request(base + "/v1/messages", json.dumps({"model": "claude-sonnet-4-6", "max_tokens": 10,
         "messages": [{"role": "user", "content": "hi"}]}).encode(), {"Content-Type": "application/json"})
@@ -196,6 +197,28 @@ class Ablauf(Basis):
         self.clau(b"n\nclaude\nq\n")          # neue Session: das Modell des Ordners gilt
         with open(self.home + "/auto.log") as f:
             self.assertEqual(f.read().split(), ["0", "-"])
+
+    def rechte(self):
+        with open(self.home + "/rechte.log") as f:
+            return f.read().split("\n")[-2]
+
+    @unittest.skipUnless(os.getuid() == 0, "nur als root")
+    def test_root_owl_ohne_pruefung(self):
+        """Autonomie 0 + root + owl-Modell: Rechte-Option mit IS_SANDBOX=1; abschaltbar; echte Claude-Modelle unberührt."""
+        self.clau(b"n\nrechte\nq\n")
+        self.assertEqual(self.rechte(), "sandbox=1 bypass=True")
+        with open(self.proj + "/.clau.conf", "a") as f:
+            f.write('CLAU_OWL_BYPASS="0"\n')
+        self.clau(b"1\n1\nq\n")
+        self.assertEqual(self.rechte(), "sandbox= bypass=False")
+        with open(self.proj + "/.clau.conf", "w") as f:
+            f.write('CLAU_UPDATE_CHECK=0\nCLAU_MODEL="sonnet"\nCLAU_BACKEND="claude"\n')
+        self.clau(b"n\nechtes-claude\nq\n")
+        self.assertEqual(self.rechte(), "sandbox= bypass=False")
+        with open(self.proj + "/.clau.conf", "w") as f:
+            f.write('CLAU_UPDATE_CHECK=0\nCLAU_MODEL="owl:137"\nCLAU_BACKEND="claude"\nCLAU_INTERACTION_LEVEL="2"\n')
+        self.clau(b"n\nstufe2\nq\n")
+        self.assertEqual(self.rechte(), "sandbox= bypass=False")
 
     def test_altlast_wird_geheilt(self):
         """Namen aus früheren Versionen: halbes Zeichen in Konfiguration und Titeldatei."""
