@@ -54,18 +54,13 @@ def assign(ids, wanted, projects):
     """ids: {key: nr} (wird geändert). wanted: [(zeit, sid)]."""
     keys = {key_of(s) for _, s in wanted}
     for k in [k for k in ids if k not in keys]:
-        if not exists(k, projects):
+        if k.startswith("tmux:") or not exists(k, projects):      # reine tmux-Einträge gibt es nicht mehr
             del ids[k]
     used = set(ids.values())
     free = 1
     for _, sid in sorted(wanted, key=lambda w: -w[0]):       # beim ersten Mal: neueste = 1
         k = key_of(sid)
         if k in ids:
-            continue
-        # Aus der tmux-Sitzung ist inzwischen eine Session mit Verlauf geworden: Nummer mitnehmen
-        old = "tmux:clau-" + k[:8]
-        if not k.startswith("tmux:") and old in ids:
-            ids[k] = ids.pop(old)
             continue
         while free in used:
             free += 1

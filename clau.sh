@@ -5640,23 +5640,9 @@ _open_foreign_session() {
 }
 
 # tmux-Sitzung ohne zugehörige clau-Session: reinlinken oder beenden
-_tmux_session_action() {
-  local sn="$1" a y
-  echo
-  echo "tmux-Sitzung $sn:"
-  echo "  1) Reinlinken (anhängen)        [Enter]   — loslösen mit Strg-b d"
-  echo "  2) Beenden (kill-session)"
-  echo "  0) Zurück"
-  printf "Auswahl [0-2, Enter=1]: "; read -r a
-  case "${a:-1}" in
-    1) if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=$sn"; else tmux attach -t "=$sn" || true; fi ;;
-    2) printf "Sitzung %s wirklich beenden? [j/N]: " "$sn"; read -r y
-       [[ "$y" =~ ^[jJyY] ]] && tmux kill-session -t "=$sn" && echo "✓ Beendet." ;;
-  esac
-}
 
-# Session-Browser (Taste m im Hauptmenü): erst dieses Verzeichnis, dann alle
-# tmux-Sitzungen, dann alle übrigen Sessions des Systems -- seitenweise.
+# Session-Browser (Taste m im Hauptmenü): erst dieses Verzeichnis, dann alle übrigen Sessions des Systems --
+# seitenweise. tmux ist nur ein Merkmal einer Session (⧉ = läuft gerade in tmux; Punkt 6 im Aktionsmenü schaltet es um).
 # Filter: t = nur tmux, m = Modell, h = Harness, a = zurücksetzen.
 # $1 = optional Startfilter "tmux".
 choose_sessions_browser() {
@@ -5668,42 +5654,19 @@ choose_sessions_browser() {
   while true; do
     [[ -z "${SESSION_RAN:-}" ]] || return 0
     # --- Daten frisch einlesen (tmux-Zustand ändert sich) ---
-    local here=() all=() tmrows=()
+    local here=() all=()
     while IFS= read -r l; do [[ -n "$l" ]] && here+=("$l"); done < <(_here_sessions_scan)
     while IFS= read -r l; do [[ -n "$l" ]] && all+=("$l"); done < <(_all_sessions_scan)
+    local tmnames=" "      # laufende tmux-Sitzungen (nur fürs Filtern mit t)
     if _have tmux; then
-      while IFS= read -r l; do [[ -n "$l" ]] && tmrows+=("$l"); done < <(tmux ls -F '#{session_name}|#{session_created}|#{pane_current_path}' 2>/dev/null || true)
+      while IFS= read -r l; do [[ -n "$l" ]] && tmnames+="$l "; done < <(tmux ls -F '#{session_name}' 2>/dev/null || true)
     fi
-    local tmnames=" "; for l in "${tmrows[@]}"; do tmnames+="${l%%|*} "; done
 
     # --- Gesamtliste mit Gruppen aufbauen ---
     local items=() grp=() seen=" " sid cwd mstr
     for l in "${here[@]}"; do
       IFS=$SEP read -r _ _ sid _ <<< "$l"; seen+="$sid "
       items+=("$l"); grp+=("Dieses Verzeichnis")
-    done
-    local row sn cre path tl found
-    for row in "${tmrows[@]}"; do
-      IFS='|' read -r sn cre path <<< "$row"
-      found=""
-      if [[ "$sn" == clau-* ]]; then
-        for l in "${all[@]}"; do
-          IFS=$SEP read -r _ _ sid _ <<< "$l"
-          local _b8="${sid#cc-}"
-          if [[ "${_b8:0:8}" == "${sn#clau-}" ]]; then found="$l"; break; fi
-        done
-      fi
-      if [[ -n "$found" ]]; then
-        IFS=$SEP read -r _ _ sid _ <<< "$found"
-        [[ "$seen" == *" $sid "* ]] && continue      # schon in der Verzeichnisliste (⧉)
-        seen+="$sid "; items+=("$found"); grp+=("tmux-Sitzungen")
-      else
-        local tnm=""      # Name der Sitzung (auch wenn noch keine Session-Datei existiert)
-        tnm="$(_tmux_display_name "$sn")"
-        [[ -n "$tnm" ]] && tnm="$tnm ($sn)" || tnm="$sn"
-        tl="$(date -d "@$cre" '+%d.%m.%Y %H:%M' 2>/dev/null)${SEP}${path}${SEP}tmux:${sn}${SEP}0${SEP}⧉ ${tnm}${SEP}-${SEP}${SEP}${cre}${SEP}tmux"
-        items+=("$tl"); grp+=("tmux-Sitzungen")
-      fi
     done
     for l in "${all[@]}"; do
       IFS=$SEP read -r _ _ sid _ <<< "$l"
@@ -5714,7 +5677,7 @@ choose_sessions_browser() {
     # --- Feste Nummern: jede Session behält ihre, sortiert wird je Gruppe danach ---
     local i g sorted=() sgrp=() part=() l2
     _session_numbers "${items[@]}"
-    for g in "Dieses Verzeichnis" "tmux-Sitzungen" "Alle Verzeichnisse"; do
+    for g in "Dieses Verzeichnis" "Alle Verzeichnisse"; do
       part=()
       for i in "${!items[@]}"; do [[ "${grp[$i]}" == "$g" ]] && part+=("${items[$i]}"); done
       while IFS= read -r l2; do [[ -n "$l2" ]] && { sorted+=("$l2"); sgrp+=("$g"); }; done < <(_sort_by_nr "${part[@]}")
@@ -5727,7 +5690,7 @@ choose_sessions_browser() {
     for i in "${!items[@]}"; do
       IFS=$SEP read -r _ cwd sid _ _ m _ _ h <<< "${items[$i]}"
       if [[ "$f_tmux" == 1 ]]; then
-        local _f8="${sid#cc-}"; [[ "$sid" == tmux:* || "$tmnames" == *" clau-${_f8:0:8} "* ]] || continue
+        local _f8="${sid#cc-}"; [[ "$tmnames" == *" clau-${_f8:0:8} "* ]] || continue
       fi
       if [[ -n "$f_model" ]]; then
         [[ "${m,,}" == *"${f_model,,}"* ]] || continue
@@ -5766,7 +5729,7 @@ choose_sessions_browser() {
       done
     fi
     echo
-    local k_t=", t=nur tmux" k_k=", k=tmux verwalten, x<Nr>=tmux beenden"
+    local k_t=", t=nur tmux" k_k=", x<Nr>=tmux beenden"
     if _is_windows; then k_t=""; k_k=""; fi
     printf "Auswahl [Nr, n=weiter, p=zurück${k_t}, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen${k_k}, d<Nr>=löschen, 0=Hauptmenü]: "
     local c; read -r c
@@ -5778,7 +5741,6 @@ choose_sessions_browser() {
       m|M) printf "Modell-Filter (Teil des Namens, z.B. sonnet, owl:137; leer = alle): "; read -r f_model; page=0 ;;
       h|H) printf "Harness-Filter (claude, %s, opencode, atomic, pi; leer = alle): " "${CLAU_NANO_NAME}"; read -r f_harn; page=0 ;;
       a|A) f_tmux=0; f_model=""; f_harn=""; page=0 ;;
-      k|K) choose_tmux_menu ;;
       [xX][0-9]*)
         local xn="${c:1}"
         if [[ "$xn" =~ ^[1-9][0-9]*$ && -n "${at[$xn]:-}" ]]; then msg="$(_session_beenden "${fi_items[${at[$xn]}]}")"
@@ -5799,7 +5761,6 @@ choose_sessions_browser() {
         if [[ "$qn" =~ ^[1-9][0-9]*$ && -n "${at[$qn]:-}" ]]; then
           local qsid; IFS=$SEP read -r _ _ qsid _ <<< "${fi_items[${at[$qn]}]}"
           if [[ "$qsid" == pi:* || "$qsid" == atomic:* || "$qsid" == oc:* ]]; then msg="Gehört schon zu einem anderen Harness — normal mit der Nummer öffnen."
-          elif [[ "$qsid" == tmux:* ]]; then msg="tmux-Sitzung ohne Session-Datei — nicht mit ${CLAU_NANO_NAME} öffnbar."
           else
             echo "Hinweis: ${CLAU_NANO_NAME} braucht ein owl-Modell (im Menü mit w wählen); der Verlauf wird übernommen."
             session_action_menu "${fi_items[${at[$qn]}]}" nano
@@ -5809,9 +5770,7 @@ choose_sessions_browser() {
         if [[ "$c" =~ ^[1-9][0-9]*$ && -n "${at[$c]:-}" ]]; then
           local pick="${fi_items[${at[$c]}]}" psid
           IFS=$SEP read -r _ _ psid _ <<< "$pick"
-          if [[ "$psid" == tmux:* ]]; then
-            _tmux_session_action "${psid#tmux:}"
-          elif [[ "$psid" == pi:* || "$psid" == atomic:* || "$psid" == oc:* ]]; then
+          if [[ "$psid" == pi:* || "$psid" == atomic:* || "$psid" == oc:* ]]; then
             ( _open_foreign_session "$pick" ) || true
             return 0
           else
@@ -5832,14 +5791,12 @@ _session_beenden() {
   local sid name tn=""
   IFS=$'\x1f' read -r _ _ sid _ name _ <<< "$1"
   if _is_windows; then echo "tmux gibt es unter Windows nicht."; return 0; fi
-  if [[ "$sid" == tmux:* ]]; then tn="${sid#tmux:}"
-  elif [[ "$sid" != pi:* && "$sid" != atomic:* && "$sid" != oc:* ]]; then tn="$(_tmux_name "$sid")"; fi
+  if [[ "$sid" != pi:* && "$sid" != atomic:* && "$sid" != oc:* ]]; then tn="$(_tmux_name "$sid")"; fi
   if [[ -z "$tn" ]] || ! tmux has-session -t "=$tn" 2>/dev/null; then
     echo "\"$name\": läuft nicht in tmux — nichts beendet."; return 0
   fi
   if tmux kill-session -t "=$tn" 2>/dev/null; then
-    if [[ "$sid" == tmux:* ]]; then echo "\"$name\": tmux-Sitzung $tn beendet (reine tmux-Sitzung, es gibt nichts Gespeichertes — sie verschwindet aus der Liste)."
-    else echo "\"$name\": tmux-Sitzung $tn beendet, die Session bleibt gespeichert."; fi
+    echo "\"$name\": tmux-Sitzung $tn beendet, die Session bleibt gespeichert."
   else
     echo "\"$name\": tmux-Sitzung $tn ließ sich nicht beenden."
   fi
@@ -5847,8 +5804,7 @@ _session_beenden() {
 _session_delete() {
   local sid cwd name tn="" rc=0 out
   IFS=$'\x1f' read -r _ cwd sid _ name _ <<< "$1"
-  if [[ "$sid" == tmux:* ]]; then tn="${sid#tmux:}"
-  elif [[ "$sid" != pi:* && "$sid" != atomic:* && "$sid" != oc:* ]]; then tn="$(_tmux_name "$sid")"; fi
+  if [[ "$sid" != pi:* && "$sid" != atomic:* && "$sid" != oc:* ]]; then tn="$(_tmux_name "$sid")"; fi
   out="$(python3 "$CLAU_DIR/session_delete.py" ${2:+--force} "$(_claude_projects_dir)" "$sid" "$cwd" "$tn" 2>&1)" || rc=$?
   echo "\"$name\": ${out##*$'\n'}"
   return "$rc"
@@ -6428,90 +6384,6 @@ print(f"{model}|{last.replace('|', '/')}")
 PY
 }
 
-# Alle tmux-Sitzungen dieses Rechners: anzeigen, reinlinken, beenden, neu
-# starten. clau-<id8>-Sitzungen bekommen den Session-Namen aus dem Scan.
-choose_tmux_menu() {
-  _ensure_tmux || return 0
-  while true; do
-    local rows=() l
-    # "|" als Trenner: tmux gibt Steuerzeichen wie \x1f nur escaped aus
-    while IFS= read -r l; do rows+=("$l"); done < <(tmux ls -F \
-      '#{session_name}|#{session_attached}|#{session_created}|#{pane_current_path}|#{pane_current_command}' 2>/dev/null)
-    # Namen der clau-Sessions (sid8 → Name) aus den clau-Titel-Dateien --
-    # schnell (kein Scan aller Session-Dateien) und auch für neue Sessions
-    declare -A tnames=()
-    local k v
-    while IFS='|' read -r k v; do [[ -n "$k" ]] && tnames["clau-$k"]="$v"; done < <(python3 - "$(_claude_projects_dir)" <<'PY' 2>/dev/null
-import glob, json, os, sys
-for f in glob.glob(os.path.join(sys.argv[1], "*", ".clau-session-titles.json")):
-    try:
-        for sid, name in json.load(open(f)).items():
-            print(sid[:8] + "|" + str(name).replace("|", "/").replace("\n", " "))
-    except Exception:
-        pass
-PY
-)
-    echo
-    echo "tmux-Sitzungen auf $(hostname):"
-    if [[ "${#rows[@]}" -eq 0 ]]; then
-      echo "  (keine)"
-    else
-      local i=1 sn att cre path cmd what info
-      for l in "${rows[@]}"; do
-        IFS='|' read -r sn att cre path cmd <<< "$l"
-        what="${tnames[$sn]:-}"
-        # nano-Sessions stehen nicht in den Titel-Dateien
-        [[ -n "$what" ]] || what="$(_tmux_display_name "$sn")"
-        [[ -z "$what" ]] && what="$cmd"
-        # Modell, Arbeitszustand und letzte Ausgabe (eine Zeile) der Session
-        info="$(_tmux_info "$sn" "$(_claude_projects_dir)")"
-        local mdl="${info%%|*}" last="${info#*|}" zst
-        zst="$(_tmux_states "$sn")"; zst="$(_state_label "${zst##*|}")"
-        printf "  %3s  %s %s\n" "$i)" "$(_pad "$sn" 16)" "$(_pad "$what" 30)"
-        printf "       Ordner: %s · Modell: %s · %s · %s\n" "${path/#$HOME/\~}" "${mdl:-?}" \
-          "$([[ "$att" -gt 0 ]] && echo angehängt || echo Hintergrund)" "$zst"
-        [[ -n "$last" ]] && printf "       zuletzt: %s\n" "$last"
-        ((i++))
-      done
-    fi
-    echo
-    echo "  <Nr>) Sitzung öffnen (reinlinken / beenden)"
-    echo "    k<Nr>) Sitzung direkt beenden (z.B. k1)"
-    echo "     n) Neue clau-Session in tmux starten"
-    echo "     0) Zurück"
-    printf "Auswahl: "
-    local c; read -r c
-    case "$c" in
-      0|"") return 0 ;;
-      k[0-9]*|K[0-9]*)
-        local kn="${c:1}"
-        [[ "$kn" -ge 1 && "$kn" -le "${#rows[@]}" ]] || { echo "Ungültige Nummer."; continue; }
-        local ksn="${rows[$((kn-1))]%%|*}" ky
-        printf "Sitzung %s wirklich beenden? Laufende Programme darin werden beendet [j/N]: " "$ksn"
-        read -r ky
-        if [[ "$ky" =~ ^[jJyY] ]]; then tmux kill-session -t "=$ksn" && echo "✓ Beendet."; fi ;;
-      n|N) ( CLAU_TMUX_ONCE=1; run_new_session_named ) || true ;;
-      *)
-        [[ "$c" =~ ^[0-9]+$ && "$c" -ge 1 && "$c" -le "${#rows[@]}" ]] || { echo "Ungültige Auswahl."; continue; }
-        local sn; sn="${rows[$((c-1))]%%|*}"
-        echo
-        echo "tmux-Sitzung $sn${tnames[$sn]:+ ($(printf '%s' "${tnames[$sn]}"))}:"
-        echo "  1) Reinlinken (anhängen)        [Enter]   — loslösen mit Strg-b d"
-        echo "  2) Beenden (kill-session)"
-        echo "  0) Zurück"
-        echo "  Von einem anderen Rechner:  ssh -t $(whoami)@$(hostname) tmux attach -t $sn"
-        printf "Auswahl [0-2, Enter=1]: "
-        local a; read -r a
-        case "${a:-1}" in
-          1) if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=$sn"; else tmux attach -t "=$sn" || true; fi ;;
-          2) printf "Sitzung %s wirklich beenden? Laufende Programme darin werden beendet [j/N]: " "$sn"
-             local y; read -r y
-             if [[ "$y" =~ ^[jJyY] ]]; then tmux kill-session -t "=$sn" && echo "✓ Beendet."; fi ;;
-        esac
-        ;;
-    esac
-  done
-}
 
 # Merkt sich zu einer Session im aktuellen Ordner das Modell, mit dem clau sie
 # startet (bei owl sieht man es der Session-Datei sonst nicht an).
@@ -6703,7 +6575,7 @@ _session_table() {
   local -A zst=()
   for l in "$@"; do
     IFS=$'\x1f' read -r _ _ sn _ <<< "$l"
-    if [[ "$sn" == tmux:* ]]; then sn="${sn#tmux:}"; else sn="$(_tmux_name "$sn")"; fi
+    sn="$(_tmux_name "$sn")"
     [[ "$tm" == *" $sn "* ]] && want+=("$sn")
   done
   if [[ "${#want[@]}" -gt 0 ]]; then
@@ -6727,11 +6599,8 @@ _session_table() {
   for l in "$@"; do
     IFS=$'\x1f' read -r mstr cwd sid tokens name model preview epoch harness <<< "$l"
     if [[ "${tokens:-0}" -ge 1000 ]]; then tok="$(( tokens / 1000 ))k"; else tok="${tokens:-0}"; fi
-    if [[ "$sid" == tmux:* ]]; then sn="${sid#tmux:}"
-    else
-      sn="$(_tmux_name "$sid")"
-      [[ "$tm" == *" $sn "* ]] && name="⧉ $name"
-    fi
+    sn="$(_tmux_name "$sid")"
+    [[ "$tm" == *" $sn "* ]] && name="⧉ $name"
     printf "  %3s  %s" "${SID_NR[$sid]:-$i})" "$(_pad "$name" "$nw")"
     if [[ "$st" == 1 ]]; then
       if [[ -n "${anf[$sid]:-}" ]]; then printf " %s" "$(_pad "${anf[$sid]}" 10)"

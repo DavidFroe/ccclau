@@ -28,6 +28,9 @@ Qwen Token Plan, Alibaba und eigene Modelle via QuiteQue (opencode wird mitinsta
 
 ## Session-Nummern
 
+Es gibt nur **Sessions**. tmux ist ein Merkmal einer Session (Aktionsmenü Punkt 6 schaltet es ein oder aus, ⧉ in der Liste = läuft gerade in tmux),
+keine eigene Art. Reine tmux-Sitzungen ohne clau-Session erscheinen nicht. `x<Nr>` beendet die tmux-Sitzung einer Session, `d<Nr>!` beendet und löscht.
+
 Jede Session hat eine **feste Nummer**, eindeutig für alle Verzeichnisse dieses Benutzers. Sie steht in allen
 Listen vorn und bleibt, bis die Session gelöscht ist; eine neue Session bekommt die kleinste freie Nummer
 (gemerkt in `~/.local/share/clau/session-ids.json`). Im Menü `m` löscht `d<Nr>` spurlos und ohne Rückfrage,
