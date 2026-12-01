@@ -2280,6 +2280,12 @@ run_owl_via_claude() {
   export BASH_MAX_TIMEOUT_MS="${CLAU_TIMEOUT_MAX:-7200000}"
 
   local extra; extra="$(_interaction_args)"
+  local sandbox=""
+  if _owl_bypass_on; then
+    extra+=" --dangerously-skip-permissions --permission-mode bypassPermissions"
+    sandbox=1
+    echo "Hinweis: Autonomie 0 als root — keine Prüfung der Aktionen durch das Modell (abschaltbar: CLAU_OWL_BYPASS=0)."
+  fi
   # --force-context ist internes Flag — nicht an claude weiterleiten
   local real_args=()
   for arg in "$@"; do
@@ -2294,7 +2300,7 @@ run_owl_via_claude() {
   # shellcheck disable=SC2086
   # Hinter dem Proxy steht ein lokales Modell, nicht Anthropic: die Prüfung im Auto-Modus macht Claude Code selbst.
   # Das ausdrücklich sagen, sonst erscheint in jeder Session der Hinweis "not eligible for no-charge classifier".
-  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 \
+  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 IS_SANDBOX="$sandbox" \
   ANTHROPIC_API_KEY="sk-ant-api03-owl-dummy-key-not-real" \
   claude "${START_ARGS[@]}" --model "$(_owl_cc_model "$cw")" $extra "${tool_args[@]}" "${real_args[@]}" "${API_PROMPT_ARGS[@]}" || true
 
@@ -2836,7 +2842,9 @@ run_owl_headless_via_claude() {
     # und belegt damit dessen Slots.
     [[ "${DANGEROUS_SKIP:-0}" -eq 1 ]] && perm_args=(--dangerously-skip-permissions)
   fi
-  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 \
+  # Als root lässt Claude Code die Rechte-Option nur mit IS_SANDBOX=1 zu
+  local sandbox=""; [[ "${#perm_args[@]}" -gt 0 && "$(id -u)" -eq 0 ]] && sandbox=1
+  ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 IS_SANDBOX="$sandbox" \
   ANTHROPIC_API_KEY="sk-owl" \
   claude -p "$prompt" --model "$(_owl_cc_model "$cw")" "${perm_args[@]}" "${tool_args[@]}" || true
 
@@ -2873,7 +2881,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_LIST_MAX)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_LIST_MAX CLAU_OWL_BYPASS)
 
 load_config() {
   local _ov _envsave=()
@@ -2929,6 +2937,7 @@ load_config() {
   : "${CLAU_PI_SUB_MAX:=2}"
   # Sessions je Seite in den Session-Listen
   : "${CLAU_LIST_MAX:=50}"
+  : "${CLAU_OWL_BYPASS:=1}"
   # Team-Modus (Teamleiter + Ausführer-Subagenten) und Fernsteuerung, Default aus
   : "${CLAU_TEAM:=0}"
   : "${CLAU_TEAM_LEAD_MODEL:=122}"
@@ -3050,6 +3059,7 @@ CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-2}"
 CLAU_LIST_MAX="${CLAU_LIST_MAX:-50}"
+CLAU_OWL_BYPASS="${CLAU_OWL_BYPASS:-1}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
 CLAU_SOLIDCRAFT="${CLAU_SOLIDCRAFT:-0}"
 CLAU_PICOGK="${CLAU_PICOGK:-0}"
@@ -3401,6 +3411,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:121" Modell, CLAU_PI_SUB_MAX="2" gleichzeitig
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
+  CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
   CLAU_BACKEND="claude"               Harness (CLI): claude (Standard) | nano | opencode | atomic | pi
   CLAU_TIMEOUT_DEFAULT="1800000"     Default Bash-Timeout in ms (30 Min = 1800000)
   CLAU_TIMEOUT_MAX="7200000"         Max Bash-Timeout in ms (120 Min = 7200000)
@@ -4087,8 +4098,9 @@ choose_bot_settings() {
     echo "  4) Auto-Compact     — $(auto_compact_status)"
     echo "  5) Timeout          — $(( CLAU_TIMEOUT_DEFAULT / 60000 )) Min / $(( CLAU_TIMEOUT_MAX / 60000 )) Min"
     echo "  6) Durcharbeiten    — $([[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]] && echo "AN  (Stream-Wächter 30 Min, API-Timeout 60 Min, 10 Wiederholungen; nur Claude Code)" || echo "AUS (Claude-Code-Standardwerte)")"
+    echo "  7) owl-Sessions als root ohne Prüfung — $([[ "${CLAU_OWL_BYPASS:-1}" == "1" ]] && echo "AN  (bei Autonomie 0: das Modell darf alles, keine Prüfung im Auto-Modus)" || echo "AUS (Auto-Modus prüft jede Aktion, über das lokale Modell: langsam, blockiert bei Fehlern)")"
     echo "  0) Zurück"
-    printf "Auswahl [0-6]: "
+    printf "Auswahl [0-7]: "
     read -r choice
     case "${choice:-0}" in
       1) choose_interaction_interactive ;;
@@ -4097,6 +4109,7 @@ choose_bot_settings() {
       4) choose_auto_compact_settings ;;
       5) choose_timeout_settings ;;
       6) if [[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]]; then CLAU_DURCHARBEITEN=0; else CLAU_DURCHARBEITEN=1; fi; save_config ;;
+      7) if [[ "${CLAU_OWL_BYPASS:-1}" == "1" ]]; then CLAU_OWL_BYPASS=0; else CLAU_OWL_BYPASS=1; fi; save_config ;;
       0|"") break ;;
       *) echo "Ungültige Auswahl." ;;
     esac
@@ -5561,6 +5574,11 @@ _session_menu() {
 }
 
 # Session-Liste: $1 = here | all | running. Auswahl öffnet session_action_menu.
+# owl-Sessions (lokales Modell) als root: Der Prüfer des Auto-Modus läuft dort über das lokale Modell, ist langsam und
+# blockiert bei Fehlern jede Aktion. Bei Autonomie 0 ("alle Rechte") und CLAU_OWL_BYPASS=1 gilt deshalb: keine Prüfung.
+# Claude Code erlaubt das als root nur mit IS_SANDBOX=1; das ist ein Etikett, KEINE Abschottung.
+_owl_bypass_on() { [[ "$(id -u)" -eq 0 && "${INTERACTION_LEVEL:-2}" -eq 0 && "${CLAU_OWL_BYPASS:-1}" == "1" ]]; }
+
 # Eintraege je Seite aus CLAU_LIST_MAX; Unsinn in der Config faellt auf 50 zurueck
 _list_max() { [[ "${CLAU_LIST_MAX:-}" =~ ^[1-9][0-9]{0,3}$ ]] && echo "$CLAU_LIST_MAX" || echo 50; }
 
