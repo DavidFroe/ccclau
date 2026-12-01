@@ -45,7 +45,8 @@ class Tmux(Basis):
     def test_x_beendet_nur_die_sitzung(self):
         n = self.setUpTmux()
         aus = self.clau(("m\nx%s\n0\nq\n" % n).encode())
-        self.assertIn("tmux-Sitzung katze-x beendet", aus)
+        self.assertIn("tmux-Sitzung katze-x beendet (reine tmux-Sitzung", aus)
+        self.assertNotIn("bleibt gespeichert", aus)
         self.assertFalse(self.lebt("katze-x"))
 
     def test_d_ohne_ausrufezeichen_laesst_sie_laufen_und_nennt_x(self):
