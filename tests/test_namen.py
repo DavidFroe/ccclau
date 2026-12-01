@@ -220,6 +220,25 @@ class Ablauf(Basis):
         self.clau(b"n\nstufe2\nq\n")
         self.assertEqual(self.rechte(), "sandbox= bypass=False")
 
+    @unittest.skipUnless(os.getuid() == 0, "nur als root")
+    def test_pruefung_je_session_im_aktionsmenue(self):
+        self.clau(b"n\nsess\nq\n")
+        self.assertEqual(self.rechte(), "sandbox=1 bypass=True")
+        aus = self.clau(b"1\np\n0\nq\n")                      # umschalten, ohne zu starten
+        self.assertIn("p) Aktionen prüfen: aus — das Modell darf alles, keine Prüfung (Verzeichnis)", aus)
+        self.assertIn("Aktionen prüfen: an — der Auto-Modus prüft jede Aktion", aus)
+        self.assertIn("(diese Session)", aus)
+        self.clau(b"1\n1\nq\n")                                # fortsetzen: jetzt mit Prüfung
+        self.assertEqual(self.rechte(), "sandbox= bypass=False")
+        self.clau(b"1\np\n1\nq\n")                            # zurückschalten und fortsetzen
+        self.assertEqual(self.rechte(), "sandbox=1 bypass=True")
+        with open(self.proj + "/.clau.conf", "w") as f:           # echtes Claude-Modell: Punkt gar nicht erst sichtbar
+            f.write('CLAU_UPDATE_CHECK=0\nCLAU_MODEL="sonnet"\nCLAU_BACKEND="claude"\n')
+        self.clau(b"n\nechtes\nq\n")
+        sid = [k for k, v in self.titel().items() if v == "echtes"][0]
+        aus = self.clau(b"2\n0\nq\n")
+        self.assertNotIn("p) Aktionen prüfen", aus)
+
     def test_altlast_wird_geheilt(self):
         """Namen aus früheren Versionen: halbes Zeichen in Konfiguration und Titeldatei."""
         self.clau(b"n\nalt\nq\n")

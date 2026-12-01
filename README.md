@@ -32,7 +32,7 @@ Bei Sessions mit **lokalem Modell** läuft die Prüfung des Auto-Modus über das
 blockiert die Aktion, wenn sie scheitert. Deshalb gilt **standardmäßig**: als root und bei Autonomie 0 („alle Rechte“) startet clau
 owl-Sessions ohne diese Prüfung (`--dangerously-skip-permissions` mit `IS_SANDBOX=1`, das ist nur ein Etikett für Claude Code,
 keine Abschottung). Das Modell darf dann alles, was root darf. Abschalten: Einstellungen → Bot-Einstellungen → 7 oder
-`CLAU_OWL_BYPASS="0"` in der `.clau.conf`. Echte Claude-Modelle und andere Autonomie-Stufen bleiben unverändert.
+`CLAU_OWL_BYPASS="0"` in der `.clau.conf`. **Je Session** (nur Claude Code mit owl-Modell): Taste `p` im Aktionsmenü, sie geht der Einstellung des Verzeichnisses vor. Echte Claude-Modelle und andere Autonomie-Stufen bleiben unverändert.
 
 ## Session-Nummern
 

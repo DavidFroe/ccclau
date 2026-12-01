@@ -5445,6 +5445,7 @@ _session_menu() {
   echo "  h) Harness        : $(effective_backend)      (nur für diesen Start)"
   echo "  w) Modell         : $(_model_label "$(_current_model_spec)")      (nur für diesen Start)"
   echo "  e) Denktiefe      : $(_effort_label "$sid")"
+  _bypass_menu_sichtbar && echo "  p) Aktionen prüfen: $(_bypass_label "$sid")"
   echo "  6) In tmux fixiert: $(if _is_windows; then echo "unter Windows nicht verfügbar"; elif _session_tmux_get "$sid"; then echo an; else echo aus; fi)"
   echo "  7) Tools/MCP      : $(_session_tools_has "$sid" && echo "angepasst" || echo "wie Verzeichnis")"
   _session_tools_has "$sid" && echo "  8) Tools zurücksetzen (Verzeichnis-Einstellung gilt wieder)"
@@ -5453,7 +5454,7 @@ _session_menu() {
   echo "  3) Umbenennen    4) Als Markdown exportieren    5) Löschen (unwiderruflich!)"
   echo "  0) Zurück"
   echo
-  printf "Auswahl [0-8, k, h, w, e, Enter=1]: "
+  printf "Auswahl [0-8, k, h, w, e, p, Enter=1]: "
   _flush_input
   local action; read -r action || return 0
   # 6 (tmux fixieren) ist eine Meta-Einstellung in .clau-session-meta.json und berührt die
@@ -5465,6 +5466,15 @@ _session_menu() {
   case "${action:-1}" in
     k|K) _session_reset "$sid" "$name" "$model" "$harness" ;;
     e|E) _session_effort_menu "$sid"; _session_menu "$1" ;;
+    p|P)
+      if _bypass_menu_sichtbar; then
+        if [[ "$(_session_bypass_wert "$sid")" == 1 ]]; then _session_bypass_set "$sid" 0; else _session_bypass_set "$sid" 1; fi
+        SA_PICKED_E=1       # wirkt erst beim nächsten Start: bei Hintergrund-Sessions wird nachgefragt
+        echo "Aktionen prüfen: $(_bypass_label "$sid")"
+      else
+        echo "Gilt nur für Claude Code mit einem owl-Modell (Taste h und w ändern das für diesen Start)."
+      fi
+      _session_menu "$1" ;;
     h|H)
       local _ob="$CLAU_BACKEND"; choose_backend_interactive
       CLI_BACKEND_OVERRIDE="$CLAU_BACKEND"; CLAU_BACKEND="$_ob"; save_config
@@ -6493,6 +6503,43 @@ _session_effort_menu() {   # $1 sid
   elif [[ "$c" =~ ^[1-9]$ && "$c" -le "$i" ]]; then _session_effort_set "$1" "${list[$((c-1))]}"; SA_PICKED_E=1; fi
 }
 
+# ── Rechte-Prüfung je Session (nur Claude Code mit owl-Modell, siehe _owl_bypass_on) ──
+# Leer = es gilt die Einstellung des Verzeichnisses (CLAU_OWL_BYPASS).
+_session_bypass_get() {
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  python3 -c 'import json,sys
+try: print((json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("bypass") or "")
+except Exception: print("")' "$bdir/.clau-session-meta.json" "$1" 2>/dev/null || true
+}
+_session_bypass_set() {   # $1 sid, $2 = 0|1 (leer = Vorgabe des Verzeichnisses)
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  mkdir -p "$bdir" 2>/dev/null || return 0
+  python3 - "$bdir/.clau-session-meta.json" "$1" "$2" <<'PY' || true
+import json, sys
+path, sid, val = sys.argv[1:4]
+try:
+    d = json.load(open(path))
+except Exception:
+    d = {}
+e = dict(d.get(sid) or {})
+e.pop("bypass", None)
+if val:
+    e["bypass"] = val
+d[sid] = e
+json.dump(d, open(path, "w"), indent=1)
+PY
+}
+# "1" = Prüfung aus (Modell darf alles), "0" = Auto-Modus prüft
+_session_bypass_wert() { local v; v="$(_session_bypass_get "$1")"; echo "${v:-${CLAU_OWL_BYPASS:-1}}"; }
+_bypass_label() {   # $1 sid
+  local w; w="$(_session_bypass_wert "$1")"
+  local woher="Verzeichnis"; [[ -n "$(_session_bypass_get "$1")" ]] && woher="diese Session"
+  if [[ "$w" == 1 ]]; then echo "aus — das Modell darf alles, keine Prüfung ($woher)"
+  else echo "an — der Auto-Modus prüft jede Aktion, über das lokale Modell: langsam ($woher)"; fi
+}
+# Nur für Claude Code mit owl-Modell sinnvoll
+_bypass_menu_sichtbar() { [[ "$(effective_backend)" == claude ]] && is_owl_model "$(effective_model)"; }
+
 _session_engine_get() {
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
   python3 -c 'import json,sys
@@ -6803,6 +6850,9 @@ run_resume_id() {
     _handle_background_session "$rid" || { RESUME_FORK=""; RESUME_COMPACT=""; return 0; }
   fi
   # Denktiefe dieser Session: owl-Modelle über den Proxy, Claude-Abo-Modelle über --effort
+  # Rechte-Prüfung dieser Session (Taste p im Aktionsmenü) geht vor der Einstellung des Verzeichnisses
+  local _sb; _sb="$(_session_bypass_get "$rid")"
+  if [[ -n "$_sb" ]]; then local CLAU_OWL_BYPASS="$_sb"; fi
   local SESSION_EFFORT=""
   SESSION_EFFORT="$(_session_effort_active "$rid")"
   if [[ -n "$SESSION_EFFORT" ]] && is_owl_model "$mdl"; then
