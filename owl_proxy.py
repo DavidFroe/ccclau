@@ -538,6 +538,21 @@ def _reasoning_tokens(usage):
 
 # ── Streaming-Übersetzer ───────────────────────────────────────────────────────
 
+def nur_gedacht_text(modell):
+    return (f"[Modell {modell} hat nur gedacht, keine Antwort, Anfrage abgebrochen. "
+            f"Kein Inhaltsfilter; die Anfrage evtl. aufteilen oder vereinfachen.]")
+
+
+def messung(tr):
+    """Eine Zeile je Anfrage fürs Log: Denk-Token, Antwort-Token, finish_reason, lief der Rettungsversuch."""
+    denk, g = tr.reasoning_tokens, ""
+    if denk is None:
+        denk, g = int(tr.reasoning_chars / 3.5), "~"
+    antwort = max(0, tr.output_tokens - denk) if tr.usage_seen else int(tr.antwort_chars / 3.5)
+    return (f"denk_token={g}{denk} antwort_token={'' if tr.usage_seen else '~'}{antwort} "
+            f"finish={tr.finish_grund or 'keins'} rettung={'ja' if tr.rettung else 'nein'}")
+
+
 class StreamTranslator:
     def __init__(self, model_name, input_tokens=0, target_model=None):
         self.model = model_name
@@ -573,6 +588,10 @@ class StreamTranslator:
         self.err_pending = False
         self.fin_seen = False       # finish_reason vom Backend gesehen
         self.noend_retried = False  # Stream ohne Antwort und ohne finish_reason: nur einmal neu anfragen
+        self.rettung = False        # der EINE Rettungsversuch dieser Anfrage ist gelaufen
+        self.reasoning_chars = 0    # nur für die Messung in den Logs
+        self.antwort_chars = 0
+        self.finish_grund = None
 
     def _akt_tools(self):
         """Tool-Aufrufe einmal ins Denkprotokoll (Argumente sind erst am Ende vollständig)."""
@@ -626,6 +645,7 @@ class StreamTranslator:
         # Code eingeklappt/abgesetzt darstellt statt als Fließtext.
         reasoning = delta.get("reasoning_content") or ""
         if reasoning:
+            self.reasoning_chars += len(reasoning)
             if not self.thinking_started:
                 self.thinking_started = True
                 self.thinking_index = self.next_index
@@ -648,6 +668,7 @@ class StreamTranslator:
             self.err_content = True
             return "".join(out)
         if text:
+            self.antwort_chars += len(text)
             if self.thinking_started and not self.thinking_closed:
                 self.thinking_closed = True
                 out.append(self._evt("content_block_stop", {
@@ -691,6 +712,7 @@ class StreamTranslator:
                 buf["name"] = func["name"]
             args_delta = func.get("arguments") or ""
             if args_delta:
+                self.antwort_chars += len(args_delta)
                 buf["args"] += args_delta
                 out.append(self._evt("content_block_delta", {
                     "type": "content_block_delta", "index": buf["bidx"],
@@ -700,6 +722,7 @@ class StreamTranslator:
         # Finish
         if finish_reason in ("stop", "tool_calls", "length"):
             self.fin_seen = True
+            self.finish_grund = finish_reason
             if (self.retry_ok and finish_reason == "stop" and not self.text_started
                     and not self.tool_buffers and not self.thinking_started):
                 # Komplett leer (kein Text, kein Denken, kein Tool): nichts ausgeben,
@@ -724,12 +747,8 @@ class StreamTranslator:
                 self.text_started = True
                 self.text_index = self.next_index
                 self.next_index += 1
-                if finish_reason == "length" and self.thinking_started:
-                    fallback_text = (
-                        f"[Modell {self.target} hat das Token-Limit erreicht, während es noch "
-                        f"nachgedacht hat, und keinen Antworttext geschrieben — kein Inhaltsfilter. "
-                        f"Anfrage evtl. aufteilen/vereinfachen, oder max_tokens erhöhen.]"
-                    )
+                if self.thinking_started:
+                    fallback_text = nur_gedacht_text(self.target)
                 elif finish_reason == "length":
                     fallback_text = f"[Modell {self.target} hat das Token-Limit erreicht, ohne Text zu schreiben.]"
                 else:
@@ -780,6 +799,7 @@ class StreamTranslator:
             }))
         if not self.text_started and not self.tool_buffers:
             # Stream endete ohne Antwort (nur Denken, kein finish_reason): sichtbar machen statt stumm zu enden
+            gedacht = self.thinking_started
             self.text_started = True
             self.text_index = self.next_index
             self.next_index += 1
@@ -789,8 +809,8 @@ class StreamTranslator:
             }))
             out.append(self._evt("content_block_delta", {
                 "type": "content_block_delta", "index": self.text_index,
-                "delta": {"type": "text_delta", "text": (
-                    f"[Modell {self.target}: Der Stream endete nach dem Nachdenken ohne Antwort. "
+                "delta": {"type": "text_delta", "text": nur_gedacht_text(self.target) if gedacht else (
+                    f"[Modell {self.target}: Der Stream endete ohne Antwort. "
                     f"Bitte die Anfrage wiederholen oder kürzer fassen.]")}
             }))
         if self.text_started and not self.text_closed:
@@ -1105,9 +1125,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 # Denken hat das ganze Token-Limit aufgebraucht: kurz denken, direkt antworten.
                 pl = dict(oai_payload)
                 pl["reasoning_effort"] = "low"
-                # 2026-12-01: 137 beachtet "low" nicht und denkt wieder bis zum Limit. Lokalen Qwen-Modellen
-                # das Denken fuer diesen einen Versuch ganz abschalten (Chat-Template).
-                if base == OWL_BASE and str(target) in QWEN_LOKAL:
+                # "low" beachten nicht alle Modelle: für diesen einen Versuch das Denken ganz abschalten
+                # (Chat-Template; gilt für alles hinter QuiteQue, nicht für Cloud-Anbieter mit eigener API).
+                if base not in EXTERN:
                     pl["chat_template_kwargs"] = dict(pl.get("chat_template_kwargs") or {}, enable_thinking=False)
                 hinweis = ("Dein bisheriges Nachdenken hat keine Antwort ergeben (Token-Limit verbraucht oder ohne Ausgabe beendet). "
                            "Denke jetzt höchstens kurz nach und liefere SOFORT die Antwort bzw. den nächsten Tool-Aufruf. "
@@ -1147,6 +1167,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                          real=bool((owl_resp.json().get("usage") or {}).get("prompt_tokens")),
                          action=self._action)
             body = json.dumps(ant).encode()
+            log(f"  Messung (model={target}): antwort_token={ant['usage']['output_tokens']} "
+                f"finish={((owl_resp.json().get('choices') or [{}])[0]).get('finish_reason') or 'keins'} rettung=nein")
             _h = getattr(self, "_akt_h", None)
             if AKT is not None and _h is not None:
                 _m = ((owl_resp.json().get("choices") or [{}])[0]).get("message") or {}
@@ -1253,6 +1275,25 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 pass
         return n_lines
 
+    def _rettung(self, tr, owl_resp, neu_fn):
+        """Der EINE Rettungsversuch je Anfrage (leer, nur gedacht oder ohne Ende): danach keiner mehr, egal welcher Art.
+        Gibt die neue Antwort zurück, None wenn sie nicht zu haben ist (dann endet die Anfrage mit der Fehlermeldung)."""
+        log(f"  Rettungsversuch: erster Versuch {messung(tr)}")
+        tr.retry_ok = tr.len_retry_ok = False
+        tr.noend_retried = tr.rettung = True
+        tr.reasoning_chars = tr.antwort_chars = 0
+        tr.reasoning_tokens = None
+        try:
+            owl_resp.close()
+        except Exception:
+            pass
+        neu = neu_fn()
+        if neu.status_code >= 400:
+            log(f"  Rettungsversuch abgelehnt: HTTP {neu.status_code}")
+            neu.close()
+            return None
+        return neu
+
     def _stream(self, owl_resp, model_name, est_input_tokens=0, target=None, sse=None, retry_fn=None, len_retry_fn=None):
         t0 = time.monotonic()
         n_lines = 0
@@ -1291,33 +1332,24 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     continue
                 if tr.empty_pending and retry_fn is not None:
                     tr.empty_pending = False
-                    tr.retry_ok = False
-                    log(f"  Leere Antwort (model={tr.target}) -- einmaliger Retry")
-                    try:
-                        owl_resp.close()
-                    except Exception:
-                        pass
-                    owl_resp = retry_fn()
+                    log(f"  Leere Antwort (model={tr.target}) -- Rettungsversuch")
+                    owl_resp = self._rettung(tr, owl_resp, retry_fn)
+                    if owl_resp is None:
+                        break
                     continue
                 if tr.len_pending and len_retry_fn is not None:
                     tr.len_pending = False
-                    tr.len_retry_ok = False
-                    log(f"  Nur Denken, keine Antwort (model={tr.target}) -- einmaliger Retry mit reasoning_effort=low")
-                    try:
-                        owl_resp.close()
-                    except Exception:
-                        pass
-                    owl_resp = len_retry_fn()
+                    log(f"  Nur Denken, keine Antwort (model={tr.target}) -- Rettungsversuch ohne Denken")
+                    owl_resp = self._rettung(tr, owl_resp, len_retry_fn)
+                    if owl_resp is None:
+                        break
                     continue
                 if (len_retry_fn is not None and not tr.fin_seen and not tr.noend_retried and tr.thinking_started
                         and not tr.text_started and not tr.tool_buffers):
-                    tr.noend_retried = True
-                    log(f"  Stream ohne Antwort und ohne Ende (model={tr.target}, nur Denken) -- einmaliger Retry mit reasoning_effort=low")
-                    try:
-                        owl_resp.close()
-                    except Exception:
-                        pass
-                    owl_resp = len_retry_fn()
+                    log(f"  Stream ohne Antwort und ohne Ende (model={tr.target}, nur Denken) -- Rettungsversuch ohne Denken")
+                    owl_resp = self._rettung(tr, owl_resp, len_retry_fn)
+                    if owl_resp is None:
+                        break
                     continue
                 break
             end_evts = tr.finish()
@@ -1330,6 +1362,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             log(f"  Stream fertig (model={tr.target}) nach {time.monotonic()-t0:.1f}s, {n_lines} Zeilen, "
                 f"{n_pings[0]} Pings, in={tr.input_tokens} out={tr.output_tokens} "
                 f"cached={tr.cached_tokens if tr.cached_tokens is not None else '?'} Tokens")
+            log(f"  Messung (model={tr.target}): {messung(tr)}")
         except BrokenPipeError:
             log(f"  Client trennte Verbindung nach {time.monotonic()-t0:.1f}s ({n_lines} Zeilen)")
             if ESC is not None:
