@@ -2774,7 +2774,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_LIST_MAX)
 
 load_config() {
   local _ov _envsave=()
@@ -2827,6 +2827,8 @@ load_config() {
   : "${CLAU_GITEA_PROJECT:=1}"
   : "${CLAU_PI_SUB_MODEL:=}"
   : "${CLAU_PI_SUB_MAX:=2}"
+  # Sessions je Seite in den Session-Listen
+  : "${CLAU_LIST_MAX:=50}"
   # Team-Modus (Teamleiter + Ausführer-Subagenten) und Fernsteuerung, Default aus
   : "${CLAU_TEAM:=0}"
   : "${CLAU_TEAM_LEAD_MODEL:=122}"
@@ -2946,6 +2948,7 @@ CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-2}"
+CLAU_LIST_MAX="${CLAU_LIST_MAX:-50}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
 CLAU_SOLIDCRAFT="${CLAU_SOLIDCRAFT:-0}"
 CLAU_PICOGK="${CLAU_PICOGK:-0}"
@@ -3296,6 +3299,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_WEBSEARCH="1"                 Lokale QuiteQue-Websuche als MCP-Tool (Default an, ~300 Tokens)
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:121" Modell, CLAU_PI_SUB_MAX="2" gleichzeitig
+  CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_BACKEND="claude"               Harness (CLI): claude (Standard) | nano | opencode | atomic | pi
   CLAU_TIMEOUT_DEFAULT="1800000"     Default Bash-Timeout in ms (30 Min = 1800000)
   CLAU_TIMEOUT_MAX="7200000"         Max Bash-Timeout in ms (120 Min = 7200000)
@@ -5426,8 +5430,11 @@ session_action_menu() {
 }
 
 # Session-Liste: $1 = here | all | running. Auswahl öffnet session_action_menu.
+# Eintraege je Seite aus CLAU_LIST_MAX; Unsinn in der Config faellt auf 50 zurueck
+_list_max() { [[ "${CLAU_LIST_MAX:-}" =~ ^[1-9][0-9]{0,3}$ ]] && echo "$CLAU_LIST_MAX" || echo 50; }
+
 choose_session_list() {
-  local scope="${1:-here}" lines=() l max=40
+  local scope="${1:-here}" lines=() l max; max="$(_list_max)"
   case "$scope" in
     here)    while IFS= read -r l; do lines+=("$l"); done < <(_here_sessions_scan) ;;
     all)     while IFS= read -r l; do lines+=("$l"); done < <(_all_sessions_scan) ;;
@@ -5513,7 +5520,8 @@ _tmux_session_action() {
 # Filter: t = nur tmux, m = Modell, h = Harness, a = zurücksetzen.
 # $1 = optional Startfilter "tmux".
 choose_sessions_browser() {
-  local f_tmux=0 f_model="" f_harn="" page=0 psize=10 msg=""
+  local f_tmux=0 f_model="" f_harn="" page=0 psize msg=""
+  psize="$(_list_max)"
   [[ "${1:-}" == "tmux" ]] && f_tmux=1
   local SEP=$'\x1f' l
   while true; do
@@ -5591,14 +5599,13 @@ choose_sessions_browser() {
     if [[ "$total" -eq 0 ]]; then
       echo "  (nichts gefunden — mit a Filter zurücksetzen)"
     else
-      # Tabellenkopf einmal, Gruppenüberschriften bei Wechsel; Nummern global
-      local _tb; _tb="$(_session_table 1 "$((start+1))" "${fi_items[$start]}")"
-      echo "${_tb%%$'\n'*}"
-      local lastg="" k
+      # Ganze Seite in einem Aufruf (ein tmux-Abruf), Gruppenüberschriften bei Wechsel; Nummern global
+      local _tb=() lastg="" k
+      mapfile -t _tb < <(_session_table 1 "$((start+1))" "${fi_items[@]:start:end-start}")
+      echo "${_tb[0]}"
       for ((k=start; k<end; k++)); do
         if [[ "${fi_grp[$k]}" != "$lastg" ]]; then lastg="${fi_grp[$k]}"; echo "  ── $lastg ──"; fi
-        _tb="$(_session_table 1 "$((k+1))" "${fi_items[$k]}")"
-        echo "${_tb#*$'\n'}"
+        echo "${_tb[k-start+1]}"
       done
     fi
     echo
