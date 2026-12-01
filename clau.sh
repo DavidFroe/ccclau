@@ -5838,7 +5838,8 @@ _session_beenden() {
     echo "\"$name\": läuft nicht in tmux — nichts beendet."; return 0
   fi
   if tmux kill-session -t "=$tn" 2>/dev/null; then
-    echo "\"$name\": tmux-Sitzung $tn beendet${sid:+, die Session bleibt gespeichert}."
+    if [[ "$sid" == tmux:* ]]; then echo "\"$name\": tmux-Sitzung $tn beendet (reine tmux-Sitzung, es gibt nichts Gespeichertes — sie verschwindet aus der Liste)."
+    else echo "\"$name\": tmux-Sitzung $tn beendet, die Session bleibt gespeichert."; fi
   else
     echo "\"$name\": tmux-Sitzung $tn ließ sich nicht beenden."
   fi
