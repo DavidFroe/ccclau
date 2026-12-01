@@ -290,6 +290,10 @@ def main():
                 rm(p)
     if tname and re.match(r"^[\w-]+$", tname):
         rm(os.path.join(CACHE, "clau", "tmux", tname + ".sh"))
+        rm(os.path.join(CACHE, "clau", "tmux", tname + ".name"))
+    if uid:
+        for p in glob.glob(os.path.join(glob.escape(CACHE), "clau", "proxy", glob.escape(uid) + "-*.log")):
+            rm(p)
     scan = os.path.join(CACHE, "clau", "sessionscan.json")
     data = load(scan)
     if isinstance(data, dict) and isinstance(data.get("files"), dict):

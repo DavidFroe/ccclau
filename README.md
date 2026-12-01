@@ -84,6 +84,16 @@ im Windows-PATH stehen) an. clau sucht Python selbst (auch außerhalb des PATH);
 Ein vorhandener Klon, der noch mit CRLF ausgecheckt ist, startet nicht. Einmal neu auschecken
 (verwirft lokale Änderungen): `git rm -rq --cached . && git reset -q --hard`.
 
+## Namen, Anfrage-Zustand, Logs
+
+- **Namen** dürfen Umlaute und Emoji enthalten. Steuerzeichen und halbe Zeichen werden beim Eingeben entfernt bzw.
+  ersetzt, Länge höchstens 80; clau zeigt, was gespeichert wird. Alte kaputte Namen werden beim Fortsetzen repariert.
+- **HTTP-Header** bekommen eine reine ASCII-Fassung (ä → ae, sonst `?`). Die Regeln stehen nur in `clau_header.py`.
+- **Zustand** einer laufenden owl-Anfrage (Sessionliste, Session-Menü): `wartet auf Antwort` (gesendet, noch keine
+  Ausgabe), `rechnet`, `Proxy-Fehler` (nicht gesendet).
+- **Proxy-Logs:** `~/.cache/clau/proxy/<Session>-<Modell>-<PID>.log`, 14 Tage; `owl_proxy.log` zeigt auf das neueste.
+- **Test:** `python3 tests/test_namen.py`
+
 ## Installation
 
 ```bash
@@ -485,7 +495,7 @@ Drei feste Rollen: `teamleiter` (Team-Modus), `planer`, `tester`. Jede läuft al
 clau-Session in tmux (`tmux attach -t clau-api-teamleiter`). Zustand unter `~/.config/clau/api/`
 (`rollen.json` mit Ordner/Session-ID/Modell, `status/<session>.json` aus den Hooks, `logs/`).
 Die Status-Hooks bekommt nur die jeweilige Rollen-Session per `--settings`; globale Settings und
-Telegram bleiben unberührt. Jede Rolle hat ein eigenes Proxy-Log (`owl_proxy-<rolle>.log`).
+Telegram bleiben unberührt. `owl_proxy-<rolle>.log` zeigt auf das neueste Proxy-Log der Rolle.
 
 | Methode | Pfad | Zweck |
 |---|---|---|

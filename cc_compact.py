@@ -28,6 +28,9 @@ import urllib.error
 import uuid as uuidlib
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clau_header
+
 
 # -------------------------------------------------------------------
 # Defaults / Config
@@ -47,17 +50,9 @@ DEFAULTS = {
 RESERVE_TOKENS = 27_000
 
 
-def _activity_headers() -> dict:
-    """Freiwillige Aktivitäts-Header fürs PropellerA-Panel (power-activity.jsonl).
-    clau.sh setzt sie als OWL_HDR_*-Env-Vars vor jedem Aufruf; fehlt einer,
-    zeigt das Panel "unbekannt" -- daher hier nur mitschicken wenn gesetzt."""
-    mapping = {
-        "OWL_HDR_AGENT_TOOL": "X-Agent-Tool",
-        "OWL_HDR_REQUEST_CONTEXT": "X-Request-Context",
-        "OWL_HDR_PROJECT": "X-Project",
-        "OWL_HDR_USER": "X-User",
-    }
-    return {h: os.environ[e] for e, h in mapping.items() if os.environ.get(e)}
+def _activity_headers():
+    """Aktivitäts-Header (OWL_HDR_*, setzt clau), bereinigt: siehe clau_header.py."""
+    return clau_header.aktivitaets_header()
 
 
 # -------------------------------------------------------------------
@@ -250,7 +245,7 @@ def call_quiteque(
         data=body,
         headers={
             "Content-Type": "application/json",
-            "X-OwlTrail-User": user,
+            "X-OwlTrail-User": clau_header.header_wert(user, "ccclau"),
             **max_wait_hdr,
             **_activity_headers(),
         },

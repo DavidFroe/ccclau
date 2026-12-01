@@ -17,6 +17,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 import requests
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clau_header
+
 
 def log(msg):
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
@@ -101,7 +104,30 @@ OWL_MODEL = os.environ.get("OWL_MODEL", "120")
 UEBERLAST_VERSUCHE = int(os.environ.get("OWL_UEBERLAST_RETRIES") or 10)      # ~6 min insgesamt
 STREAM_ABBRUCH_VERSUCHE = int(os.environ.get("OWL_STREAM_RETRIES") or 6)
 CLAW_COMPACT = os.environ.get("OWL_CLAW_COMPACT") == "1"   # zur Laufzeit per Steuerport (POST /claw) schaltbar
-OWL_USER = os.environ.get("OWL_PROXY_USER", "ccclau")
+OWL_USER = clau_header.header_wert(os.environ.get("OWL_PROXY_USER"), "ccclau")
+
+# Zustand für die Anzeige in clau: queue (gesendet, noch keine Antwort-Header) · modell (Header da, noch
+# keine Ausgabe) · rechnet · ruht · proxy_fehler (Anfrage kam nicht raus bzw. Proxy-Ausnahme)
+STATUS_FILE = os.environ.get("OWL_STATUS_FILE", "")
+_STATUS_LOCK = threading.Lock()
+
+
+def melde_status(zustand, info="", modell=""):
+    if not STATUS_FILE:
+        return
+    try:
+        with _STATUS_LOCK:
+            tmp = "%s.%d.tmp" % (STATUS_FILE, os.getpid())
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"zustand": zustand, "seit": round(time.time(), 1), "pid": os.getpid(),
+                           "modell": str(modell), "info": clau_header.anzeigename(info)}, f)
+            os.replace(tmp, STATUS_FILE)
+    except Exception as e:
+        log(f"  Status-Datei fehlgeschlagen: {e!r}")
+
+
+class NichtGesendet(Exception):
+    """Die Anfrage ist nicht sendbar; Wiederholen hilft nicht."""
 
 # Token-Protokoll je Session: eine JSON-Zeile pro Anfrage (Modell, Ein-/Ausgabe).
 # "action" markiert den Beginn einer neuen Nutzer-Aktion (letzte Nachricht ist
@@ -137,18 +163,8 @@ def _is_new_action(messages):
 # wer/was/wofür fragt an. Fehlt einer, zeigt das Panel "unbekannt" -- daher
 # hier nur mitschicken wenn tatsächlich gesetzt.
 def _activity_headers():
-    headers = {}
-    mapping = {
-        "OWL_HDR_AGENT_TOOL": "X-Agent-Tool",
-        "OWL_HDR_REQUEST_CONTEXT": "X-Request-Context",
-        "OWL_HDR_PROJECT": "X-Project",
-        "OWL_HDR_USER": "X-User",
-    }
-    for env_key, header_name in mapping.items():
-        val = os.environ.get(env_key, "")
-        if val:
-            headers[header_name] = val
-    return headers
+    # bereinigt (nur ASCII, eine Zeile): ein kaputter Sitzungsname darf keine Anfrage zerstören
+    return clau_header.aktivitaets_header()
 
 
 ACTIVITY_HEADERS = _activity_headers()
@@ -831,6 +847,13 @@ def _set_read_timeout(resp, secs) -> bool:
 
 class ProxyHandler(BaseHTTPRequestHandler):
     _action = False
+    _begonnen = False       # Antwort-Kopf schon an den Client geschickt
+    _proxy_fehler = False
+
+    def send_response(self, *a, **k):
+        self._begonnen = True
+        super().send_response(*a, **k)
+
     def log_message(self, fmt, *args):
         pass  # kein Log-Spam
 
@@ -868,7 +891,19 @@ class ProxyHandler(BaseHTTPRequestHandler):
         if not self._base_path().endswith("/messages"):
             self.send_error(404, f"Unknown: {self.path}")
             return
-        self._handle(req)
+        self._begonnen = self._proxy_fehler = False
+        try:
+            self._handle(req)
+        except (ConnectionResetError, BrokenPipeError) as e:
+            log(f"  Client trennte Verbindung: {e!r}")
+        except Exception as e:
+            # Ohne das sähe der Client nur eine abgerissene Verbindung und fragte endlos neu an
+            import traceback
+            log("✗ Proxy-Fehler:\n" + traceback.format_exc())
+            meldung = f"Proxy-Fehler: {type(e).__name__}: {e}"
+            melde_status("proxy_fehler", meldung)
+            if not self._begonnen:
+                self._error_json(400, clau_header.anzeigename(meldung) + " (Anfrage nicht ausgeführt, Details im Proxy-Log)")
 
     def _handle(self, req):
         model_name = req.get("model", "claude-sonnet-4-6")
@@ -946,6 +981,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
         try:
             log(f"→ POST {base}/chat/completions model={target}{requested} stream={stream} messages={n_msgs} [{roles_summary}]")
             self._forward(oai_payload, model_name, target, stream, est_input_tokens, sse, base)
+            if not self._proxy_fehler:
+                melde_status("ruht", modell=target)
         finally:
             if sem is not None:
                 sem.release()
@@ -962,11 +999,16 @@ class ProxyHandler(BaseHTTPRequestHandler):
             # bereits laufenden Stream noch an dessen Timeout. Jeder andere
             # Fehler (auch ein zweites 429/503) geht unverändert durch.
             resp = None
+            kopf = backend_headers(base)
+            schlecht = clau_header.ungueltiger_header(kopf)
+            if schlecht:
+                raise NichtGesendet(f"Header {schlecht} ungültig")
             for attempt in range(UEBERLAST_VERSUCHE + 1):
+                melde_status("queue", modell=target)
                 resp = requests.post(
                     f"{base}/chat/completions",
                     json=anpassen_extern(oai_payload, base, target),
-                    headers=backend_headers(base),
+                    headers=kopf,
                     stream=stream,
                     timeout=REQUEST_TIMEOUT
                 )
@@ -1026,6 +1068,19 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         "`clau --compact`, um sie zu komprimieren und fortzusetzen.]")
             self._fail(status, msg, sse)
             return
+        except (NichtGesendet, requests.exceptions.InvalidHeader, requests.exceptions.InvalidURL,
+                requests.exceptions.MissingSchema, UnicodeError, TypeError, ValueError) as e:
+            # Fehler VOR dem Versand: sofort und nicht wiederholbar (400) melden
+            # nur der Typ: die Ausnahmetexte von requests enthalten Header-Werte, also ggf. den API-Key
+            grund = str(e) if isinstance(e, NichtGesendet) else type(e).__name__
+            meldung = f"Proxy-Fehler: {grund}, Anfrage wurde nicht gesendet"
+            self._proxy_fehler = True
+            log(f"✗ {meldung} (model={target})")
+            melde_status("proxy_fehler", meldung, target)
+            if ESC is not None:
+                ESC.melde("backend_fehler", type(e).__name__)
+            self._fail(400, meldung, sse)
+            return
         except requests.exceptions.RequestException as e:
             # Kein HTTP-Response da (Verbindungsabbruch, Timeout, ...) — das ist
             # tatsächlich transient, 502 bleibt hier angemessen.
@@ -1035,6 +1090,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             self._fail(502, f"owlAPI error: {e}", sse)
             return
         log(f"← Header nach {time.monotonic()-t0:.1f}s, status={resp.status_code}, model={target}")
+        melde_status("modell", modell=target)
 
         if stream:
             def _retry_leer():
@@ -1155,6 +1211,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
             if not line or not line.startswith(b"data: "):
                 continue
             data = line[6:]
+            if not getattr(tr, "status_rechnet", False):
+                tr.status_rechnet = True
+                melde_status("rechnet", modell=tr.target)
             if data == b"[DONE]":
                 break
             try:

@@ -4,7 +4,11 @@
     session_info.py <verbrauch.jsonl>        liest daneben auch <verbrauch>.esc.jsonl
 """
 import json
+import os
 import sys
+import time
+
+from clau_plattform import pid_alive
 
 NAMEN = {"backend_fehler": "Backend-Fehler", "tool_fehler": "Tool-Fehler", "schleife": "Schleifen",
          "abbruch": "Abbrüche", "compact": "Kompaktierungen", "ueberlauf": "Kontext-Überläufe"}
@@ -76,7 +80,38 @@ def bericht(pfad):
     return "\n".join(aus)
 
 
+# "queue" und "modell" heißen gleich: QuiteQue schickt die Antwort-Header erst mit dem ersten Token
+ZUSTAENDE = {"queue": ("… wartet", "wartet auf Antwort"), "modell": ("… wartet", "wartet auf Antwort"),
+             "rechnet": ("▶ rechnet", "rechnet"), "proxy_fehler": ("✖ Proxy", "Proxy-Fehler")}
+
+
+def anfrage_status(ordner, sid):
+    """(kurz, lang) zur laufenden Anfrage der Session, sonst None. Nur solange ihr Proxy lebt."""
+    stem = sid[:-5] if sid.endswith(".json") else sid
+    for name in (stem, sid):
+        try:
+            with open(os.path.join(ordner, name + ".status.json"), encoding="utf-8") as f:
+                d = json.load(f)
+            kurz_, lang = ZUSTAENDE[d["zustand"]]
+            if not pid_alive(d["pid"]):
+                continue
+        except Exception:
+            continue
+        seit = max(0, int(time.time() - d.get("seit", 0)))
+        lang += " (seit %s)" % ("%d s" % seit if seit < 120 else "%d min" % (seit // 60))
+        if d["zustand"] == "proxy_fehler" and d.get("info"):
+            lang = d["info"]
+        return kurz_, lang
+    return None
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--status":           # --status <ordner> <sid>...  -> "sid<TAB>kurz<TAB>lang"
+        for s in sys.argv[3:]:
+            r = anfrage_status(sys.argv[2], s)
+            if r:
+                print("%s\t%s\t%s" % (s, r[0], r[1]))
+        sys.exit(0)
     text = bericht(sys.argv[1])
     if text:
         print(text)

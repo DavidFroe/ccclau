@@ -19,6 +19,9 @@ import urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import backends  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from clau_header import aktivitaets_header, header_wert
+
 AGENT_DIR = os.environ.get("CLAU_ATOMIC_AGENT_DIR") or os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "clau", "atomic", "agent")
 OWL_BASE = os.environ.get("OWL_BASE_URL", "http://192.0.2.13:7077").rstrip("/")
@@ -40,8 +43,8 @@ def _modell(mid, name, ctx):
 
 def _quitequeue_modelle():
     """Chat-Modelle von QuiteQue (nur wenn erreichbar). -> [(id, name, ctx)]"""
-    hdr = {"X-User": os.environ.get("CLAU_USER_TAG") or os.environ.get("USER", "clau"),
-           "X-Agent-Tool": os.environ.get("CLAU_AGENT_TOOL") or "ccclau-atomic"}
+    hdr = {"X-User": header_wert(os.environ.get("CLAU_USER_TAG") or os.environ.get("USER"), "clau"),
+           "X-Agent-Tool": header_wert(os.environ.get("CLAU_AGENT_TOOL"), "ccclau-atomic")}
     try:
         req = urllib.request.Request(OWL_BASE + "/v1/models", headers=hdr)
         with urllib.request.urlopen(req, timeout=2.5) as r:
@@ -76,11 +79,9 @@ def sync():
         providers[key] = entry
     qq = _quitequeue_modelle()
     if qq:
-        headers = {"X-OwlTrail-User": os.environ.get("CLAU_QQ_USER", "ccclau"),
-                   "X-Agent-Tool": os.environ.get("OWL_HDR_AGENT_TOOL", "ccclau-atomic")}
-        for k, env in (("X-Request-Context", "OWL_HDR_REQUEST_CONTEXT"), ("X-Project", "OWL_HDR_PROJECT"), ("X-User", "OWL_HDR_USER")):
-            if os.environ.get(env):
-                headers[k] = os.environ[env]
+        env = dict(os.environ)
+        env.setdefault("OWL_HDR_AGENT_TOOL", "ccclau-atomic")
+        headers = {"X-OwlTrail-User": header_wert(env.get("CLAU_QQ_USER"), "ccclau"), **aktivitaets_header(env)}
         providers["owl"] = {"baseUrl": OWL_BASE + "/v1", "api": "openai-completions", "compat": COMPAT, "apiKey": "owl",
                             "headers": headers, "models": [_modell(i, n, c) for i, n, c in qq]}
     os.makedirs(AGENT_DIR, exist_ok=True)
