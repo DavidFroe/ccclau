@@ -61,7 +61,7 @@ def _dump_debug_payload(payload):
 # fast-greedy Dekodieren fuehrt bei Denkmodellen zu Endlosschleifen; empfohlen sind 0.6.
 # 2026-10-18 gesehen: temperature 0.1 ohne max_tokens -> 63.399 Token Schleife auf dem 27B.
 # Claude Code schickt selbst KEINE Temperatur, bisher setzte der Proxy dann 0.3.
-QWEN_LOKAL = {"120", "121", "126", "129"}
+QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139"}
 QWEN_TEMP_MIN = float(os.environ.get("OWL_QWEN_TEMP_MIN", "0.6"))
 
 
@@ -890,6 +890,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
         # 2026-11-09: Denktiefe der lokalen Modelle (Karten-Tor/llama.cpp) per Umgebung drosseln: OWL_REASONING_EFFORT=low|medium|xhigh
         if os.environ.get("OWL_REASONING_EFFORT") and "reasoning_effort" not in oai_payload:
             oai_payload["reasoning_effort"] = os.environ["OWL_REASONING_EFFORT"]
+        # Session-Einstellung "Denken aus" (clau → Session → e), nur lokale Qwen-Modelle
+        if os.environ.get("OWL_THINKING") == "off" and base == OWL_BASE and str(target) in QWEN_LOKAL:
+            oai_payload["chat_template_kwargs"] = {"enable_thinking": False}
         # QuiteQue-eigener Kompressor (claw-compactor): kürzt den ausgehenden Prompt vor dem Backend, spart Prefill.
         # Schlägt er fehl, geht die Anfrage unverändert weiter. Aktiv mit OWL_CLAW_COMPACT=1 (clau → Auto-Compact).
         if CLAW_COMPACT:
@@ -1046,6 +1049,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 # Denken hat das ganze Token-Limit aufgebraucht: kurz denken, direkt antworten.
                 pl = dict(oai_payload)
                 pl["reasoning_effort"] = "low"
+                # 2026-12-01: 137 beachtet "low" nicht und denkt wieder bis zum Limit. Lokalen Qwen-Modellen
+                # das Denken fuer diesen einen Versuch ganz abschalten (Chat-Template).
+                if base == OWL_BASE and str(target) in QWEN_LOKAL:
+                    pl["chat_template_kwargs"] = dict(pl.get("chat_template_kwargs") or {}, enable_thinking=False)
                 hinweis = ("Dein bisheriges Nachdenken hat keine Antwort ergeben (Token-Limit verbraucht oder ohne Ausgabe beendet). "
                            "Denke jetzt höchstens kurz nach und liefere SOFORT die Antwort bzw. den nächsten Tool-Aufruf. "
                            "Große Aufgaben in kleine Schritte zerlegen und nur den ersten Schritt ausführen.")
