@@ -2339,7 +2339,7 @@ print((u + "/" + d["fork"]) if d.get("fork") and u else "")' "$_gi" 2>/dev/null)
   NANO_MODEL_LABEL="owl:${owl_id}" \
   NANO_START_PROMPT="${_START_PROMPT:-}" \
   NANO_PICK_MODEL_CMD="bash $(printf %q "$(readlink -f "$0")") --pick-model" \
-  NANO_EFFORT_LABEL="${OWL_REASONING_EFFORT:-auto}" \
+  NANO_EFFORT_LABEL="$([[ "${OWL_THINKING:-}" == off ]] && echo aus || echo "${OWL_REASONING_EFFORT:-auto}")" \
   NANO_APPEND_SYSTEM_PROMPT_FILE="$hint" \
   ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" \
   ANTHROPIC_API_KEY="sk-owl" \
@@ -4764,8 +4764,11 @@ _interaction_args() {
     # bypassPermissions zusätzlich: überstimmt defaultMode "auto" (Klassifikator, "1 action not run") aus ~/.claude/settings.json
     parts+=(--dangerously-skip-permissions --permission-mode bypassPermissions)
   fi
-  local effort="${EFFORT_LEVEL:-${CLAU_EFFORT:-}}"
-  if [[ -n "$effort" && "$effort" != "medium" ]]; then
+  # Reihenfolge: --effort der Kommandozeile/Einstellung, dann die Session, dann das Verzeichnis
+  local effort="${EFFORT_LEVEL:-}"
+  [[ -n "$effort" ]] || effort="${SESSION_EFFORT:-}"
+  if [[ -z "$effort" && "${CLAU_EFFORT:-}" != "medium" ]]; then effort="${CLAU_EFFORT:-}"; fi
+  if [[ -n "$effort" ]]; then
     parts+=(--effort "$effort")
   fi
   # QuiteQue-Fähigkeiten als System-Prompt-Zusatz (nicht im Team-Modus: dort hängt
@@ -5062,7 +5065,7 @@ _handle_background_session() {
   read -r id st <<< "$info"
   # Normales Fortsetzen steigt ohne Rückfrage ein. Gefragt wird nur, wenn das nicht passt:
   # anderes Modell mit w gewählt (gilt erst nach Neustart) oder /compact verlangt.
-  if [[ -t 0 && -z "${SA_PICKED_M:-}${RESUME_COMPACT:-}" ]]; then
+  if [[ -t 0 && -z "${SA_PICKED_M:-}${SA_PICKED_E:-}${RESUME_COMPACT:-}" ]]; then
     echo "Session läuft im Hintergrund (${id}, ${st}) — steige ein ..."
     local arc=0; claude attach "$id" || arc=$?; exit "$arc"
   fi
@@ -5117,11 +5120,14 @@ _session_size_line() {
   cw="$(_menu_context_window)"
   if [[ "$cw" =~ ^[0-9]+$ && "$cw" -gt 0 ]]; then
     pct=$(( tok * 100 / cw ))
-    txt+=" = ${pct} % von $(( cw / 1000 ))k ($(_model_label "$(effective_model)"))"
+    local voll=$(( (pct + 2) / 5 )) bar="" i
+    [[ "$voll" -gt 20 ]] && voll=20
+    for ((i=0; i<20; i++)); do if (( i < voll )); then bar+="█"; else bar+="░"; fi; done
+    txt="$bar ${pct} %  ·  $txt von $(( cw / 1000 ))k ($(_model_label "$(effective_model)"))"
   fi
   [[ "$tok" -ge "${CLAU_BIG_SESSION:-150000}" || ( -n "$pct" && "$pct" -ge 60 ) ]] && SA_BIG=1
-  echo "  Größe:   $txt"
-  [[ "$SA_BIG" -eq 1 ]] && echo "  ⚠ Große Session: jede Anfrage schickt das alles mit — 2) Komprimieren empfohlen."
+  printf '  %-11s %s\n' "Kontext" "$txt"
+  [[ "$SA_BIG" -eq 1 ]] && printf '  %-11s %s\n' "" "⚠ Große Session: jede Anfrage schickt das alles mit — 2) Komprimieren empfohlen."
   return 0
 }
 
@@ -5267,7 +5273,7 @@ _session_preselect() {
 # Was hier gewählt wird, gilt nur für diese Session: Vorauswahl und h/w danach wieder verwerfen.
 session_action_menu() {
   local CLI_MODEL_OVERRIDE="${CLI_MODEL_OVERRIDE:-}" CLI_BACKEND_OVERRIDE="${CLI_BACKEND_OVERRIDE:-}"
-  local SA_PICKED_H="" SA_PICKED_M=""
+  local SA_PICKED_H="" SA_PICKED_M="" SA_PICKED_E=""
   _session_menu "$@"
 }
 
@@ -5284,39 +5290,51 @@ _session_menu() {
   _session_preselect "$sid" "$harness" "$model"
   local proj_dir; proj_dir="$(_claude_projects_dir)/$(_project_hash_for)"
   echo
-  echo "Session: $name   (${sid:0:8}…, ${cwd/#$HOME/\~})"
-  echo "  Zuletzt: $(_model_label "$model") · $(_rel_time "$epoch")"
+  local linie="────────────────────────────────────────────────────────────────────────"
+  echo "$linie"
+  echo "Session ${SID_NR[$sid]:+#${SID_NR[$sid]}: }$name"
+  echo "$linie"
+  printf '  %-11s %s\n' "Ordner" "${cwd/#$HOME/\~}   (ID ${sid:0:8}…)"
+  printf '  %-11s %s\n' "Zuletzt" "$(_rel_time "$epoch") · $(_harness_label "$harness") · $(_model_label "$model")"
+  [[ -n "$preview" && "$preview" != "$name" ]] && printf '  %-11s %s\n' "Start" "\"${preview:0:60}\""
+  echo
   _session_size_line "${tokens:-0}"
-  [[ -n "$preview" && "$preview" != "$name" ]] && echo "  Start:   \"${preview:0:70}\""
-  [[ -s "$(_usage_dir)/${sid%.json}.jsonl" ]] && _usage_report "$sid"
+  [[ -s "$(_usage_dir)/${sid%.json}.jsonl" ]] && { python3 "$CLAU_DIR/session_info.py" "$(_usage_dir)/${sid%.json}.jsonl" || true; }
   local in_tmux=0 bg=""
   _tmux_running "$sid" && in_tmux=1
   [[ "$sid" != *.json && "$in_tmux" -eq 0 ]] && bg="$(_bg_session_info "$sid" || true)"
-  [[ -n "$bg" ]] && echo "  ⚑ Läuft gerade im Hintergrund (${bg%% *}) — Fortsetzen steigt ein."
+  [[ -n "$bg" ]] && printf '  %-11s %s\n' "Zustand" "⚑ läuft im Hintergrund (${bg%% *}) — Fortsetzen steigt ein"
+  [[ "$in_tmux" -eq 1 ]] && printf '  %-11s %s\n' "Zustand" "⧉ läuft in tmux — Fortsetzen hängt sich an"
   echo
+  echo " Weiterarbeiten"
   echo "  1) Fortsetzen                      [Enter]"
   echo "  2) Komprimieren und fortsetzen"
-  echo "  3) Umbenennen"
-  echo "  4) Als Markdown exportieren"
-  echo "  5) Löschen (unwiderruflich!)"
-  echo "  6) In tmux fixieren          : $(_session_tmux_get "$sid" && echo an || echo aus)$(_tmux_running "$sid" && echo "   (läuft gerade in tmux → Fortsetzen hängt sich an)")"
   echo "  k) Kontext leeren — neu bei null, gleicher Name (optional mit Startauftrag)"
-  echo "  7) Tools/MCP nur für diese Session : $(_session_tools_has "$sid" && echo "angepasst" || echo "wie Verzeichnis")"
-  _session_tools_has "$sid" && echo "  8) Session-Tools zurücksetzen (Verzeichnis-Einstellung gilt wieder)"
-  echo "  h) Harness nur für diesen Start wählen   (jetzt: $(effective_backend))"
-  echo "  w) Modell nur für diesen Start wählen    (jetzt: $(_model_label "$(_current_model_spec)"))"
+  echo
+  echo " Einstellungen dieser Session"
+  echo "  h) Harness        : $(effective_backend)      (nur für diesen Start)"
+  echo "  w) Modell         : $(_model_label "$(_current_model_spec)")      (nur für diesen Start)"
+  echo "  e) Denktiefe      : $(_effort_label "$sid")"
+  echo "  6) In tmux fixiert: $(_session_tmux_get "$sid" && echo an || echo aus)"
+  echo "  7) Tools/MCP      : $(_session_tools_has "$sid" && echo "angepasst" || echo "wie Verzeichnis")"
+  _session_tools_has "$sid" && echo "  8) Tools zurücksetzen (Verzeichnis-Einstellung gilt wieder)"
+  echo
+  echo " Verwalten"
+  echo "  3) Umbenennen    4) Als Markdown exportieren    5) Löschen (unwiderruflich!)"
   echo "  0) Zurück"
-  printf "Auswahl [0-8, k, h, w, Enter=1]: "
+  echo
+  printf "Auswahl [0-8, k, h, w, e, Enter=1]: "
   _flush_input
   local action; read -r action || return 0
   # 6 (tmux fixieren) ist eine Meta-Einstellung in .clau-session-meta.json und berührt die
   # Session-Datei nicht → geht auch für ${CLAU_NANO_NAME}-Sessions (run_resume_id hängt sie an).
-  if [[ "$sid" == *.json && ! "${action:-1}" =~ ^([16hHwWkK])$ ]]; then
+  if [[ "$sid" == *.json && ! "${action:-1}" =~ ^([16hHwWkKeE])$ ]]; then
     echo "Für ${CLAU_NANO_NAME}-Sessions geht nur Fortsetzen, Kontext leeren und tmux fixieren (Dateien liegen in ~/.nano_claude/sessions)."
     return 0
   fi
   case "${action:-1}" in
     k|K) _session_reset "$sid" "$name" "$model" "$harness" ;;
+    e|E) _session_effort_menu "$sid"; _session_menu "$1" ;;
     h|H)
       local _ob="$CLAU_BACKEND"; choose_backend_interactive
       CLI_BACKEND_OVERRIDE="$CLAU_BACKEND"; CLAU_BACKEND="$_ob"; save_config
@@ -6363,6 +6381,76 @@ PY
 }
 
 # Engine, mit der clau eine Session zuletzt gestartet hat (claude | nano | opencode | atomic | pi; ohne Eintrag: claude)
+# ── Denktiefe (Effort) je Session ───────────────────────────────────────────
+# Claude-Abo-Modelle: Claude Code --effort. owl-Modelle: über den owl-Proxy (reasoning_effort, bei lokalen
+# Qwen auch "aus"). opencode/atomic/pi: nicht einstellbar. Leer = Vorgabe von Verzeichnis bzw. Modell.
+OWL_NOTHINK_MODELS="120 121 122 126 129 137 139"      # wie QWEN_LOKAL in owl_proxy.py
+_effort_choices() {
+  _ext_engine && return 0
+  local m; m="$(effective_model)"
+  if is_owl_model "$m"; then
+    [[ " $OWL_NOTHINK_MODELS " == *" $(owl_model_id "$m") "* ]] && printf 'off '
+    echo "low medium xhigh"
+  else echo "low medium high xhigh max"; fi
+}
+_session_effort_get() {
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  python3 -c 'import json,sys
+try: print((json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("effort") or "")
+except Exception: print("")' "$bdir/.clau-session-meta.json" "$1" 2>/dev/null || true
+}
+_session_effort_set() {   # $1 sid, $2 Wert (leer = Vorgabe)
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  mkdir -p "$bdir" 2>/dev/null || return 0
+  python3 - "$bdir/.clau-session-meta.json" "$1" "$2" <<'PY' || true
+import json, sys
+path, sid, val = sys.argv[1:4]
+try:
+    d = json.load(open(path))
+except Exception:
+    d = {}
+e = dict(d.get(sid) or {})
+e.pop("effort", None)
+if val:
+    e["effort"] = val
+d[sid] = e
+json.dump(d, open(path, "w"), indent=1)
+PY
+}
+# Gespeicherter Wert, sofern er zum aktuellen Modell und Harness passt
+_session_effort_active() {
+  local e; e="$(_session_effort_get "$1")"
+  [[ -n "$e" && " $(_effort_choices) " == *" $e "* ]] && echo "$e"
+  return 0
+}
+_effort_text() { [[ "$1" == off ]] && echo "aus" || echo "$1"; }
+_effort_label() {   # $1 sid
+  if _ext_engine; then echo "— (bei $(effective_backend) nicht einstellbar)"; return; fi
+  local e; e="$(_session_effort_active "$1")"
+  if [[ -n "$e" ]]; then echo "$(_effort_text "$e") (diese Session)"; return; fi
+  if is_owl_model "$(effective_model)"; then
+    [[ -n "${OWL_REASONING_EFFORT:-}" ]] && echo "$OWL_REASONING_EFFORT (Umgebung)" || echo "auto (Vorgabe des Modells)"
+  elif [[ -n "${CLAU_EFFORT:-}" && "$CLAU_EFFORT" != medium ]]; then echo "$CLAU_EFFORT (Verzeichnis)"
+  else echo "auto (Vorgabe des Modells)"; fi
+}
+_session_effort_menu() {   # $1 sid
+  local choices c i=0 v
+  choices="$(_effort_choices)"
+  echo
+  if [[ -z "$choices" ]]; then echo "Bei $(effective_backend) lässt sich die Denktiefe nicht einstellen."; return 0; fi
+  echo "Denktiefe für diese Session mit $(_model_label "$(effective_model)") (jetzt: $(_effort_label "$1")):"
+  echo "  0) auto — Vorgabe von Verzeichnis bzw. Modell"
+  local list=()
+  for v in $choices; do list+=("$v"); i=$((i+1)); echo "  $i) $(_effort_text "$v")"; done
+  if is_owl_model "$(effective_model)"; then
+    echo "  Hinweis: ob low/medium/xhigh wirken, hängt vom Modell ab (137 beachtet low offenbar nicht)."
+  fi
+  printf "Auswahl [0-%d, Enter=nichts ändern]: " "$i"
+  read -r c || return 0
+  if [[ "$c" == 0 ]]; then _session_effort_set "$1" ""; SA_PICKED_E=1
+  elif [[ "$c" =~ ^[1-9]$ && "$c" -le "$i" ]]; then _session_effort_set "$1" "${list[$((c-1))]}"; SA_PICKED_E=1; fi
+}
+
 _session_engine_get() {
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
   python3 -c 'import json,sys
@@ -6661,6 +6749,14 @@ run_resume_id() {
   local fork_args=() prompt_args=()
   if [[ "$(effective_backend)" == "claude" && "$rid" != *.json ]] && ! _tmux_running "$rid"; then
     _handle_background_session "$rid" || { RESUME_FORK=""; RESUME_COMPACT=""; return 0; }
+  fi
+  # Denktiefe dieser Session: owl-Modelle über den Proxy, Claude-Abo-Modelle über --effort
+  local SESSION_EFFORT=""
+  SESSION_EFFORT="$(_session_effort_active "$rid")"
+  if [[ -n "$SESSION_EFFORT" ]] && is_owl_model "$mdl"; then
+    if [[ "$SESSION_EFFORT" == off ]]; then local -x OWL_THINKING=off OWL_REASONING_EFFORT=""
+    else local -x OWL_REASONING_EFFORT="$SESSION_EFFORT" OWL_THINKING=""; fi
+    SESSION_EFFORT=""
   fi
   [[ -n "${RESUME_FORK:-}" ]] && fork_args=(--fork-session)
   [[ -n "${RESUME_COMPACT:-}" ]] && prompt_args=("/compact")
@@ -7039,6 +7135,37 @@ _menu_run() {
   load_config      # was in der Unter-Shell gespeichert wurde, auch hier übernehmen
 }
 
+# ── Daemon-Status und Neustart ──────────────────────────────────────────────
+# Claudes Hintergrunddienst (verwaltet Hintergrund-Sessions) und clau-Fernsteuerung.
+_claude_daemon_pid() { pgrep -of '^[^ ]*claude(\.exe)? daemon run' 2>/dev/null || true; }
+_daemon_status_line() {
+  local pid api="aus" apid
+  pid="$(_claude_daemon_pid)"
+  apid="$(cat "$CLAU_API_STATE_DIR/server.pid" 2>/dev/null || true)"
+  [[ -n "$apid" ]] && kill -0 "$apid" 2>/dev/null && api="läuft (PID $apid)"
+  if [[ -n "$pid" ]]; then
+    printf '  Claude-Daemon: läuft (PID %s, seit %s)' "$pid" "$(ps -o etime= -p "$pid" 2>/dev/null | tr -d ' ')"
+  else
+    printf '  Claude-Daemon: aus (startet bei Bedarf)'
+  fi
+  printf ' · Fernsteuerung: %s\n' "$api"
+}
+_daemon_restart() {
+  echo "Starte Daemon neu (Hintergrund-Sessions laufen weiter) ..."
+  if command -v claude >/dev/null 2>&1; then
+    timeout 60 claude daemon stop --any --keep-workers </dev/null 2>&1 | sed 's/^/  /' || true
+    timeout 30 claude agents --json </dev/null >/dev/null 2>&1 || true     # stößt den Neustart an
+  fi
+  if [[ "${CLAU_API:-0}" == "1" ]]; then api_daemon_stop; api_daemon_ensure; fi
+  _daemon_status_line
+}
+# Menüpunkt "reboot": das ganze Wort ist die Bestätigung, keine Rückfrage. Laufende Sessions enden.
+_reboot_machine() {
+  echo "Starte den Rechner neu ..."
+  systemctl reboot -i 2>/dev/null || reboot || { echo "Neustart fehlgeschlagen (root nötig?)." >&2; return 1; }
+  exit 0
+}
+
 interactive_start() {
   ensure_model
 
@@ -7069,6 +7196,7 @@ interactive_start() {
   echo
   echo "clau Release $CLAU_RELEASE · Revision $(_clau_revision)"
   echo "$(t clau.menu.main.header "$(basename "$(pwd)")" "$tag" "$(effective_backend)" "$QQ_USER")"
+  _daemon_status_line
   if [[ "${#recent[@]}" -gt 0 ]]; then
     echo "$(t clau.menu.main.last_sessions)"
     _session_table 0 1 "${recent[@]}"
@@ -7084,8 +7212,10 @@ interactive_start() {
   echo "$(t clau.menu.main.import_md)"
   echo "$(t clau.menu.main.remote_menu)"
   echo "$(t clau.menu.main.settings)"
+  echo "$(t clau.menu.main.daemon)"
+  echo "$(t clau.menu.main.reboot)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i f e q, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i f e d q reboot, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -7103,6 +7233,8 @@ interactive_start() {
     t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
     f|F) choose_remote_menu; interactive_start ;;
     e|E) choose_settings_menu; interactive_start ;;
+    d|D) _daemon_restart; interactive_start ;;
+    reboot) _reboot_machine || interactive_start ;;
     q|Q) exit 0 ;;
     *) echo "$(t clau.menu.main.invalid)"; interactive_start ;;
   esac

@@ -53,8 +53,16 @@ Eine Session aus der Liste öffnet immer zuerst das Session-Menü, auch wenn sie
 - **Größe:** Tokens und Anteil am Kontextfenster; ab 150k (`CLAU_BIG_SESSION`) oder 60 % wird Komprimieren empfohlen.
 - **Komprimieren:** über QuiteQue (neue Session) oder mit `/compact` von Claude Code (ohne QuiteQue).
 - **Vorauswahl:** Harness und Modell, mit denen die Session zuletzt lief (`h`/`w` ändern das für diesen Start).
+- **Denktiefe (`e`):** je Session gespeichert. Claude-Abo-Modelle: low … max (`--effort`). owl-Modelle: low,
+  medium, xhigh, bei lokalen Qwen auch „aus“ (nicht jedes Modell beachtet die Stufen). opencode, atomic, pi: nicht
+  einstellbar.
 - **Läuft im Hintergrund:** `1` steigt direkt ein (`claude attach`). Nur nach `w` oder bei `/compact` fragt clau:
   einsteigen, beenden und fortsetzen, oder Kopie abzweigen.
+
+## Hauptmenü: Daemon und Neustart
+
+Oben steht der Zustand von Claudes Hintergrunddienst und der Fernsteuerung. `d` startet sie neu
+(Hintergrund-Sessions laufen weiter). `reboot` (ganzes Wort) startet den Rechner sofort und ohne Rückfrage neu.
 
 ## Installation
 
