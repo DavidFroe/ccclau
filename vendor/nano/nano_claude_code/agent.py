@@ -71,8 +71,8 @@ RETRY_MAX_DELAY = 60.0
 # Geduldig bei Serverneustart/Überlast (Nachtläufe): Wartezeit 5, 10, 20, 40, 60, 60 … s, standardmäßig 12 Versuche (~9 min)
 STREAM_RETRY_MAX = int(os.environ.get("NANO_STREAM_RETRIES") or 12)
 # Sackgasse (nur gedacht / Token-Limit im Denken / Stream ohne Antwort): so oft Qode selbst mit kurzer Anweisung nachfasst
-DEAD_END_NUDGES = int(os.environ.get("NANO_DEADEND_NUDGES") or 5)
-_DEAD_END_MARKS = ("nachgedacht", "nach dem nachdenken", "token-limit erreicht", "leere antwort")
+DEAD_END_NUDGES = int(os.environ.get("NANO_DEADEND_NUDGES") or 2)
+_DEAD_END_MARKS = ("nachgedacht", "nur gedacht", "nach dem nachdenken", "token-limit erreicht", "leere antwort")
 
 
 def _dead_end_text(content) -> bool:
