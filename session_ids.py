@@ -7,7 +7,6 @@ Eine Session behält ihre Nummer, solange es sie gibt. Eine neue bekommt die kle
 eine Nummer erst, wenn Verlaufsdatei bzw. tmux-Sitzung wirklich weg sind (nicht schon, wenn sie in
 einer Liste fehlt). Merkdatei: ~/.local/share/clau/session-ids.json, gesperrt gegen gleichzeitige Aufrufe.
 """
-import fcntl
 import glob
 import json
 import os
@@ -16,6 +15,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+
+from clau_plattform import lock as sperren
 
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local/share")
@@ -82,7 +83,7 @@ def main():
             wanted.append((int(when) if when.isdigit() else 0, sid))
     os.makedirs(os.path.dirname(STORE) or ".", exist_ok=True)
     with open(STORE + ".lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        sperren(lock)
         try:
             with open(STORE) as f:
                 ids = {k: v for k, v in json.load(f)["ids"].items() if isinstance(v, int)}

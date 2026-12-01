@@ -1,0 +1,4 @@
+# Alle Textdateien mit LF auschecken: bash bricht an CRLF (Git for Windows hat core.autocrlf=true)
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
