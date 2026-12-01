@@ -578,7 +578,14 @@ class Screen:
                         break
                 left = clip(left, max(10, room))
                 gap = max(2, w - vlen(left) - vlen(right))
-                line = left + " " * gap + right
+                # Name der Session in die Lücke zwischen Modus ("accept all") und Zustand ("idle"/"prefill"), mittig
+                sess = os.environ.get("NANO_SESSION_NAME", "").strip() or i.get("session") or ""
+                if sess and gap >= 9:
+                    sess = clip(" ".join(str(sess).split()), gap - 4)      # clip hängt bei Bedarf selbst ein … an
+                    lpad = (gap - vlen(sess)) // 2
+                    line = left + " " * lpad + c(sess, BOLD) + " " * (gap - lpad - vlen(sess)) + right
+                else:
+                    line = left + " " * gap + right
             # überschreiben statt erst die Zeile zu löschen (sonst flackert die Leiste); Rest danach leeren
             body = f"\033[{rst};1H{clip(line, w + 1)}\033[K"
             if line == getattr(self, "_last_status", None) and restore:
