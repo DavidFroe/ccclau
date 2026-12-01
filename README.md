@@ -26,17 +26,24 @@ Qwen Token Plan, Alibaba und eigene Modelle via QuiteQue (opencode wird mitinsta
 - **Python-GUI** (`clau --gui`, tkinter): Config, Modellwechsel, Session-Liste (fortsetzen/umbenennen/exportieren/löschen) und tmux-Panel
 - **Offline-Betrieb** (`CLAU_OFFLINE=1`): kein Update-Check, keine Websuche, keine Netz-Installation
 
-## Schnellstart mit drei Zeichen
+## Session-Nummern
 
-`clau <Session><Modell><Harness>` setzt eine Session dieses Ordners ohne Menüs fort; die Wahl gilt nur für diesen Start.
+Jede Session hat eine **feste Nummer**, eindeutig für alle Verzeichnisse dieses Benutzers. Sie steht in allen
+Listen vorn und bleibt, bis die Session gelöscht ist; eine neue Session bekommt die kleinste freie Nummer
+(gemerkt in `~/.local/share/clau/session-ids.json`). Im Menü `m` löscht `d<Nr>` spurlos und ohne Rückfrage,
+eine noch laufende Session nur mit `d<Nr>!`.
+
+## Schnellstart
+
+`clau <Session-Nr><Modell><Harness>` setzt eine Session ohne Menüs fort (auch aus einem anderen Verzeichnis); die Wahl gilt nur für diesen Start.
 
 | Stelle | Bedeutung |
 |---|---|
-| 1. Session | Nummer wie im Hauptmenü (1–9; erst die in tmux laufenden, dann die neuesten) |
-| 2. Modell | 1 haiku · 2 sonnet · 3 opus · 4 fable · 5–9, a, b, 0 = owl-Modelle wie im Modellmenü |
-| 3. Harness | 1 Claude Code · 2 Qode · 3 opencode · 4 atomic · 5 pi |
+| Session | feste Session-Nummer (1–9999), alles vor den letzten zwei Zeichen |
+| Modell (vorletztes Zeichen) | 1 haiku · 2 sonnet · 3 opus · 4 fable · 5–9, a, b, 0 = owl-Modelle wie im Modellmenü |
+| Harness (letztes Zeichen) | 1 Claude Code · 2 Qode · 3 opencode · 4 atomic · 5 pi |
 
-Beispiele: `clau 121` (1. Session, sonnet, Claude Code), `clau 231` (2. Session, opus, Claude Code), `clau 182` (1. Session, Coder 27B, Qode).
+Beispiele: `clau 121` (Session 1, sonnet, Claude Code), `clau 231` (Session 2, opus, Claude Code), `clau 1782` (Session 17, Coder 27B, Qode).
 Qode, atomic und pi laufen nicht mit Claude-Abo-Modellen. Läuft die Session schon in tmux, hängt sich clau nur an.
 
 ## Session-Menü
@@ -45,7 +52,9 @@ Eine Session aus der Liste öffnet immer zuerst das Session-Menü, auch wenn sie
 
 - **Größe:** Tokens und Anteil am Kontextfenster; ab 150k (`CLAU_BIG_SESSION`) oder 60 % wird Komprimieren empfohlen.
 - **Komprimieren:** über QuiteQue (neue Session) oder mit `/compact` von Claude Code (ohne QuiteQue).
-- **Läuft im Hintergrund:** clau fragt: einsteigen (`claude attach`), beenden und fortsetzen, oder Kopie abzweigen.
+- **Vorauswahl:** Harness und Modell, mit denen die Session zuletzt lief (`h`/`w` ändern das für diesen Start).
+- **Läuft im Hintergrund:** `1` steigt direkt ein (`claude attach`). Nur nach `w` oder bei `/compact` fragt clau:
+  einsteigen, beenden und fortsetzen, oder Kopie abzweigen.
 
 ## Installation
 
@@ -103,7 +112,7 @@ ChatGPT- und Gemini-Abos werden nicht unterstützt, nur deren API-Keys.
 
 ```bash
 clau                          # Interaktiver Start: Session/Modell wählen
-clau 231                      # Schnellstart: 2. Session, opus, Claude Code (siehe unten)
+clau 231                      # Schnellstart: Session 2, opus, Claude Code (siehe oben)
 clau --new                    # Neue Session
 clau --list                   # Resume-Picker
 clau --resume ID              # Bestimmte Session fortsetzen (ohne ID = Picker)

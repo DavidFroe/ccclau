@@ -3182,9 +3182,9 @@ clau.sh - Interaktiver & Headless-Wrapper für Claude Code mit per-Ordner-Config
 
 Verwendung (interaktiv):
   clau                            Interaktiver Start: Session/Modell auswählen
-  clau 122                        Schnellstart mit 3 Zeichen: Session-Nr (wie im Hauptmenü, 1-9), Modell
+  clau 122                        Schnellstart: Session-Nr (fest, wie in den Listen), dann je ein Zeichen Modell
                                   (wie im Modellmenü: 1=haiku 2=sonnet 3=opus 4=fable, 5-9 a b 0 = owl),
-                                  Harness (1=claude 2=Qode 3=opencode 4=atomic 5=pi). 231 = 2. Session, opus,
+                                  Harness (1=claude 2=Qode 3=opencode 4=atomic 5=pi). 231 = Session 2, opus,
                                   Claude Code. Qode/atomic/pi nur mit owl-Modellen (z.B. 182)
   clau --list                     Öffnet den Claude-Resume-Picker
   clau --resume [ID]              Setzt eine Session fort (ohne ID = Resume-Picker)
@@ -5444,18 +5444,26 @@ choose_session_list() {
     return 0
   fi
   local shown="${#lines[@]}"; [[ "$shown" -gt "$max" ]] && shown="$max"
+  # ausgewählt werden die neuesten, angezeigt nach fester Nummer
+  _session_numbers "${lines[@]}"
+  local page=()
+  mapfile -t page < <(_sort_by_nr "${lines[@]:0:shown}")
   echo
   case "$scope" in
-    here)    echo "Sessions in diesem Verzeichnis (neueste zuerst):" ;;
-    all)     echo "Alle Sessions auf diesem System (neueste zuerst):" ;;
+    here)    echo "Sessions in diesem Verzeichnis:" ;;
+    all)     echo "Alle Sessions auf diesem System:" ;;
     running) echo "Laufende Sessions (andere Terminals / Hintergrund):" ;;
   esac
-  _session_table "$([[ "$scope" == "here" ]] && echo 0 || echo 1)" 1 "${lines[@]:0:shown}"
+  _session_table "$([[ "$scope" == "here" ]] && echo 0 || echo 1)" 1 "${page[@]}"
   [[ "${#lines[@]}" -gt "$shown" ]] && echo "       … und $(( ${#lines[@]} - shown )) ältere."
-  printf "Auswahl [1-%d, Enter=Zurück]: " "$shown"
-  local sel; read -r sel
-  [[ "$sel" =~ ^[0-9]+$ && "$sel" -ge 1 && "$sel" -le "$shown" ]] || return 0
-  session_action_menu "${lines[$((sel-1))]}"
+  printf "Auswahl [Nr, Enter=Zurück]: "
+  local sel l sid; read -r sel
+  [[ -n "$sel" ]] || return 0
+  for l in "${page[@]}"; do
+    IFS=$'\x1f' read -r _ _ sid _ <<< "$l"
+    [[ "${SID_NR[$sid]:-}" == "$sel" ]] && { session_action_menu "$l"; return; }
+  done
+  echo "Keine Session mit dieser Nummer in der Liste."
 }
 
 choose_session_interactive() { choose_session_list here; }
@@ -5517,7 +5525,7 @@ _tmux_session_action() {
 choose_sessions_browser() {
   local f_tmux=0 f_model="" f_harn="" page=0 psize msg=""
   psize="$(_list_max)"
-  local order=() pending=""      # Reihenfolge der ersten Anzeige; Session, für die d<Nr>! angeboten wird
+  local pending=""      # Session, für die d<Nr>! angeboten wird
   [[ "${1:-}" == "tmux" ]] && f_tmux=1
   local SEP=$'\x1f' l
   while true; do
@@ -5566,31 +5574,19 @@ choose_sessions_browser() {
       seen+="$sid "; items+=("$l"); grp+=("Alle Verzeichnisse")
     done
 
-    # --- Nummern stabil halten ---
-    # Solange die Liste offen ist, behält jede Session ihren Platz (sonst springt sie, sobald eine andere
-    # beschrieben wird). Neue kommen ans Ende ihrer Gruppe; Hauptmenü und zurück sortiert neu.
-    local -A idx=()
-    local i g k sorted=() sgrp=()
-    for i in "${!items[@]}"; do IFS=$SEP read -r _ _ sid _ <<< "${items[$i]}"; idx["$sid"]=$i; done
+    # --- Feste Nummern: jede Session behält ihre, sortiert wird je Gruppe danach ---
+    local i g sorted=() sgrp=() part=() l2
+    _session_numbers "${items[@]}"
     for g in "Dieses Verzeichnis" "tmux-Sitzungen" "Alle Verzeichnisse"; do
-      for k in "${order[@]}"; do
-        i="${idx[$k]:-}"
-        [[ -n "$i" && "${grp[$i]}" == "$g" ]] || continue
-        sorted+=("${items[$i]}"); sgrp+=("$g"); unset 'idx[$k]'
-      done
-      for i in "${!items[@]}"; do
-        [[ "${grp[$i]}" == "$g" ]] || continue
-        IFS=$SEP read -r _ _ sid _ <<< "${items[$i]}"
-        [[ -n "${idx[$sid]:-}" ]] || continue
-        sorted+=("${items[$i]}"); sgrp+=("$g"); unset 'idx[$sid]'
-      done
+      part=()
+      for i in "${!items[@]}"; do [[ "${grp[$i]}" == "$g" ]] && part+=("${items[$i]}"); done
+      while IFS= read -r l2; do [[ -n "$l2" ]] && { sorted+=("$l2"); sgrp+=("$g"); }; done < <(_sort_by_nr "${part[@]}")
     done
     items=("${sorted[@]}"); grp=("${sgrp[@]}")
-    order=()
-    for l in "${items[@]}"; do IFS=$SEP read -r _ _ sid _ <<< "$l"; order+=("$sid"); done
 
     # --- Filter anwenden ---
     local fi_items=() fi_grp=() h m hl
+    local -A at=()          # Session-Nummer -> Platz in der angezeigten Liste
     for i in "${!items[@]}"; do
       IFS=$SEP read -r _ cwd sid _ _ m _ _ h <<< "${items[$i]}"
       if [[ "$f_tmux" == 1 ]]; then
@@ -5603,6 +5599,7 @@ choose_sessions_browser() {
         hl="$(_harness_label "$h")"
         [[ "${hl,,}" == *"${f_harn,,}"* || "${h,,}" == *"${f_harn,,}"* ]] || continue
       fi
+      [[ -n "${SID_NR[$sid]:-}" ]] && at["${SID_NR[$sid]}"]="${#fi_items[@]}"
       fi_items+=("${items[$i]}"); fi_grp+=("${grp[$i]}")
     done
 
@@ -5615,10 +5612,7 @@ choose_sessions_browser() {
     echo
     echo "Sessions — Seite $((page+1))/$pages · $total Einträge   Filter: tmux=$([[ $f_tmux == 1 ]] && echo an || echo aus), Modell=${f_model:-alle}, Harness=${f_harn:-alle}"
     if [[ -n "$pending" ]]; then       # Nummer erst hier bestimmen: so steht sie in der Liste darunter
-      for i in "${!fi_items[@]}"; do
-        IFS=$SEP read -r _ _ sid _ <<< "${fi_items[$i]}"
-        [[ "$sid" == "$pending" ]] && msg+=" Trotzdem beenden und löschen: d$((i+1))!"
-      done
+      [[ -n "${SID_NR[$pending]:-}" ]] && msg+=" Trotzdem beenden und löschen: d${SID_NR[$pending]}!"
       pending=""
     fi
     [[ -n "$msg" ]] && { echo "$msg"; msg=""; }
@@ -5649,8 +5643,8 @@ choose_sessions_browser() {
       [dD][0-9]*)
         local dn="${c:1}" dforce=""
         [[ "$dn" == *'!' ]] && { dforce="!"; dn="${dn%!}"; }
-        if [[ "$dn" =~ ^[0-9]+$ && "$dn" -ge 1 && "$dn" -le "$total" ]]; then
-          local dline="${fi_items[$((dn-1))]}" dsid drc=0
+        if [[ "$dn" =~ ^[1-9][0-9]*$ && -n "${at[$dn]:-}" ]]; then
+          local dline="${fi_items[${at[$dn]}]}" dsid drc=0
           IFS=$SEP read -r _ _ dsid _ <<< "$dline"
           msg="$(_session_delete "$dline" "$dforce")" || drc=$?
           [[ "$drc" -eq 3 ]] && pending="$dsid"
@@ -5659,18 +5653,18 @@ choose_sessions_browser() {
         else msg="Ungültige Nummer."; fi ;;
       [qQ][0-9]*)
         local qn="${c:1}"
-        if [[ "$qn" -ge 1 && "$qn" -le "$total" ]]; then
-          local qsid; IFS=$SEP read -r _ _ qsid _ <<< "${fi_items[$((qn-1))]}"
+        if [[ "$qn" =~ ^[1-9][0-9]*$ && -n "${at[$qn]:-}" ]]; then
+          local qsid; IFS=$SEP read -r _ _ qsid _ <<< "${fi_items[${at[$qn]}]}"
           if [[ "$qsid" == pi:* || "$qsid" == atomic:* || "$qsid" == oc:* ]]; then msg="Gehört schon zu einem anderen Harness — normal mit der Nummer öffnen."
           elif [[ "$qsid" == tmux:* ]]; then msg="tmux-Sitzung ohne Session-Datei — nicht mit ${CLAU_NANO_NAME} öffnbar."
           else
             echo "Hinweis: ${CLAU_NANO_NAME} braucht ein owl-Modell (im Menü mit w wählen); der Verlauf wird übernommen."
-            session_action_menu "${fi_items[$((qn-1))]}" nano
+            session_action_menu "${fi_items[${at[$qn]}]}" nano
           fi
         else msg="Ungültige Nummer."; fi ;;
       *)
-        if [[ "$c" =~ ^[0-9]+$ && "$c" -ge 1 && "$c" -le "$total" ]]; then
-          local pick="${fi_items[$((c-1))]}" psid
+        if [[ "$c" =~ ^[1-9][0-9]*$ && -n "${at[$c]:-}" ]]; then
+          local pick="${fi_items[${at[$c]}]}" psid
           IFS=$SEP read -r _ _ psid _ <<< "$pick"
           if [[ "$psid" == tmux:* ]]; then
             _tmux_session_action "${psid#tmux:}"
@@ -6424,6 +6418,37 @@ _harness_label() {
 
 # Spalten: Nr, Name(26), Harness(8), Modell(11), Zuletzt(9), Tokens(5) [, Ordner]
 # Läuft irgendeine clau-Session in tmux: Name(24) und zusätzlich Status(10) hinter dem Namen
+# Feste Session-Nummern (session_ids.py). Füllt SID_NR für die übergebenen Scan-Zeilen.
+declare -gA SID_NR=()
+_session_numbers() {
+  [[ "$#" -gt 0 ]] || return 0
+  local l sid epoch nr
+  while IFS=$'\t' read -r nr sid; do
+    [[ -n "$sid" ]] && SID_NR["$sid"]="$nr"
+  done < <(for l in "$@"; do
+             IFS=$'\x1f' read -r _ _ sid _ _ _ _ epoch _ <<< "$l"; printf '%s\t%s\n' "$epoch" "$sid"
+           done | python3 "$CLAU_DIR/session_ids.py" "$(_claude_projects_dir)")
+}
+# Scan-Zeilen nach Session-Nummer sortiert ausgeben
+_sort_by_nr() {
+  [[ "$#" -gt 0 ]] || return 0
+  local l sid
+  for l in "$@"; do
+    IFS=$'\x1f' read -r _ _ sid _ <<< "$l"; printf '%s\t%s\n' "${SID_NR[$sid]:-999999}" "$l"
+  done | sort -n -s -k1,1 | cut -f2-
+}
+# Scan-Zeile zur Session-Nummer (alle Verzeichnisse)
+_line_for_nr() {
+  local want="$1" l sid all=()
+  while IFS= read -r l; do [[ -n "$l" ]] && all+=("$l"); done < <(_all_sessions_scan)
+  _session_numbers "${all[@]}"
+  for l in "${all[@]}"; do
+    IFS=$'\x1f' read -r _ _ sid _ <<< "$l"
+    [[ "${SID_NR[$sid]:-}" == "$want" ]] && { printf '%s\n' "$l"; return 0; }
+  done
+  return 1
+}
+
 _session_table() {
   local show_cwd="$1" i="$2"; shift 2
   local mstr cwd sid tokens name model preview epoch harness tok
@@ -6456,7 +6481,7 @@ _session_table() {
       sn="$(_tmux_name "$sid")"
       [[ "$tm" == *" $sn "* ]] && name="⧉ $name"
     fi
-    printf "  %3s  %s" "$i)" "$(_pad "$name" "$nw")"
+    printf "  %3s  %s" "${SID_NR[$sid]:-$i})" "$(_pad "$name" "$nw")"
     [[ "$st" == 1 ]] && printf " %s" "$(_pad "$(_state_label "${zst[$sn]:-}")" 10)"
     printf " %s %s %s %5s" "$(_pad "$(_harness_label "$harness")" 8)" \
       "$(_pad "$(_model_label "$model")" 11)" "$(_pad "$(_rel_time "$epoch")" 9)" "$tok"
@@ -6955,13 +6980,18 @@ _ordered_here_sessions() {
 
 # clau <Session><Modell><Harness>, z.B. clau 122 = 1. Session, sonnet, Qode. Gilt nur für diesen Start.
 run_quick_start() {
-  local spec="$1" snr="${1:0:1}" mkey="${1:1:1}" hkey="${1:2:1}" lines=() l
-  while IFS= read -r l; do [[ -n "$l" ]] && lines+=("$l"); done < <(_ordered_here_sessions)
-  if (( snr > ${#lines[@]} )); then
-    echo "Schnellstart $spec: In diesem Ordner gibt es nur ${#lines[@]} Session(s)." >&2; return 1
+  local spec="$1" snr="${1%??}" mkey="${1: -2:1}" hkey="${1: -1}" line sid name cwd
+  if ! line="$(_line_for_nr "$snr")"; then
+    echo "Schnellstart $spec: Es gibt keine Session mit der Nummer $snr." >&2; return 1
   fi
-  local sid name
-  IFS=$'\x1f' read -r _ _ sid _ name _ <<< "${lines[$((snr - 1))]}"
+  IFS=$'\x1f' read -r _ cwd sid _ name _ <<< "$line"
+  if [[ "$sid" == pi:* || "$sid" == atomic:* || "$sid" == oc:* ]]; then
+    echo "Schnellstart $spec: \"$name\" gehört zu einem anderen Harness — über clau → m öffnen." >&2; return 1
+  fi
+  if [[ -d "$cwd" && "$cwd" != "$PWD" ]]; then
+    cd "$cwd" || return 1
+    CONFIG_FILE=".clau.conf"; load_config
+  fi
 
   if _tmux_running "$sid"; then
     if [[ -n "${TMUX:-}" ]]; then
@@ -7015,6 +7045,11 @@ interactive_start() {
     elif [[ "${#recent[@]}" -lt 3 ]]; then recent+=("$l"); fi
   done < <(_ordered_here_sessions)
   [[ "${#recent[@]}" -gt 9 ]] && recent=("${recent[@]:0:9}")
+  # Nummern über alle Verzeichnisse vergeben, Anzeige danach sortiert
+  local everything=()
+  while IFS= read -r l; do [[ -n "$l" ]] && everything+=("$l"); done < <(_all_sessions_scan)
+  _session_numbers "${everything[@]}"
+  if [[ "${#recent[@]}" -gt 0 ]]; then mapfile -t recent < <(_sort_by_nr "${recent[@]}"); fi
 
   echo
   echo "clau Release $CLAU_RELEASE · Revision $(_clau_revision)"
@@ -7035,13 +7070,13 @@ interactive_start() {
   echo "$(t clau.menu.main.remote_menu)"
   echo "$(t clau.menu.main.settings)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "1-${#recent[@]}, ")m n w u x h i f e q, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i f e q, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
-    [1-9])
-      if [[ "$c" -le "${#recent[@]}" ]]; then
-        session_action_menu "${recent[$((c-1))]}"
-      fi
+    [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
+      local pick_line
+      if pick_line="$(_line_for_nr "$c")"; then session_action_menu "$pick_line"
+      else echo "Keine Session mit der Nummer $c."; fi
       interactive_start ;;
     n|N) run_new_session_named ;;
     s|S|m|M) choose_sessions_browser; interactive_start ;;
@@ -7723,7 +7758,7 @@ parse_args() {
         print_help
         exit 1
         ;;
-      [1-9][0-9ab][1-5])
+      [1-9][0-9ab][1-5]|[1-9][0-9][0-9ab][1-5]|[1-9][0-9][0-9][0-9ab][1-5])
         if [[ $# -eq 1 ]]; then ACTION="quick"; QUICK_SPEC="$1"; shift
         else PROMPT_TEXT="$*"; HEADLESS=1; QUICK_TASK=1; break; fi
         ;;
