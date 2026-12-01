@@ -5529,6 +5529,7 @@ choose_sessions_browser() {
   [[ "${1:-}" == "tmux" ]] && f_tmux=1
   local SEP=$'\x1f' l
   while true; do
+    [[ -z "${SESSION_RAN:-}" ]] || return 0
     # --- Daten frisch einlesen (tmux-Zustand ändert sich) ---
     local here=() all=() tmrows=()
     while IFS= read -r l; do [[ -n "$l" ]] && here+=("$l"); done < <(_here_sessions_scan)
@@ -5670,6 +5671,7 @@ choose_sessions_browser() {
             _tmux_session_action "${psid#tmux:}"
           elif [[ "$psid" == pi:* || "$psid" == atomic:* || "$psid" == oc:* ]]; then
             ( _open_foreign_session "$pick" ) || true
+            return 0
           else
             session_action_menu "$pick"
           fi
@@ -6649,6 +6651,7 @@ run_new_session() {
 # Setzt eine konkrete Session-ID fort (z.B. nach custom-compact)
 run_resume_id() {
   local rid="$1"
+  SESSION_RAN=1
   _session_tools_apply "$rid"      # Tools/MCP nur für diese Session (falls eingestellt)
   local mdl; mdl="$(effective_model)"
   if [[ -z "$mdl" ]]; then
@@ -7024,6 +7027,18 @@ run_quick_start() {
   run_resume_id "$sid"
 }
 
+# Menüpunkt, der eine Session starten kann, in einer Unter-Shell ausführen: Claude Code, tmux attach & Co.
+# enden mit exit/exec — so endet damit nur die Unter-Shell und danach steht wieder das Hauptmenü.
+_menu_run() {
+  local rc=0
+  set +e
+  ( set -e; SESSION_RAN=""; "$@" )
+  rc=$?
+  set -e
+  [[ "$rc" -eq 0 ]] || echo "(beendet mit Exit $rc)"
+  load_config      # was in der Unter-Shell gespeichert wurde, auch hier übernehmen
+}
+
 interactive_start() {
   ensure_model
 
@@ -7075,17 +7090,17 @@ interactive_start() {
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
       local pick_line
-      if pick_line="$(_line_for_nr "$c")"; then session_action_menu "$pick_line"
+      if pick_line="$(_line_for_nr "$c")"; then _menu_run session_action_menu "$pick_line"
       else echo "Keine Session mit der Nummer $c."; fi
       interactive_start ;;
-    n|N) run_new_session_named ;;
-    s|S|m|M) choose_sessions_browser; interactive_start ;;
+    n|N) _menu_run run_new_session_named; interactive_start ;;
+    s|S|m|M) _menu_run choose_sessions_browser; interactive_start ;;
     w|W) choose_model_interactive; interactive_start ;;
     u|U) choose_user_interactive; interactive_start ;;
     x|X) choose_tools_menu; interactive_start ;;
     h|H) choose_backend_interactive; interactive_start ;;
-    i|I) choose_import_md_interactive || interactive_start ;;
-    t|T) choose_sessions_browser tmux; interactive_start ;;
+    i|I) _menu_run choose_import_md_interactive; interactive_start ;;
+    t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
     f|F) choose_remote_menu; interactive_start ;;
     e|E) choose_settings_menu; interactive_start ;;
     q|Q) exit 0 ;;
