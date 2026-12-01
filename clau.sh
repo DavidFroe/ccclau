@@ -5246,7 +5246,26 @@ _start_prompt_args() {
 
 # Aktionen für eine Session ($1 = Scan-Zeile). Läuft im Ordner der Session
 # (Claude löst --resume gegen den Bucket des Arbeitsordners auf).
+# Harness und Modell, mit denen die Session zuletzt lief, sind vorausgewählt (h/w ändern das).
+# $1 sid, $2 Harness, $3 Modell. Ein nur mit owl lauffähiges Harness bekommt kein Abo-Modell.
+_session_preselect() {
+  local eng="${2:-claude}"
+  [[ "$eng" == qwenplan ]] && eng=claude
+  [[ -n "${SA_PICKED_H:-}" ]] || CLI_BACKEND_OVERRIDE="$eng"
+  [[ -n "${SA_PICKED_M:-}" ]] && return 0
+  CLI_MODEL_OVERRIDE=""
+  [[ "$(effective_backend)" == claude ]] || is_owl_model "${3:-}" || return 0
+  _apply_model_spec "${3:-}" || true
+}
+
+# Was hier gewählt wird, gilt nur für diese Session: Vorauswahl und h/w danach wieder verwerfen.
 session_action_menu() {
+  local CLI_MODEL_OVERRIDE="${CLI_MODEL_OVERRIDE:-}" CLI_BACKEND_OVERRIDE="${CLI_BACKEND_OVERRIDE:-}"
+  local SA_PICKED_H="" SA_PICKED_M=""
+  _session_menu "$@"
+}
+
+_session_menu() {
   local mstr cwd sid tokens name model preview epoch
   local harness
   IFS=$'\x1f' read -r mstr cwd sid tokens name model preview epoch harness <<< "$1"
@@ -5255,9 +5274,9 @@ session_action_menu() {
     CONFIG_FILE=".clau.conf"; CLI_MODEL_OVERRIDE=""; CLI_BACKEND_OVERRIDE=""
     load_config
   fi
-  [[ -n "${2:-}" ]] && CLI_BACKEND_OVERRIDE="$2"     # z.B. nano: Session mit anderem Harness öffnen
+  [[ -n "${2:-}" ]] && { CLI_BACKEND_OVERRIDE="$2"; SA_PICKED_H=1; }   # z.B. nano: mit anderem Harness öffnen
+  _session_preselect "$sid" "$harness" "$model"
   local proj_dir; proj_dir="$(_claude_projects_dir)/$(_project_hash_for)"
-  local cur; cur="$(_current_model_spec)"
   echo
   echo "Session: $name   (${sid:0:8}…, ${cwd/#$HOME/\~})"
   echo "  Zuletzt: $(_model_label "$model") · $(_rel_time "$epoch")"
@@ -5296,53 +5315,23 @@ session_action_menu() {
       local _ob="$CLAU_BACKEND"; choose_backend_interactive
       CLI_BACKEND_OVERRIDE="$CLAU_BACKEND"; CLAU_BACKEND="$_ob"; save_config
       SA_PICKED_H=1
-      session_action_menu "$1"
+      _session_menu "$1"
       ;;
     w|W)
       local _om="$CLAU_MODEL"; choose_model_interactive
       CLI_MODEL_OVERRIDE="$CLAU_MODEL"; CLAU_MODEL="$_om"; save_config
       SA_PICKED_M=1
-      session_action_menu "$1"
+      _session_menu "$1"
       ;;
     1)
       # Läuft schon in tmux: nur anhängen, Harness-/Modellfragen wären wirkungslos
       if [[ "$in_tmux" -eq 1 && -z "${TMUX:-}" ]]; then _tmux_wrap resume "$sid" "$name" || true; fi
-      local _ob0="$CLI_BACKEND_OVERRIDE" _om0="$CLI_MODEL_OVERRIDE"
-      # Engine weicht ab → fragen (wie beim Modell), womit fortgesetzt wird
-      local old_eng; old_eng="$(_session_engine_get "$sid")"
-      local cur_eng; cur_eng="$(effective_backend)"
-      if [[ "$old_eng" != "$cur_eng" && -z "${SA_PICKED_H:-}" ]]; then
-        echo "  Diese Session lief zuletzt mit dem Harness $old_eng, eingestellt ist $cur_eng."
-        case "$cur_eng" in
-          opencode|atomic|pi) echo "    a) mit $cur_eng — der Verlauf wird als Text übernommen (Tool-Ausgaben gekürzt)   [Enter]" ;;
-          nano) echo "    a) mit ${CLAU_NANO_NAME} — liest den Verlauf der Claude-Code-Session direkt   [Enter]" ;;
-          *) echo "    a) mit $cur_eng   [Enter]" ;;
-        esac
-        echo "    b) mit dem alten Harness $old_eng"
-        echo "    0) Zurück"
-        printf "  Auswahl [a/b/0]: "
-        local ee; read -r ee
-        if [[ "$ee" == "0" ]]; then CLI_BACKEND_OVERRIDE="$_ob0"; CLI_MODEL_OVERRIDE="$_om0"; session_action_menu "$1"; return; fi
-        if [[ "$ee" =~ ^[bB] ]]; then CLI_BACKEND_OVERRIDE="$old_eng"; cur="$(_current_model_spec)"; fi
-      fi
-      # Modell weicht von der Voreinstellung ab → fragen, womit fortgesetzt wird
-      if [[ -n "$model" && "$model" != "owl:?" && "$model" != "$cur" && -z "${SA_PICKED_M:-}" ]]; then
-        echo "  Diese Session lief zuletzt mit $(_model_label "$model"), eingestellt ist $(_model_label "$cur")."
-        echo "    a) mit der Voreinstellung $(_model_label "$cur")   [Enter]"
-        echo "    b) mit dem alten Modell $(_model_label "$model")"
-        echo "    0) Zurück"
-        printf "  Auswahl [a/b/0]: "
-        local mm; read -r mm
-        if [[ "$mm" == "0" ]]; then CLI_BACKEND_OVERRIDE="$_ob0"; CLI_MODEL_OVERRIDE="$_om0"; session_action_menu "$1"; return; fi
-        [[ "$mm" =~ ^[bB] ]] && _apply_model_spec "$model"
-      fi
-      SA_PICKED_H=""; SA_PICKED_M=""
       run_resume_id "$sid"
       ;;
     2)
       if [[ "$in_tmux" -eq 1 ]]; then
         echo "Die Session läuft in tmux — dort /compact eingeben (1 hängt sich an)."
-        session_action_menu "$1"; return
+        _session_menu "$1"; return
       fi
       local sum_id="121"
       if is_owl_model "$(effective_model)" && ! _is_provider_model "$(owl_model_id "$(effective_model)")"; then
@@ -5360,11 +5349,11 @@ session_action_menu() {
       case "${how:-$def}" in
         b|B)
           if _ext_engine || [[ "$(effective_backend)" == "nano" ]]; then
-            echo "/compact geht nur mit dem Harness claude (Taste h)."; session_action_menu "$1"; return
+            echo "/compact geht nur mit dem Harness claude (Taste h)."; _session_menu "$1"; return
           fi
           RESUME_COMPACT=1; run_resume_id "$sid" ;;
         a|A)
-          [[ "$qq" -eq 1 ]] || { echo "QuiteQue ist nicht erreichbar."; session_action_menu "$1"; return; }
+          [[ "$qq" -eq 1 ]] || { echo "QuiteQue ist nicht erreichbar."; _session_menu "$1"; return; }
           echo "Komprimiere ${sid:0:8}… (Zusammenfassung mit owl:$sum_id) ..."
           local sf; sf="$(_session_file_for_id "$sid" 2>/dev/null)"
           local new_id; new_id="$(_compact_session_file "$sf" "$sum_id")"
@@ -5376,7 +5365,7 @@ session_action_menu() {
             echo "✗ Komprimieren fehlgeschlagen." >&2
             return 1
           fi ;;
-        *) session_action_menu "$1" ;;
+        *) _session_menu "$1" ;;
       esac
       ;;
     3)
@@ -5407,7 +5396,7 @@ session_action_menu() {
       else
         _session_tmux_set "$sid" 1; echo "✓ Fixiert: startet ab jetzt immer in tmux ($(_tmux_name "$sid"))."
       fi
-      session_action_menu "$1"
+      _session_menu "$1"
       ;;
     7)
       # Verzeichnis-Werte merken, Überschreibungen der Session laden, Menü bearbeiten, danach Verzeichnis-Werte zurück
@@ -5419,11 +5408,11 @@ session_action_menu() {
       SESSION_TOOLS_SCOPE=""
       for _v in "${SESSION_TOOL_VARS[@]}"; do printf -v "$_v" '%s' "${_snap[$_v]}"; done
       echo "✓ Gilt ab dem nächsten Fortsetzen dieser Session."
-      session_action_menu "$1"
+      _session_menu "$1"
       ;;
     8)
       _session_tools_clear "$sid"; echo "✓ Zurückgesetzt: es gilt wieder die Verzeichnis-Einstellung."
-      session_action_menu "$1"
+      _session_menu "$1"
       ;;
     *) return 0 ;;
   esac
