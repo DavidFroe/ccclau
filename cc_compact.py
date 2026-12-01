@@ -517,7 +517,13 @@ def main():
     home = Path(os.environ.get("HOME", str(Path.home())))
     claude_projects = home / ".claude" / "projects"
     cwd = os.environ.get("PWD", str(Path.cwd()))
-    project_hash = cwd.replace("/", "-")
+    # Ordnername wie bei Claude Code: alles außer A-Z a-z 0-9 wird "-"; alte clau-Ordner (nur "/") weiter benutzen
+    if os.name == "nt":
+        cwd = os.getcwd()          # $PWD aus Git Bash ist ein MSYS-Pfad, Claude kennt den Windows-Pfad
+    project_hash = "".join(c if c.isascii() and c.isalnum() else ("--" if ord(c) > 0xFFFF else "-") for c in cwd)
+    alt = cwd.replace("/", "-")
+    if not (claude_projects / project_hash).is_dir() and (claude_projects / alt).is_dir():
+        project_hash = alt
     project_dir = claude_projects / project_hash
 
     # Session finden

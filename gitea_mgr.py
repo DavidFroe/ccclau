@@ -20,7 +20,6 @@ lokal auf 127.0.0.1 betrieben (SQLite, keine Registrierung, kein SSH). Die Leben
   gitea_mgr.py watch                               intern: Wächter
 Ausgabe von up/project: eine JSON-Zeile (url, repo, fork, clone_url …); Meldungen nach stderr.
 """
-import fcntl
 import hashlib
 import json
 import os
@@ -34,6 +33,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+
+from clau_plattform import lock as sperren, pid_alive, unlock as entsperren
 
 XDG_DATA = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 XDG_CONF = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -87,8 +88,7 @@ def settings():
 
 def alive(pid):
     try:
-        os.kill(int(pid), 0)
-        return True
+        return pid_alive(pid)
     except (OSError, ValueError, TypeError):
         return False
 
@@ -341,7 +341,7 @@ def up(pid, d="", harness=""):
         return None
     os.makedirs(RUN, exist_ok=True)
     with open(LOCK, "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+        sperren(lk)
         live_leases()
         if pid:
             open(os.path.join(LEASES, str(pid)), "w").close()
@@ -359,7 +359,7 @@ def up(pid, d="", harness=""):
             if not st:
                 err(f"  gitea: startet nicht (Port {s['port']} belegt? Log: {HOME_DIR}/log/). Port ändern: Einstellungen → Gitea.")
                 return None
-        fcntl.flock(lk, fcntl.LOCK_UN)
+        entsperren(lk)
     info = {"url": f"http://127.0.0.1:{st['port']}", "port": st["port"], "token_file": TOKEN_FILE, "user": ADMIN_USER}
     if d:
         try:

@@ -17,7 +17,6 @@ Spec (alles optional außer aufgabe), Presets: ~/.config/clau/delegate/presets/<
   skills [Name oder Pfad], systemprompt_zusatz, kontext (Text) / kontext_dateien [..],
   rechte ("bypass"|"normal"), limits {zeit_s, max_turns, budget_usd}, matlab / solidcraft / picogk (true = MCP dazu), eskalation {ziel, compact_max, fehler_max, …}, verfolgen (true = Denkprotokoll live abrufbar)
 """
-import fcntl
 import json
 import os
 import shutil
@@ -26,6 +25,8 @@ import subprocess
 import sys
 import time
 import uuid
+
+from clau_plattform import lock as sperren
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLAU_BIN = os.environ.get("CLAU_BIN") or os.path.join(HERE, "clau.sh")
@@ -41,6 +42,14 @@ REGELN = (
     "Pflege laufend die Datei FORTSCHRITT.md im Arbeitsordner (erledigt / als nächstes / Annahmen), "
     "damit Zwischenstände abrufbar sind. Beende mit: LÖSUNG, ANNAHMEN, GEÄNDERTE DATEIEN, OFFENE PUNKTE."
 )
+
+
+def beenden(pid):
+    """Prozessgruppe des Auftrags beenden."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        os.killpg(pid, signal.SIGTERM)
 
 
 def jdir(jid):
@@ -94,7 +103,7 @@ def prepare_workdir(spec, jid):
 def build_args(spec, jid, work):
     d = jdir(jid)
     a = ["--output-format", "stream-json", "--verbose"]
-    if spec.get("rechte", "bypass") == "bypass" and os.geteuid() != 0:
+    if spec.get("rechte", "bypass") == "bypass" and getattr(os, "geteuid", lambda: 1)() != 0:
         a.append("--dangerously-skip-permissions")
     if spec.get("tools"):
         a.append("--allowed-tools=" + ",".join(spec["tools"]))
@@ -129,7 +138,10 @@ def build_args(spec, jid, work):
             dst = os.path.join(work, ".claude", "skills", os.path.basename(src.rstrip("/")))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if not os.path.exists(dst):
-                os.symlink(src, dst)
+                try:
+                    os.symlink(src, dst)
+                except OSError:                 # Windows ohne Symlink-Recht
+                    shutil.copytree(src, dst)
     a += ["--append-system-prompt", REGELN + ("\n" + spec["systemprompt_zusatz"] if spec.get("systemprompt_zusatz") else "")]
     return a
 
@@ -177,7 +189,7 @@ def cmd_run(jid, resume_text=None):
     spec = j["spec"]
     os.makedirs(LOCKS, exist_ok=True)
     lockf = open(os.path.join(LOCKS, (j["modell"] or "default").replace(":", "_").replace("/", "_") + ".lock"), "w")
-    fcntl.flock(lockf, fcntl.LOCK_EX)  # Warteschlange: ein Lauf je Modell
+    sperren(lockf)  # Warteschlange: ein Lauf je Modell
     set_status(jid, status="laeuft", slot_seit=time.time())
     prompt = open(os.path.join(d, "prompt.txt"), encoding="utf-8").read()
     cmd = [CLAU_BIN]
@@ -204,7 +216,7 @@ def cmd_run(jid, resume_text=None):
         rc = p.wait(timeout=zeit)
         status = "fertig" if rc == 0 else "fehler"
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGTERM)
+        beenden(p.pid)
         status, rc = "zeitlimit", -1
     if rj(os.path.join(d, "job.json"), {}).get("status") == "gestoppt":
         status = "gestoppt"
@@ -304,7 +316,7 @@ def cmd_stop(jid):
     set_status(jid, status="gestoppt")
     if j.get("pid"):
         try:
-            os.killpg(j["pid"], signal.SIGTERM)
+            beenden(j["pid"])
         except OSError:
             pass
     print("gestoppt")

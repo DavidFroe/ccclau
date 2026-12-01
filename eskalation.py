@@ -24,6 +24,8 @@ import sys
 import threading
 import time
 
+from clau_plattform import pid_alive
+
 STANDARD = {"aktiv": False, "ziel": "", "compact_max": 3, "fehler_max": 5, "abbrueche_max": 3,
             "schleife_max": 4, "ueberlauf_max": 1, "fenster": 60, "zurueck_nach": 0, "skalieren": True}
 SCHLUESSEL_INT = ("compact_max", "fehler_max", "abbrueche_max", "schleife_max", "ueberlauf_max", "fenster", "zurueck_nach")
@@ -266,7 +268,8 @@ def proxies():
     for n in namen:
         try:
             d = json.load(open(os.path.join(REG_DIR, n), encoding="utf-8"))
-            os.kill(d["pid"], 0)
+            if not pid_alive(d["pid"]):
+                raise OSError("Prozess beendet")
             out.append(d)
         except (OSError, ValueError, KeyError):
             try:

@@ -11,6 +11,7 @@ sudo_is_enabled() {
 }
 
 toggle_sudo() {
+  if _is_windows; then echo "sudo gibt es unter Windows nicht."; return 0; fi
   local user; user="$(whoami)"
   if sudo_is_enabled; then
     sudo rm -f "$SUDO_FILE"
@@ -30,6 +31,12 @@ toggle_sudo() {
 # owlAPI-Proxy: claude CLI spricht Anthropic-Format, Proxy übersetzt → QuiteQue
 # QuiteQue hier auf 11.0.0.13 (diese Stack) — User "ccclau" für vLLM/Claude-Backends
 CLAU_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# Windows (Git Bash): Python suchen und als "python3" bereitstellen, Pfad-Eigenheiten. Unter Linux wirkungslos.
+# shellcheck source=plattform.sh
+source "$CLAU_DIR/plattform.sh"
+if _is_windows; then _clau_windows_setup || exit 1; fi
+CLAU_DETACH=(setsid nohup)
+if _is_windows || ! command -v setsid >/dev/null 2>&1; then CLAU_DETACH=(nohup); fi
 # Anzeigename und Version des eingebauten Harness (intern bleibt er "nano"). Hier ändern, wenn der Name wechselt;
 # überschreibbar per Umgebung (CLAU_NANO_NAME / CLAU_NANO_VERSION).
 CLAU_NANO_NAME="${CLAU_NANO_NAME:-Qode}"
@@ -344,7 +351,17 @@ _project_hash_for() {
   local dir="${1:-$PWD}"
   # Claude Code legt Sessions unter dem echten Pfad ab (Symlinks aufgelöst)
   dir="$(cd "$dir" 2>/dev/null && pwd -P || echo "$dir")"
-  echo "${dir//\//-}"
+  # Claude Code ersetzt ALLE Zeichen außer A-Z a-z 0-9 durch "-" (unter Windows im Pfad C:\...)
+  if _is_windows; then dir="$(cygpath -w "$dir")"; fi
+  local name="${dir//[^a-zA-Z0-9]/-}" root alt old
+  root="$(_claude_projects_dir)"
+  if [[ "${#name}" -gt 200 ]]; then       # sehr lange Pfade: Claude kürzt und hängt eine Prüfsumme an
+    for alt in "$root/${name:0:200}-"*; do [[ -d "$alt" ]] && { echo "${alt##*/}"; return 0; }; done
+  fi
+  # Ordner, die ältere clau-Versionen nur mit ersetztem "/" angelegt haben, weiter benutzen
+  old="${dir//\//-}"
+  if [[ "$old" != "$name" && ! -d "$root/$name" && -d "$root/$old" ]]; then name="$old"; fi
+  echo "$name"
 }
 
 _latest_session_file() {
@@ -592,6 +609,9 @@ _owl_cc_context_env() {
 
 _start_owl_proxy() {
   local owl_id="$1"
+  if _is_windows && ! python3 -c 'import requests' >/dev/null 2>&1; then
+    echo "Für owl-Modelle fehlt das Python-Paket requests:  python3 -m pip install --user requests" >&2; return 1
+  fi
   local port
   port="$(_free_port)"
   mkdir -p "$OWL_PROXY_LOG_DIR" 2>/dev/null || true
@@ -1412,6 +1432,7 @@ PY
 # clau --mirror : Session in tmux starten, parallel am Bildschirm und in Telegram
 tg_mirror() {
   _tg_ready || { echo "Telegram nicht konfiguriert — erst 'clau --tg-setup'." >&2; exit 1; }
+  if _is_windows; then echo "Mirror braucht tmux und ist unter Windows nicht verfügbar." >&2; return 0; fi
   command -v tmux >/dev/null 2>&1 || { echo "tmux fehlt. Installieren:  sudo apt install tmux" >&2; exit 1; }
   local sess; sess="$(_tg_mirror_session)"
   local log;  log="$(_tg_mirror_log "$sess")"
@@ -1443,7 +1464,7 @@ tg_mirror() {
   tmux pipe-pane -t "$sess" -o "cat >> '$log'"
 
   # Pump losschicken (ueberlebt das Ablegen des Terminals)
-  setsid nohup "$0" --tg-pump "${thread:-0}" "$log" "$sess" >/dev/null 2>&1 &
+  "${CLAU_DETACH[@]}" "$0" --tg-pump "${thread:-0}" "$log" "$sess" >/dev/null 2>&1 &
   _tg_send "${thread:-}" "🖥️ Live-Session gestartet in ${proj} (Modell ${mdl}). Schreib hier rein — es wird direkt getippt. /stop beendet."
 
   echo "Mirror läuft: tmux-Session '$sess', Topic '🖥️ ${proj} · live'."
@@ -1512,7 +1533,7 @@ _paperless_server_json() {
   [[ "${CLAU_PAPERLESS:-0}" == "1" && -f "$PAPERLESS_MCP_SCRIPT" ]] || return 0
   python3 - "$PAPERLESS_MCP_SCRIPT" "${CLAU_PAPERLESS_URL:-http://11.0.0.12:8010}" <<'PY_PL'
 import json, sys
-print(json.dumps({"type": "stdio", "command": "python3", "args": [sys.argv[1]], "env": {"PAPERLESS_URL": sys.argv[2]}}))
+print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": {"PAPERLESS_URL": sys.argv[2]}}))
 PY_PL
 }
 
@@ -1537,7 +1558,7 @@ _pi_sub_server_json() {
   python3 -c '
 import json, sys
 a = sys.argv[1:]
-print(json.dumps({"type": "stdio", "command": "python3", "args": [a[0]], "env": {
+print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [a[0]], "env": {
     "CLAU_PI_BIN": a[1], "PI_CODING_AGENT_DIR": a[2], "CLAU_PI_SUB_MODEL": a[3], "CLAU_PI_SUB_LABEL": a[4],
     "CLAU_PI_SUB_MAX": a[5], "CLAU_PI_SUB_TIMEOUT": a[6], "PATH": a[7], "HOME": a[8]}}))' \
     "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-2}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME"
@@ -1587,7 +1608,7 @@ import json, sys
 d = json.loads(sys.argv[1])
 if not d.get("repo"):
     sys.exit(0)
-print(json.dumps({"type": "stdio", "command": "python3", "args": [sys.argv[2]], "env": {
+print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[2]], "env": {
     "GITEA_URL": d["url"], "GITEA_TOKEN_FILE": d["token_file"], "GITEA_REPO": d["repo"],
     "GITEA_FORK": d.get("fork", ""), "GITEA_HARNESS": sys.argv[3], "PATH": sys.argv[4], "HOME": sys.argv[5]}}))' \
     "$info" "$GITEA_MCP_SCRIPT" "$(effective_backend)" "$PATH" "$HOME"
@@ -1616,11 +1637,11 @@ import json, os, sys
 c = json.load(sys.stdin)
 srv = c.setdefault("mcpServers", {})
 if os.environ.get("CLAU_MATLAB") == "1" and os.path.exists(sys.argv[1]):
-    srv["matlab"] = {"type": "stdio", "command": "python3", "args": [sys.argv[1]]}
+    srv["matlab"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]]}
 if os.environ.get("CLAU_SOLIDCRAFT") == "1" and os.path.exists(sys.argv[2]):
-    srv["solidcraft"] = {"type": "stdio", "command": "python3", "args": [sys.argv[2]]}
+    srv["solidcraft"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[2]]}
 if os.environ.get("CLAU_PICOGK") == "1" and os.path.exists(sys.argv[3]):
-    srv["picogk"] = {"type": "stdio", "command": "python3", "args": [sys.argv[3]]}
+    srv["picogk"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[3]]}
 print(json.dumps(c))' "$MATLAB_MCP_SCRIPT" "$SOLIDCRAFT_MCP_SCRIPT" "$PICOGK_MCP_SCRIPT"
 }
 
@@ -1637,17 +1658,17 @@ _owl_mcp_config_base() {
     python3 - "$ws" "$LLM_STATUS_MCP_SCRIPT" "$WEBSEARCH_MCP_SCRIPT" "$pi_json" <<PY_MCP
 import json, sys
 ws, llm, web, pi_json = sys.argv[1] == "1", sys.argv[2], sys.argv[3], json.loads(sys.argv[4] or "{}")
-servers = {"llm_status": {"type": "stdio", "command": "python3", "args": [llm], "env": {
+servers = {"llm_status": {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [llm], "env": {
     "CLAU_TEAM_STATUS_URL": "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}",
     "CLAU_TEAM_EXEC_MODEL": "$(team_exec_model)",
     "CLAU_TEAM_MAX_AGENTS": "${CLAU_TEAM_MAX_AGENTS:-5}"}}}
 if pi_json:
     servers["pi_team"] = pi_json
-pl = '''$(_paperless_server_json)'''
+pl = r'''$(_paperless_server_json)'''
 if pl.strip():
     servers["paperless"] = json.loads(pl)
 if ws:
-    servers["websearch"] = {"type": "stdio", "command": "python3", "args": [web], "env": {
+    servers["websearch"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [web], "env": {
         "QUITEQUE_URL": "$OWL_BASE_URL", "OWL_PROXY_USER": "$QQ_USER",
         "OWL_HDR_AGENT_TOOL": "${OWL_HDR_AGENT_TOOL:-}", "OWL_HDR_REQUEST_CONTEXT": "${OWL_HDR_REQUEST_CONTEXT:-}",
         "OWL_HDR_PROJECT": "${OWL_HDR_PROJECT:-}", "OWL_HDR_USER": "${OWL_HDR_USER:-}"}}
@@ -1668,7 +1689,7 @@ import json, sys
 ws, web, url, user, h_agent, h_ctx, h_proj, h_user, pl = sys.argv[1:10]
 servers = {}
 if ws == "1":
-    servers["websearch"] = {"type": "stdio", "command": "python3", "args": [web], "env": {
+    servers["websearch"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [web], "env": {
         "QUITEQUE_URL": url, "OWL_PROXY_USER": user, "OWL_HDR_AGENT_TOOL": h_agent,
         "OWL_HDR_REQUEST_CONTEXT": h_ctx, "OWL_HDR_PROJECT": h_proj, "OWL_HDR_USER": h_user}}
 if json.loads(pl):
@@ -1759,7 +1780,7 @@ _pi_team_server_json() {
   python3 -c '
 import json, sys
 a = sys.argv[1:]
-print(json.dumps({"type": "stdio", "command": "python3", "args": [a[0]], "env": {
+print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [a[0]], "env": {
     "CLAU_PI_BIN": a[1], "PI_CODING_AGENT_DIR": a[2], "CLAU_TEAM_PI_PROVIDER": a[3],
     "CLAU_TEAM_DIR": a[4], "CLAU_TEAM_EXEC_MODEL": a[5], "CLAU_TEAM_LEAD_MODEL": a[6],
     "CLAU_TEAM_PI_SLOTS": a[7], "CLAU_TEAM_PI_TIMEOUT": a[8], "PATH": a[9], "HOME": a[10]}}))' \
@@ -1952,6 +1973,7 @@ _api_env_export() {
 
 # clau --api : HTTP-Dienst im Vordergrund (für systemd/devport)
 run_api_server() {
+  if _is_windows; then echo "Die Fernsteuerung (--api) braucht tmux und ist unter Windows nicht verfügbar." >&2; return 0; fi
   command -v tmux >/dev/null 2>&1 || { echo "tmux fehlt. Installieren:  sudo apt install tmux" >&2; exit 1; }
   [[ -f "$CLAU_API_SCRIPT" ]] || { echo "clau_api.py nicht gefunden: $CLAU_API_SCRIPT" >&2; exit 1; }
   _api_env_export
@@ -1969,7 +1991,7 @@ api_daemon_ensure() {
   if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then return 0; fi
   mkdir -p "$CLAU_API_STATE_DIR" 2>/dev/null || return 0
   ( _api_env_export
-    setsid nohup python3 "$CLAU_API_SCRIPT" serve >>"$CLAU_API_STATE_DIR/server.log" 2>&1 &
+    "${CLAU_DETACH[@]}" python3 "$CLAU_API_SCRIPT" serve >>"$CLAU_API_STATE_DIR/server.log" 2>&1 &
     echo "$!" > "$pidf" )
   echo "Fernsteuerung gestartet: http://${CLAU_API_BIND:-127.0.0.1:7010} (Log: $CLAU_API_STATE_DIR/server.log)"
 }
@@ -1991,6 +2013,7 @@ api_daemon_stop() {
 NANO_BIN=""
 _ensure_nano() {
   NANO_BIN=""
+  if _is_windows; then echo "⚠️  ${CLAU_NANO_NAME} läuft noch nicht unter Windows — Rückfall auf Claude Code." >&2; return 1; fi
   local venv="${XDG_DATA_HOME:-$HOME/.local/share}/clau/nano-venv"
   local bin="$venv/bin/nano-claude-code"
   # Hash über pyproject + PATCHES.md + alle .py-Dateien: erkennt Patch-Änderungen,
@@ -2841,6 +2864,7 @@ load_config() {
   : "${CLAU_TEAM_SET:=lokal}"
   # 1 = neue Sessions immer in tmux starten (überleben Terminal-Abstürze)
   : "${CLAU_TMUX:=0}"
+  if _is_windows; then CLAU_TMUX=0; fi
   : "${CLAU_TEAM_CLAUDE_LEAD:=opus}"
   : "${CLAU_TEAM_CLAUDE_EXEC:=sonnet}"
   : "${CLAU_API:=0}"
@@ -4070,6 +4094,9 @@ _ensure_claude_code() {
     echo "  WARN: claude-code fehlt, CLAU_OFFLINE=1 → keine Installation aus dem Netz." >&2
     return 1
   fi
+  if _is_windows; then
+    echo "  claude-code fehlt. In PowerShell installieren:  irm https://claude.ai/install.ps1 | iex" >&2; return 1
+  fi
   echo "  claude-code: nicht gefunden — installiere ..."
   if _have curl; then
     if curl -fsSL https://claude.ai/install.sh | bash; then return 0; fi
@@ -4084,6 +4111,7 @@ _ensure_claude_code() {
 # Installiert opencode falls nicht vorhanden (native Installer, npm-Fallback)
 _ensure_tmux() {
   _have tmux && return 0
+  if _is_windows; then echo "tmux gibt es unter Windows nicht — diese Funktion fehlt dort." >&2; return 1; fi
   echo "tmux fehlt (für --mirror/Bot im Hintergrund) — installiere ..."
   if _have apt-get; then sudo apt-get install -y tmux >/dev/null 2>&1 || return 1
   elif _have dnf; then sudo dnf install -y tmux >/dev/null 2>&1 || return 1
@@ -4097,6 +4125,9 @@ _ensure_python_requests() {
   if _have python3 && python3 -c 'import requests' 2>/dev/null; then
     echo "  python3-requests: bereits vorhanden"
     return 0
+  fi
+  if _is_windows; then
+    echo "  python3-requests: fehlt (nötig für owl-Modelle). Installieren:  python3 -m pip install --user requests" >&2; return 1
   fi
   echo "  python3-requests: fehlt — installiere ..."
   if _have apt-get; then sudo apt-get install -y python3 python3-requests >/dev/null 2>&1 || return 1
@@ -4115,6 +4146,7 @@ _ensure_opencode() {
     echo "  opencode: fehlt, CLAU_OFFLINE=1 → übersprungen (nur für --backend opencode nötig)."
     return 1
   fi
+  if _is_windows; then echo "  opencode: unter Windows nicht automatisch installiert (https://opencode.ai)." >&2; return 1; fi
   echo "  opencode: nicht gefunden — installiere ..."
   if _have curl; then
     if curl -fsSL https://opencode.ai/install | bash; then return 0; fi
@@ -4470,9 +4502,14 @@ install_self() {
 
   mkdir -p "$INSTALL_DIR"
   chmod +x "$script_path"
-  ln -sfn "$script_path" "$target_path"
-
-  echo "Installiert: $target_path -> $script_path"
+  if _is_windows; then
+    _install_windows_launcher "$script_path" "$target_path"
+    echo "Installiert: $target_path (Git Bash) und $target_path.cmd (cmd/PowerShell) -> $script_path"
+    echo "Für cmd/PowerShell muss $(cygpath -w "$INSTALL_DIR") im Windows-PATH stehen."
+  else
+    ln -sfn "$script_path" "$target_path"
+    echo "Installiert: $target_path -> $script_path"
+  fi
 
   # Abhängigkeiten automatisch mitinstallieren (idempotent, überspringt Vorhandenes)
   echo
@@ -4692,7 +4729,9 @@ self_update() {
 
   # Symlink neu setzen falls vorhanden
   local target_path="${INSTALL_DIR}/${INSTALL_NAME}"
-  if [[ -L "$target_path" ]]; then
+  if _is_windows; then
+    if [[ -e "$target_path" ]]; then _install_windows_launcher "$script_path" "$target_path"; echo "Startskripte erneuert: $target_path(.cmd)"; fi
+  elif [[ -L "$target_path" ]]; then
     ln -sfn "$script_path" "$target_path"
     echo "Symlink aktualisiert: $target_path -> $script_path"
   fi
@@ -5315,7 +5354,7 @@ _session_menu() {
   echo "  h) Harness        : $(effective_backend)      (nur für diesen Start)"
   echo "  w) Modell         : $(_model_label "$(_current_model_spec)")      (nur für diesen Start)"
   echo "  e) Denktiefe      : $(_effort_label "$sid")"
-  echo "  6) In tmux fixiert: $(_session_tmux_get "$sid" && echo an || echo aus)"
+  echo "  6) In tmux fixiert: $(if _is_windows; then echo "unter Windows nicht verfügbar"; elif _session_tmux_get "$sid"; then echo an; else echo aus; fi)"
   echo "  7) Tools/MCP      : $(_session_tools_has "$sid" && echo "angepasst" || echo "wie Verzeichnis")"
   _session_tools_has "$sid" && echo "  8) Tools zurücksetzen (Verzeichnis-Einstellung gilt wieder)"
   echo
@@ -5415,7 +5454,8 @@ _session_menu() {
       fi
       ;;
     6)
-      if _session_tmux_get "$sid"; then
+      if _is_windows; then echo "tmux gibt es unter Windows nicht."
+      elif _session_tmux_get "$sid"; then
         _session_tmux_set "$sid" 0; echo "✓ Nicht mehr in tmux fixiert."
       else
         _session_tmux_set "$sid" 1; echo "✓ Fixiert: startet ab jetzt immer in tmux ($(_tmux_name "$sid"))."
@@ -5456,7 +5496,8 @@ choose_session_list() {
   if [[ "${#lines[@]}" -eq 0 ]]; then
     case "$scope" in
       here) echo "Keine Sessions in diesem Verzeichnis." ;;
-      running) echo "Keine laufenden Claude-Code-Sessions gefunden." ;;
+      running) if _is_windows; then echo "Die Liste laufender Sessions gibt es unter Windows nicht."
+               else echo "Keine laufenden Claude-Code-Sessions gefunden."; fi ;;
       *) echo "Keine Claude-Code-Sessions gefunden." ;;
     esac
     return 0
@@ -5648,7 +5689,9 @@ choose_sessions_browser() {
       done
     fi
     echo
-    printf "Auswahl [Nr, n=weiter, p=zurück, t=nur tmux, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen, k=tmux verwalten, d<Nr>=löschen, 0=Hauptmenü]: "
+    local k_t=", t=nur tmux" k_k=", k=tmux verwalten"
+    if _is_windows; then k_t=""; k_k=""; fi
+    printf "Auswahl [Nr, n=weiter, p=zurück${k_t}, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen${k_k}, d<Nr>=löschen, 0=Hauptmenü]: "
     local c; read -r c
     case "$c" in
       ""|0|z|Z) return 0 ;;
@@ -5740,7 +5783,7 @@ _sessions_scan() {
   local proj_root; proj_root="$(_claude_projects_dir)"
   [[ -d "$proj_root" ]] || return 0
   python3 - "$proj_root" "${1:-}" <<'PYEOF' 2>/dev/null
-import json, os, sys, tempfile, time
+import json, os, re, sys, tempfile, time
 
 proj_root, only = sys.argv[1], sys.argv[2]
 SEP = "\x1f"
@@ -5928,7 +5971,7 @@ if os.path.isdir(ndir):
         msgs = data.get("messages") or []
         if not msgs:
             continue
-        if only and (not data.get("cwd") or data["cwd"].replace("/", "-") != here_cwd):
+        if only and (not data.get("cwd") or here_cwd not in (re.sub(r"[^a-zA-Z0-9]", "-", data["cwd"]), data["cwd"].replace("/", "-"))):
             continue
         preview = ""
         for m in msgs:
@@ -5947,7 +5990,7 @@ if os.path.isdir(ndir):
 
 # pi / atomic (gleiches Dateiformat: <agentdir>/sessions/<cwd>/<zeit>_<id>.jsonl) und opencode (SQLite)
 def _foreign_ok(cwd):
-    return (not only) or (cwd and cwd.replace("/", "-") == os.path.basename(only.rstrip("/")))
+    return (not only) or (cwd and os.path.basename(only.rstrip("/\\")) in (re.sub(r"[^a-zA-Z0-9]", "-", cwd), cwd.replace("/", "-")))
 
 home = os.path.expanduser("~")
 data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local/share")
@@ -6044,6 +6087,7 @@ _tmux_name() {
 _tmux_running() { _have tmux && tmux has-session -t "=$(_tmux_name "$1")" 2>/dev/null; }
 
 _session_tmux_get() {
+  if _is_windows; then return 1; fi
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
   [[ -f "$bdir/.clau-session-meta.json" ]] || return 1
   # neue ${CLAU_NANO_NAME}-Sessions: gemerkt unter der ID, gelistet als cc-<id>.json
@@ -7140,6 +7184,7 @@ _menu_run() {
 _claude_daemon_pid() { pgrep -of '^[^ ]*claude(\.exe)? daemon run' 2>/dev/null || true; }
 _daemon_status_line() {
   local pid api="aus" apid
+  if _is_windows; then echo "  Claude-Daemon: Anzeige unter Windows nicht verfügbar"; return 0; fi
   pid="$(_claude_daemon_pid)"
   apid="$(cat "$CLAU_API_STATE_DIR/server.pid" 2>/dev/null || true)"
   [[ -n "$apid" ]] && kill -0 "$apid" 2>/dev/null && api="läuft (PID $apid)"
@@ -7161,6 +7206,7 @@ _daemon_restart() {
 }
 # Menüpunkt "reboot": das ganze Wort ist die Bestätigung, keine Rückfrage. Laufende Sessions enden.
 _reboot_machine() {
+  if _is_windows; then echo "Neustart aus clau gibt es unter Windows nicht."; return 1; fi
   echo "Starte den Rechner neu ..."
   systemctl reboot -i 2>/dev/null || reboot || { echo "Neustart fehlgeschlagen (root nötig?)." >&2; return 1; }
   exit 0

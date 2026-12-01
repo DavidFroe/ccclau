@@ -19,6 +19,8 @@ import sys
 import tempfile
 import time
 
+from clau_plattform import WINDOWS, pid_alive
+
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 HOME = os.path.expanduser("~")
 CLAUDE = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude")
@@ -101,7 +103,7 @@ def ancestors():
 def live_pids(ids):
     """Prozesse, die genau diese Session offen haben (Startargumente oder Claudes Prozessliste)."""
     found, own = set(), ancestors()
-    for d in os.listdir("/proc"):
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:     # Windows: nur Claudes Prozessliste
         if not d.isdigit() or int(d) in own:
             continue
         try:
@@ -120,6 +122,10 @@ def live_pids(ids):
         d = load(reg) or {}
         pid = d.get("pid")
         if d.get("sessionId") in ids and isinstance(pid, int) and pid not in own:
+            if WINDOWS:
+                if pid_alive(pid):
+                    found.add(pid)
+                continue
             try:
                 with open("/proc/%d/cmdline" % pid, "rb") as f:
                     if b"claude" in f.read():       # PID kann inzwischen neu vergeben sein
@@ -137,6 +143,10 @@ def tmux(*args):
 
 
 def stop(pids):
+    if WINDOWS:
+        for p in pids:
+            subprocess.run(["taskkill", "/PID", str(p), "/T", "/F"], capture_output=True)
+        return
     for sig, wait in ((signal.SIGTERM, 5.0), (signal.SIGKILL, 2.0)):
         for p in list(pids):
             try:

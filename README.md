@@ -64,6 +64,26 @@ Eine Session aus der Liste öffnet immer zuerst das Session-Menü, auch wenn sie
 Oben steht der Zustand von Claudes Hintergrunddienst und der Fernsteuerung. `d` startet sie neu
 (Hintergrund-Sessions laufen weiter). `reboot` (ganzes Wort) startet den Rechner sofort und ohne Rückfrage neu.
 
+## Windows 10 (Git Bash) — Stufe 1
+
+**Stand: auf einem echten Windows-Rechner noch nicht erprobt.** Vorgesehen: Start, Hauptmenü, neue Session,
+Fortsetzen, Sessionliste, mit Claude- und owl-Modellen. Nicht dabei: tmux-Funktionen (Fixieren, Mirror, Telegram im
+Hintergrund, `--api`), Qode, Liste laufender Sessions, `sudo`-Schalter.
+
+Voraussetzungen: Git for Windows, Claude Code (PowerShell: `irm https://claude.ai/install.ps1 | iex`),
+Python ≥ 3.8; für owl-Modelle `py -m pip install --user requests`.
+
+```bash
+git clone https://github.com/DavidFroe/ccclau.git && cd ccclau && ./clau.sh --install
+```
+
+`--install` legt in `~/.local/bin` das Startskript `clau` und `clau.cmd` (für cmd/PowerShell; der Ordner muss dafür
+im Windows-PATH stehen) an. clau sucht Python selbst (auch außerhalb des PATH); sonst
+`export CLAU_PYTHON='/e/Python311/python.exe'`.
+
+Ein vorhandener Klon, der noch mit CRLF ausgecheckt ist, startet nicht. Einmal neu auschecken
+(verwirft lokale Änderungen): `git rm -rq --cached . && git reset -q --hard`.
+
 ## Installation
 
 ```bash
