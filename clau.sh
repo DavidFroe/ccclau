@@ -5060,6 +5060,12 @@ _handle_background_session() {
   local sid="$1" info id st a
   info="$(_bg_session_info "$sid")" || return 0
   read -r id st <<< "$info"
+  # Normales Fortsetzen steigt ohne Rückfrage ein. Gefragt wird nur, wenn das nicht passt:
+  # anderes Modell mit w gewählt (gilt erst nach Neustart) oder /compact verlangt.
+  if [[ -t 0 && -z "${SA_PICKED_M:-}${RESUME_COMPACT:-}" ]]; then
+    echo "Session läuft im Hintergrund (${id}, ${st}) — steige ein ..."
+    local arc=0; claude attach "$id" || arc=$?; exit "$arc"
+  fi
   echo
   echo "Diese Session läuft im Hintergrund (${id}, Status: ${st})."
   if [[ ! -t 0 ]]; then
@@ -5286,7 +5292,7 @@ _session_menu() {
   local in_tmux=0 bg=""
   _tmux_running "$sid" && in_tmux=1
   [[ "$sid" != *.json && "$in_tmux" -eq 0 ]] && bg="$(_bg_session_info "$sid" || true)"
-  [[ -n "$bg" ]] && echo "  ⚑ Läuft gerade im Hintergrund (${bg%% *}) — bei Fortsetzen wird gefragt."
+  [[ -n "$bg" ]] && echo "  ⚑ Läuft gerade im Hintergrund (${bg%% *}) — Fortsetzen steigt ein."
   echo
   echo "  1) Fortsetzen                      [Enter]"
   echo "  2) Komprimieren und fortsetzen"
