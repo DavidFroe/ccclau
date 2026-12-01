@@ -441,32 +441,8 @@ OVERHEAD_TOKENS = 20000
 CHARS_PER_TOKEN = 3.5
 
 sf = sys.argv[1]
-last_in = 0
-last_cache_read = 0
-last_cache_creation = 0
-rows = []
-with open(sf) as f:
-    for line in f:
-        try:
-            d = json.loads(line)
-        except Exception:
-            continue
-        rows.append(d)
-        if d.get('subtype') == 'compact_boundary':
-            last_in = (d.get('compactMetadata') or {}).get('postTokens') or 0
-            last_cache_read = last_cache_creation = 0
-        u = (d.get('message') or {}).get('usage') or {}
-        if u:
-            last_in = u.get('input_tokens', 0) or 0
-            last_cache_read = u.get('cache_read_input_tokens', 0) or 0
-            last_cache_creation = u.get('cache_creation_input_tokens', 0) or 0
-
-total = last_in + last_cache_read + last_cache_creation
-if total > 0:
-    print(total)
-    sys.exit(0)
-
-
+last = 0
+chars = 0       # nur als Ersatz, wenn die Datei keine Token-Zahlen enthaelt
 def block_chars(b):
     # thinking-Blöcke stehen zwar in der Session, werden aber nie wieder ans
     # Modell geschickt — sie zählen nicht zum Kontext des nächsten Requests.
@@ -475,24 +451,31 @@ def block_chars(b):
     return len(json.dumps(b, ensure_ascii=False))
 
 
-# Alles vor der letzten Compact-Grenze ist bereits zusammengefasst und wird
-# nicht mehr mitgeschickt.
-start = 0
-for i, d in enumerate(rows):
-    if d.get('subtype') == 'compact_boundary':
-        start = i
+# Zeile für Zeile: Session-Dateien können hunderte MB groß sein.
+with open(sf) as f:
+    for line in f:
+        try:
+            d = json.loads(line)
+        except Exception:
+            continue
+        if d.get('subtype') == 'compact_boundary':
+            # Alles davor ist zusammengefasst und wird nicht mehr mitgeschickt.
+            last = (d.get('compactMetadata') or {}).get('postTokens') or 0
+            chars = 0
+        u = (d.get('message') or {}).get('usage') or {}
+        if u:
+            last = (u.get('input_tokens', 0) or 0) + (u.get('cache_read_input_tokens', 0) or 0) \
+                + (u.get('cache_creation_input_tokens', 0) or 0)
+        if not last and not d.get('isSidechain') and d.get('type') in ('user', 'assistant'):
+            content = (d.get('message') or {}).get('content')
+            if isinstance(content, str):
+                chars += len(content)
+            elif isinstance(content, list):
+                chars += sum(block_chars(b) for b in content)
 
-chars = 0
-for d in rows[start:]:
-    if d.get('isSidechain') or d.get('type') not in ('user', 'assistant'):
-        continue
-    content = (d.get('message') or {}).get('content')
-    if isinstance(content, str):
-        chars += len(content)
-    elif isinstance(content, list):
-        chars += sum(block_chars(b) for b in content)
-
-if chars > 0:
+if last > 0:
+    print(last)
+elif chars > 0:
     print(int(chars / CHARS_PER_TOKEN) + OVERHEAD_TOKENS)
 else:
     print("0")
@@ -5687,7 +5670,7 @@ _sessions_scan() {
   local proj_root; proj_root="$(_claude_projects_dir)"
   [[ -d "$proj_root" ]] || return 0
   python3 - "$proj_root" "${1:-}" <<'PYEOF' 2>/dev/null
-import json, os, sys, time
+import json, os, sys, tempfile, time
 
 proj_root, only = sys.argv[1], sys.argv[2]
 SEP = "\x1f"
@@ -5698,32 +5681,6 @@ def block_chars(b):
     if isinstance(b, dict) and b.get('type') in ('thinking', 'redacted_thinking'):
         return 0
     return len(json.dumps(b, ensure_ascii=False))
-
-def estimate_tokens(rows):
-    last = 0
-    for d in rows:
-        if d.get('subtype') == 'compact_boundary':
-            last = (d.get('compactMetadata') or {}).get('postTokens') or 0
-        u = (d.get('message') or {}).get('usage') or {}
-        if u:
-            last = (u.get('input_tokens', 0) or 0) + (u.get('cache_read_input_tokens', 0) or 0) \
-                + (u.get('cache_creation_input_tokens', 0) or 0)
-    if last > 0:
-        return last
-    start = 0
-    for i, d in enumerate(rows):
-        if d.get('subtype') == 'compact_boundary':
-            start = i
-    chars = 0
-    for d in rows[start:]:
-        if d.get('isSidechain') or d.get('type') not in ('user', 'assistant'):
-            continue
-        content = (d.get('message') or {}).get('content')
-        if isinstance(content, str):
-            chars += len(content)
-        elif isinstance(content, list):
-            chars += sum(block_chars(b) for b in content)
-    return int(chars / CHARS_PER_TOKEN) + OVERHEAD_TOKENS if chars > 0 else 0
 
 def first_text(msg):
     c = msg.get('content')
@@ -5758,6 +5715,100 @@ def load_json(path):
     except Exception:
         return {}
 
+# Session-Logs werden hunderte MB gross: Zeile fuer Zeile lesen, nichts aufheben und das Ergebnis
+# je Datei merken. Gewachsene Dateien werden nur ab der letzten Stelle weitergelesen.
+CACHE_VERSION = 1
+cache_file = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "sessionscan.json")
+_c = load_json(cache_file)
+cache = _c.get("files", {}) if isinstance(_c, dict) and _c.get("v") == CACHE_VERSION else {}
+dirty = False
+tty_note = None
+
+def feed(st, line):
+    try:
+        d = json.loads(line)
+        if not st["cwd"] and isinstance(d.get('cwd'), str) and d['cwd']:
+            st["cwd"] = d['cwd']
+        t = d.get('type')
+        msg = d.get('message') or {}
+        side = d.get('isSidechain')
+        if t == 'custom-title' and d.get('customTitle'):
+            st["custom"] = d['customTitle']
+        elif t == 'ai-title' and d.get('aiTitle'):
+            st["ai"] = d['aiTitle']
+        elif t == 'assistant' and not side:
+            mm = spec_from_model(msg.get('model'))
+            if mm:
+                st["model"] = mm
+        if d.get('subtype') == 'compact_boundary':
+            st["last"] = (d.get('compactMetadata') or {}).get('postTokens') or 0
+            st["chars"] = 0
+        u = msg.get('usage') or {}
+        if u:
+            st["last"] = (u.get('input_tokens', 0) or 0) + (u.get('cache_read_input_tokens', 0) or 0) \
+                + (u.get('cache_creation_input_tokens', 0) or 0)
+        # Schaetzung nur noetig, solange das Backend keine Token-Zahlen liefert
+        if not st["last"] and not side and t in ('user', 'assistant'):
+            content = msg.get('content')
+            if isinstance(content, str):
+                st["chars"] += len(content)
+            elif isinstance(content, list):
+                st["chars"] += sum(block_chars(b) for b in content)
+        if not st["preview"] and not d.get('isMeta') and not side and msg.get('role') == 'user':
+            tx = clean(first_text(msg))
+            if tx and not tx.startswith("<"):
+                st["preview"] = tx[:80]
+    except Exception:
+        return
+
+def scan_file(path):
+    global dirty, tty_note
+    info = os.stat(path)
+    e = cache.get(path)
+    if e and (e["size"], e["mt"], e["ino"]) == (info.st_size, info.st_mtime_ns, info.st_ino):
+        return e.get("out") or e["st"]
+    st = {"cwd": "", "custom": "", "ai": "", "model": "", "preview": "", "last": 0, "chars": 0}
+    off, out = 0, None
+    with open(path, "rb") as f:
+        if e and e["ino"] == info.st_ino and e["off"] <= info.st_size:
+            tail = bytes.fromhex(e["tail"])
+            f.seek(e["off"] - len(tail))
+            if f.read(len(tail)) == tail:           # nur angehaengt, nicht umgeschrieben
+                st, off = dict(e["st"]), e["off"]
+        if tty_note is None and info.st_size - off > 30_000_000:
+            try:
+                tty_note = open("/dev/tty", "w")
+                tty_note.write("  lese grosse Session-Verläufe (nur beim ersten Mal langsam) …\n")
+                tty_note.flush()
+            except Exception:
+                tty_note = False
+        f.seek(off)
+        for line in f:
+            if line.endswith(b"\n"):
+                feed(st, line)
+                off += len(line)
+            else:                                   # halb geschriebene letzte Zeile: nicht merken
+                out = dict(st)
+                feed(out, line)
+        f.seek(max(0, off - 64))
+        tail = f.read(off - max(0, off - 64))
+    cache[path] = {"size": info.st_size, "mt": info.st_mtime_ns, "ino": info.st_ino,
+                   "off": off, "tail": tail.hex(), "st": st, "out": out}
+    dirty = True
+    return out or st
+
+def save_cache():
+    if not dirty:
+        return
+    try:
+        os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cache_file), suffix=".tmp")   # 0600
+        with os.fdopen(fd, "w") as f:
+            json.dump({"v": CACHE_VERSION, "files": {k: v for k, v in cache.items() if os.path.exists(k)}}, f)
+        os.replace(tmp, cache_file)
+    except Exception:
+        pass
+
 buckets = [only] if only else [os.path.join(proj_root, b) for b in os.listdir(proj_root)]
 sessions = []
 for bdir in buckets:
@@ -5774,45 +5825,21 @@ for bdir in buckets:
             mtime = os.path.getmtime(path)
         except Exception:
             continue
-        rows, cwd, custom, ai, model = [], "", "", "", ""
         try:
-            with open(path) as f:
-                for line in f:
-                    try:
-                        d = json.loads(line)
-                    except Exception:
-                        continue
-                    rows.append(d)
-                    if not cwd and isinstance(d.get('cwd'), str) and d['cwd']:
-                        cwd = d['cwd']
-                    t = d.get('type')
-                    if t == 'custom-title' and d.get('customTitle'):
-                        custom = d['customTitle']
-                    elif t == 'ai-title' and d.get('aiTitle'):
-                        ai = d['aiTitle']
-                    elif t == 'assistant' and not d.get('isSidechain'):
-                        mm = spec_from_model((d.get('message') or {}).get('model'))
-                        if mm:
-                            model = mm
+            st = scan_file(path)
         except Exception:
             continue
+        cwd, custom, ai, model, preview = st["cwd"], st["custom"], st["ai"], st["model"], st["preview"]
         if not cwd:
             cwd = "/" + os.path.basename(bdir).lstrip("-").replace("-", "/")
-        preview = ""
-        for d in rows:
-            if not d or d.get('isMeta') or d.get('isSidechain'):
-                continue
-            msg = d.get('message') or {}
-            if msg.get('role') != 'user':
-                continue
-            t = clean(first_text(msg))
-            if t and not t.startswith("<"):
-                preview = t[:80]
-                break
+        tokens = st["last"] if st["last"] > 0 else \
+            (int(st["chars"] / CHARS_PER_TOKEN) + OVERHEAD_TOKENS if st["chars"] > 0 else 0)
         m = meta.get(sid) or {}
         name = clean(titles.get(sid) or custom or ai or preview[:40] or "(leer)")
-        sessions.append((mtime, cwd, sid, estimate_tokens(rows), name,
+        sessions.append((mtime, cwd, sid, tokens, name,
                          clean(m.get("model") or model), preview, clean(m.get("engine") or "claude")))
+
+save_cache()
 
 # nano-Sessions (~/.nano_claude/sessions/*.json) nur in der Gesamtliste; sid = Dateiname
 claude_sids = {x[2] for x in sessions}
