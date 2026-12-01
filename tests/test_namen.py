@@ -78,6 +78,7 @@ if sid:
     if not os.path.exists(p):
         open(p, "w").write(json.dumps({"type": "user", "cwd": cwd, "message": {"role": "user", "content": "hallo"}}) + "\n")
 base = os.environ.get("ANTHROPIC_BASE_URL")
+open(os.environ["HOME"] + "/auto.log", "a").write("%s\n" % os.environ.get("CLAUDE_CODE_AUTO_MODE_SERVER", "-"))
 if base:
     req = urllib.request.Request(base + "/v1/messages", json.dumps({"model": "claude-sonnet-4-6", "max_tokens": 10,
         "messages": [{"role": "user", "content": "hi"}]}).encode(), {"Content-Type": "application/json"})
@@ -184,6 +185,17 @@ class Ablauf(Basis):
             self.pruefe_anfragen(3)
         self.clau(b"m\n0\nq\n")                  # Liste und Konfiguration lassen sich weiter laden
         self.nichts_ausgefuehrt()
+
+    def test_auto_modus_hinweis(self):
+        """Hinter dem Proxy: Variable gesetzt (kein Hinweis); mit echtem Claude-Modell: nicht angefasst."""
+        self.clau(b"n\nauto\nq\n")
+        with open(self.home + "/auto.log") as f:
+            self.assertEqual(f.read().split(), ["0"])
+        with open(self.proj + "/.clau.conf", "w") as f:
+            f.write('CLAU_UPDATE_CHECK=0\nCLAU_MODEL="sonnet"\nCLAU_BACKEND="claude"\n')
+        self.clau(b"n\nclaude\nq\n")          # neue Session: das Modell des Ordners gilt
+        with open(self.home + "/auto.log") as f:
+            self.assertEqual(f.read().split(), ["0", "-"])
 
     def test_altlast_wird_geheilt(self):
         """Namen aus früheren Versionen: halbes Zeichen in Konfiguration und Titeldatei."""
