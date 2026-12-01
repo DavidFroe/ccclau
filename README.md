@@ -36,6 +36,8 @@ keine Abschottung). Das Modell darf dann alles, was root darf. Abschalten: Einst
 
 ## Session-Nummern
 
+Die Session-Tabelle passt sich der **Fensterbreite** an: Bei breitem Terminal stehen die Namen ganz da, sonst werden sie mit … gekürzt; der Ordner bekommt den Rest (zu lange Pfade zeigen ihr Ende).
+
 Es gibt nur **Sessions**. tmux ist ein Merkmal einer Session (Aktionsmenü Punkt 6 schaltet es ein oder aus, ⧉ in der Liste = läuft gerade in tmux),
 keine eigene Art. Reine tmux-Sitzungen ohne clau-Session erscheinen nicht. `x<Nr>` beendet die tmux-Sitzung einer Session, `d<Nr>!` beendet und löscht.
 
