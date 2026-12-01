@@ -6628,6 +6628,20 @@ _line_for_nr() {
   return 1
 }
 
+# Breite des Terminals (Spalten); ohne Terminal 80
+_term_cols() {
+  local c="${COLUMNS:-}"
+  [[ "$c" =~ ^[0-9]+$ ]] || c="$(stty size 2>/dev/null </dev/tty | cut -d' ' -f2)"
+  [[ "$c" =~ ^[0-9]+$ ]] || c="$(tput cols 2>/dev/null)"
+  [[ "$c" =~ ^[0-9]+$ && "$c" -ge 40 ]] || c=80
+  echo "$c"
+}
+# Auf n Zeichen kürzen (mit … am Ende) und auffüllen
+_pad_ell() {
+  local t="$1" n="$2"
+  (( ${#t} > n )) && t="${t:0:n-1}…"
+  printf '%s%*s' "$t" $(( n - ${#t} )) ""
+}
 _session_table() {
   local show_cwd="$1" i="$2"; shift 2
   local mstr cwd sid tokens name model preview epoch harness tok
@@ -6656,7 +6670,25 @@ _session_table() {
       < <(python3 "$CLAU_DIR/session_info.py" --status "$(_usage_dir)" "${ids[@]}" 2>/dev/null)
     [[ "${#anf[@]}" -gt 0 ]] && { st=1; nw=24; }
   fi
-  printf "  %3s  %s" "" "$(_pad "Name" "$nw")"
+  # Namensspalte passt sich dem Terminal an: bei breitem Fenster stehen die Namen ganz da, bei schmalem bleibt es wie bisher.
+  # Der Ordner bekommt den Rest (mindestens 10 Zeichen), ist er länger, steht sein Ende mit … davor.
+  local cols avail nmax=0 fmax=0 fdisp fw=0 nwant
+  cols="$(_term_cols)"
+  for l in "$@"; do
+    IFS=$'\x1f' read -r _ cwd _ _ name _ <<< "$l"
+    (( ${#name} + 2 > nmax )) && nmax=$(( ${#name} + 2 ))             # + "⧉ "
+    fdisp="${cwd/#$HOME/\~}"; (( ${#fdisp} > fmax )) && fmax=${#fdisp}
+  done
+  avail=$(( cols - 1 - 7 - 9 - 12 - 10 - 6 - (st == 1 ? 11 : 0) ))
+  if [[ "$show_cwd" == "1" ]]; then
+    nwant=$(( avail - 2 - (fmax < 10 ? fmax : 10) ))
+  else
+    nwant=$avail
+  fi
+  (( nwant > nmax )) && nwant=$nmax
+  (( nwant > nw )) && nw=$nwant
+  [[ "$show_cwd" == "1" ]] && fw=$(( avail - nw - 2 ))
+  printf "  %3s  %s" "" "$(_pad_ell "Name" "$nw")"
   [[ "$st" == 1 ]] && printf " %-10s" "Status"
   printf " %-8s %-11s %-9s %5s" "Harness" "Modell" "Zuletzt" "Tok"
   [[ "$show_cwd" == "1" ]] && printf "  %s" "Ordner"
@@ -6666,14 +6698,18 @@ _session_table() {
     if [[ "${tokens:-0}" -ge 1000 ]]; then tok="$(( tokens / 1000 ))k"; else tok="${tokens:-0}"; fi
     sn="$(_tmux_name "$sid")"
     [[ "$tm" == *" $sn "* ]] && name="⧉ $name"
-    printf "  %3s  %s" "${SID_NR[$sid]:-$i})" "$(_pad "$name" "$nw")"
+    printf "  %3s  %s" "${SID_NR[$sid]:-$i})" "$(_pad_ell "$name" "$nw")"
     if [[ "$st" == 1 ]]; then
       if [[ -n "${anf[$sid]:-}" ]]; then printf " %s" "$(_pad "${anf[$sid]}" 10)"
       else printf " %s" "$(_pad "$(_state_label "${zst[$sn]:-}")" 10)"; fi
     fi
     printf " %s %s %s %5s" "$(_pad "$(_harness_label "$harness")" 8)" \
       "$(_pad "$(_model_label "$model")" 11)" "$(_pad "$(_rel_time "$epoch")" 9)" "$tok"
-    [[ "$show_cwd" == "1" ]] && printf "  %s" "${cwd/#$HOME/\~}"
+    if [[ "$show_cwd" == "1" ]]; then
+      fdisp="${cwd/#$HOME/\~}"
+      (( fw >= 10 && ${#fdisp} > fw )) && fdisp="…${fdisp: -$((fw-1))}"
+      printf "  %s" "$fdisp"
+    fi
     echo
     ((i++))
   done

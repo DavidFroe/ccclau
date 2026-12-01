@@ -115,7 +115,7 @@ class Basis(unittest.TestCase):
             with open(os.path.join(bin_, name), "w") as f:
                 f.write(text)
             os.chmod(os.path.join(bin_, name), 0o755)
-        self.env = {"HOME": self.home, "PATH": bin_ + ":" + os.environ["PATH"], "LANG": "de_DE.UTF-8",
+        self.env = {"HOME": self.home, "PATH": bin_ + ":" + os.environ["PATH"], "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
                     "XDG_CACHE_HOME": self.t + "/cache", "XDG_DATA_HOME": self.t + "/data",
                     "XDG_CONFIG_HOME": self.t + "/cfg", "OWL_BASE_URL": self.url, "CLAU_TMP_BASE": self.t + "/tmp"}
         with open(self.proj + "/.clau.conf", "w") as f:
