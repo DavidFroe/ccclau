@@ -114,7 +114,7 @@ def live_pids(ids):
             for s in ids:
                 if (a == s and prev in ("--resume", "--session-id", "-r", "resume", "new")) \
                         or a in ("--resume=" + s, "--session-id=" + s) \
-                        or (s.endswith(".json") and os.path.basename(a) == s and prev == "--resume"):
+                        or (prev == "--resume" and os.path.basename(a) in (s, s + ".jsonl")):
                     found.add(int(d))
     for reg in glob.glob(os.path.join(CLAUDE, "sessions", "*.json")):
         d = load(reg) or {}
@@ -220,17 +220,12 @@ def main():
         return 1
     ids = {x for x in (sid, uid) if x}
     stem = sid[:-5] if kind == "nano" else sid
-    session_files = [p for b in glob.glob(os.path.join(glob.escape(projects), "*"))
-                     for p in [os.path.join(b, uid + ".jsonl")] if uid and os.path.isfile(p)]
-    if kind == "nano":
-        session_files.append(os.path.join(NANO, sid))
-
     pids = live_pids(ids)
     in_tmux = bool(tname) and re.match(r"^[\w-]+$", tname) is not None and tmux("has-session", "-t", "=" + tname)
-    fresh = any(os.path.isfile(p) and time.time() - os.path.getmtime(p) < 60 for p in session_files)
-    if (pids or in_tmux or fresh) and not force:
+    # Kein Blick aufs Dateialter: eine gerade beendete Session soll sich sofort löschen lassen
+    if (pids or in_tmux) and not force:
         why = "läuft in tmux (%s)" % tname if in_tmux else \
-            "läuft noch (PID %s)" % ", ".join(map(str, sorted(pids))) if pids else "wurde eben noch beschrieben"
+            "läuft noch (PID %s)" % ", ".join(map(str, sorted(pids)))
         print("Session %s — nichts gelöscht." % why)
         return 3
     if in_tmux:

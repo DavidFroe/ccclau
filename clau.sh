@@ -5517,6 +5517,7 @@ _tmux_session_action() {
 choose_sessions_browser() {
   local f_tmux=0 f_model="" f_harn="" page=0 psize msg=""
   psize="$(_list_max)"
+  local order=() pending=""      # Reihenfolge der ersten Anzeige; Session, für die d<Nr>! angeboten wird
   [[ "${1:-}" == "tmux" ]] && f_tmux=1
   local SEP=$'\x1f' l
   while true; do
@@ -5565,8 +5566,31 @@ choose_sessions_browser() {
       seen+="$sid "; items+=("$l"); grp+=("Alle Verzeichnisse")
     done
 
+    # --- Nummern stabil halten ---
+    # Solange die Liste offen ist, behält jede Session ihren Platz (sonst springt sie, sobald eine andere
+    # beschrieben wird). Neue kommen ans Ende ihrer Gruppe; Hauptmenü und zurück sortiert neu.
+    local -A idx=()
+    local i g k sorted=() sgrp=()
+    for i in "${!items[@]}"; do IFS=$SEP read -r _ _ sid _ <<< "${items[$i]}"; idx["$sid"]=$i; done
+    for g in "Dieses Verzeichnis" "tmux-Sitzungen" "Alle Verzeichnisse"; do
+      for k in "${order[@]}"; do
+        i="${idx[$k]:-}"
+        [[ -n "$i" && "${grp[$i]}" == "$g" ]] || continue
+        sorted+=("${items[$i]}"); sgrp+=("$g"); unset 'idx[$k]'
+      done
+      for i in "${!items[@]}"; do
+        [[ "${grp[$i]}" == "$g" ]] || continue
+        IFS=$SEP read -r _ _ sid _ <<< "${items[$i]}"
+        [[ -n "${idx[$sid]:-}" ]] || continue
+        sorted+=("${items[$i]}"); sgrp+=("$g"); unset 'idx[$sid]'
+      done
+    done
+    items=("${sorted[@]}"); grp=("${sgrp[@]}")
+    order=()
+    for l in "${items[@]}"; do IFS=$SEP read -r _ _ sid _ <<< "$l"; order+=("$sid"); done
+
     # --- Filter anwenden ---
-    local fi_items=() fi_grp=() i h m hl
+    local fi_items=() fi_grp=() h m hl
     for i in "${!items[@]}"; do
       IFS=$SEP read -r _ cwd sid _ _ m _ _ h <<< "${items[$i]}"
       if [[ "$f_tmux" == 1 ]]; then
@@ -5590,6 +5614,13 @@ choose_sessions_browser() {
 
     echo
     echo "Sessions — Seite $((page+1))/$pages · $total Einträge   Filter: tmux=$([[ $f_tmux == 1 ]] && echo an || echo aus), Modell=${f_model:-alle}, Harness=${f_harn:-alle}"
+    if [[ -n "$pending" ]]; then       # Nummer erst hier bestimmen: so steht sie in der Liste darunter
+      for i in "${!fi_items[@]}"; do
+        IFS=$SEP read -r _ _ sid _ <<< "${fi_items[$i]}"
+        [[ "$sid" == "$pending" ]] && msg+=" Trotzdem beenden und löschen: d$((i+1))!"
+      done
+      pending=""
+    fi
     [[ -n "$msg" ]] && { echo "$msg"; msg=""; }
     if [[ "$total" -eq 0 ]]; then
       echo "  (nichts gefunden — mit a Filter zurücksetzen)"
@@ -5622,7 +5653,7 @@ choose_sessions_browser() {
           local dline="${fi_items[$((dn-1))]}" dsid drc=0
           IFS=$SEP read -r _ _ dsid _ <<< "$dline"
           msg="$(_session_delete "$dline" "$dforce")" || drc=$?
-          [[ "$drc" -eq 3 ]] && msg+=" Trotzdem beenden und löschen: d${dn}!"
+          [[ "$drc" -eq 3 ]] && pending="$dsid"
           # sonst schriebe das nächste save_config die gelöschte ID zurück
           [[ "$drc" -eq 0 && "${CLAU_SESSION_ID:-}" == "$dsid" ]] && CLAU_SESSION_ID=""
         else msg="Ungültige Nummer."; fi ;;
