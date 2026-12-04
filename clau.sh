@@ -3653,16 +3653,10 @@ choose_model_interactive() {
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' "" "Name" "ID" "Ctx" "Sessions" "Info"
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' \
       "9)" "Universal"  "owl:222"  "96k+" "-"       "beliebiges geladenes Modell ab 96k, lädt nie um, Modell wechselt je nach Auslastung  [Enter]" \
-      "5)" "Turbo 27B"  "owl:122"  "97k"  "1"       "schneller Chat · Vision, Tools, Denken" \
-      "6)" "Flash GSQ"  "owl:121"  "97k"  "2"       "76B MoE · MTP, Code ~96 Tok/s · Tools, Denken" \
-      "7)" "Flash Q3"   "owl:126"  "261k" "1"       "76B MoE · Q3_K_XL · ohne MTP, ~63 Tok/s · größter Kontext" \
-      "a)" "Flash Q3"   "owl:139"  "97k"  "1"       "76B MoE · Q3_K_XL · MTP · Tools, Denken" \
       "8)" "Coder 27B"  "owl:137"  "97k"  "1"       "Kolibri (Qwopus3.8 Coder-Flash) · Tools, Denken, keine Vision" \
       "c)" "Sabi 27B"   "owl:141"  "97k"  "1"       "Sabi Noema (Qwen3.8 27B) · unzensiert · Vision, Tools, Denken" \
       "b)" "35B schnell" "owl:129"  "32k"  "3"       "Qwen3.8-35B-A3B · Such-Set, Tools, Vision, ~110 Tok/s" \
       "0)" "Free-Plan"  "owl:free" "-"    "-"       "QuiteQue-Router, gratis"
-    echo "     Flash (6/7/a): Vision nur auf CPU (langsam), kein Failover. Alle belegen BEIDE Karten und verdrängen"
-    echo "     die 27B; Wechsel zwischen Flash-Modellen = Neuladen (25-70 s, erstes Laden bis ~2,5 min)."
     local cells=() i=1 m grp prev="" ctxs short fid
     if [[ "$show_more" -eq 0 ]]; then
       if [[ "${#rows[@]}" -gt 0 ]]; then
@@ -3714,7 +3708,7 @@ choose_model_interactive() {
     fi
     local dflt=9; [[ "$owl_da" -eq 1 ]] || dflt=2
     if [[ "$owl_da" -eq 1 ]]; then
-      printf "Auswahl [1-9, a, b, c, 0, p<Nr>, owl-ID, k, m, o, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-4, 8, 9, b, c, 0, p<Nr>, owl-ID, k, m, o, Enter=%s]: " "$dflt"
     else
       printf "Auswahl [1-4, p<Nr>, k, Enter=%s]: " "$dflt"
     fi
@@ -3726,7 +3720,7 @@ choose_model_interactive() {
       2) CLAU_MODEL="sonnet"; break ;;
       3) CLAU_MODEL="opus"; break ;;
       4) CLAU_MODEL="fable"; break ;;
-      5|6|7|a|A|b|B|c|C|8|9|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
+      8|9|b|B|c|C|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
       m|M) show_more=$((1 - show_more)); continue ;;
       k|K)
         python3 "$CLAU_DIR/providers.py" setup || true
