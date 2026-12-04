@@ -101,6 +101,7 @@ declare -gA OWL_CONTEXT_WINDOWS=(
   ["139"]="97000"   # Qwen3.8-Flash-Next: 76B MoE, Q3_K_XL 97k + MTP, 1 Session
   ["222"]="96000"   # Universal: irgendein geladenes Modell ab 96k, lädt nie um, Modell wechselt je nach Auslastung
   ["137"]="97000"   # Kolibri: Qwopus3.8 27B Coder-Flash, Tools+Reasoning, keine Vision (1 Session)
+  ["141"]="99328"   # Sabi Noema: Qwen3.8 27B, unzensiert, Vision+Tools+Reasoning (1 Session)
   ["129"]="32000"   # Qwen3.8-35B-A3B lokal (Such-Set, 3 Slots a 32k, Tools+Vision, ~110 tok/s)
   ["317"]="1048000" # OpenRouter Owl Alpha (1M ctx, Agentic, FREE)
   ["350"]="1048000" # DeepSeek V4 Pro (1M ctx, Reasoning)
@@ -255,6 +256,7 @@ declare -gA TIMEOUT_PRESET_DEFAULT=(
   ["120"]="1800000"  # PropellerA: Qwen3.8-27B → 30 Min
   ["122"]="1800000"  # Qwen3.8 27B Turbo → 30 Min
   ["137"]="1800000"  # Kolibri Coder-Flash → 30 Min
+  ["141"]="1800000"  # Sabi Noema 27B → 30 Min
   ["121"]="1800000"  # Qwen3.8-Flash-Next (76B MoE, 97k) → 30 Min
   ["126"]="1800000"  # Flash-Next 261k (Einlesen bis ~6,5 Min) → 30 Min
   ["139"]="1800000"  # Flash-Next Q3_K_XL 97k MTP → 30 Min
@@ -283,6 +285,7 @@ declare -gA TIMEOUT_PRESET_MAX=(
   ["52"]="1800000"
   ["122"]="3600000"  # Qwen3.8 27B Turbo → 60 Min
   ["137"]="3600000"  # Kolibri Coder-Flash → 60 Min
+  ["141"]="3600000"  # Sabi Noema 27B → 60 Min
   ["121"]="3600000"  # Qwen3.8-Flash-Next → 60 Min
   ["126"]="3600000"
   ["139"]="3600000"
@@ -1893,7 +1896,7 @@ _team_exec_slots() {
   local id; id="$(team_exec_model)"
   local var="CLAU_TEAM_SLOTS_${id//[^A-Za-z0-9_]/_}"
   local def=3
-  [[ "$id" == "126" || "$id" == "139" ]] && def=1
+  [[ "$id" == "126" || "$id" == "139" || "$id" == "141" ]] && def=1
   [[ "$id" == "121" ]] && def=2
   echo "${!var:-$def}"
 }
@@ -3385,7 +3388,7 @@ Git-Helfer (Repo aus GitHub via SSH):
 
 Model-Mappings:
   Claude Code (agentisch):  1=haiku(4.5)  2=sonnet(5)  3=opus(5.5)  4=fable(5)
-  owlAPI (für --model N):   b=owl:129 (35B schnell)  5=owl:122 (Turbo 27B)  6=owl:121 (Flash GSQ 2×97k MTP)  7=owl:126 (Flash Q3 1×261k kein MTP)  a=owl:139 (Flash Q3 1×97k MTP)  8=owl:137 (Coder)  9=owl:222 (Universal ab 96k, Standard)  0=owl:free
+  owlAPI (für --model N):   b=owl:129 (35B schnell)  5=owl:122 (Turbo 27B)  6=owl:121 (Flash GSQ 2×97k MTP)  7=owl:126 (Flash Q3 1×261k kein MTP)  a=owl:139 (Flash Q3 1×97k MTP)  8=owl:137 (Coder)  c=owl:141 (Sabi 27B)  9=owl:222 (Universal ab 96k, Standard)  0=owl:free
   owlAPI direkt:            -m owl:350  oder  -m 350   (interaktiv: Live-Liste der owlAPI)
 
 Token-Optimierung (in .clau.conf konfigurierbar):
@@ -3450,9 +3453,10 @@ model_from_number() {
     b|B) CLAU_MODEL="owl:129" ;; # Qwen3.8-35B-A3B lokal (32k, schnell, Bilder)
     9) CLAU_MODEL="owl:222" ;;   # Universal: beliebiges geladenes Modell ab 96k
     8) CLAU_MODEL="owl:137" ;;   # Kolibri Coder-Flash (agentisches Coden)
+    c|C) CLAU_MODEL="owl:141" ;; # Sabi Noema 27B (unzensiert, Vision)
     0) CLAU_MODEL="owl:free" ;;  # free Router gratis
     *)
-      echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1-4=Claude CLI, 5/6/7/a/b/8/9/0=owlAPI, sonst -m owl:<ID>)" >&2
+      echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1-4=Claude CLI, 5/6/7/a/b/c/8/9/0=owlAPI, sonst -m owl:<ID>)" >&2
       exit 1
       ;;
   esac
@@ -3600,14 +3604,14 @@ _print_cols() {
 }
 
 # Feste Presets (auch ohne owlAPI-Verbindung): Taste → owl-ID
-declare -gA OWL_PRESETS=( ["5"]="122" ["6"]="121" ["7"]="126" ["a"]="139" ["b"]="129" ["8"]="137" ["9"]="222" ["0"]="free" )
+declare -gA OWL_PRESETS=( ["5"]="122" ["6"]="121" ["7"]="126" ["a"]="139" ["b"]="129" ["8"]="137" ["c"]="141" ["9"]="222" ["0"]="free" )
 
 choose_model_interactive() {
   # owlAPI-Liste (gecacht, 3 s Timeout), ohne Presets und ohne Kleinst-Kontext
   local rows=() line id st own ctx price name
   while IFS= read -r line; do
     IFS=$'\t' read -r id st own ctx price name <<< "$line"
-    [[ "$id" == "121" || "$id" == "122" || "$id" == "126" || "$id" == "139" || "$id" == "129" || "$id" == "137" || "$id" == "222" || "$id" == "free" ]] && continue
+    [[ "$id" == "121" || "$id" == "122" || "$id" == "126" || "$id" == "139" || "$id" == "129" || "$id" == "137" || "$id" == "141" || "$id" == "222" || "$id" == "free" ]] && continue
     [[ "$ctx" -ge 64000 ]] || continue
     rows+=("$line")
   done < <(_owl_models_tsv 2>/dev/null)
@@ -3654,6 +3658,7 @@ choose_model_interactive() {
       "7)" "Flash Q3"   "owl:126"  "261k" "1"       "76B MoE · Q3_K_XL · ohne MTP, ~63 Tok/s · größter Kontext" \
       "a)" "Flash Q3"   "owl:139"  "97k"  "1"       "76B MoE · Q3_K_XL · MTP · Tools, Denken" \
       "8)" "Coder 27B"  "owl:137"  "97k"  "1"       "Kolibri (Qwopus3.8 Coder-Flash) · Tools, Denken, keine Vision" \
+      "c)" "Sabi 27B"   "owl:141"  "97k"  "1"       "Sabi Noema (Qwen3.8 27B) · unzensiert · Vision, Tools, Denken" \
       "b)" "35B schnell" "owl:129"  "32k"  "3"       "Qwen3.8-35B-A3B · Such-Set, Tools, Vision, ~110 Tok/s" \
       "0)" "Free-Plan"  "owl:free" "-"    "-"       "QuiteQue-Router, gratis"
     echo "     Flash (6/7/a): Vision nur auf CPU (langsam), kein Failover. Alle belegen BEIDE Karten und verdrängen"
@@ -3709,7 +3714,7 @@ choose_model_interactive() {
     fi
     local dflt=9; [[ "$owl_da" -eq 1 ]] || dflt=2
     if [[ "$owl_da" -eq 1 ]]; then
-      printf "Auswahl [1-9, a, b, 0, p<Nr>, owl-ID, k, m, o, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-9, a, b, c, 0, p<Nr>, owl-ID, k, m, o, Enter=%s]: " "$dflt"
     else
       printf "Auswahl [1-4, p<Nr>, k, Enter=%s]: " "$dflt"
     fi
@@ -3721,7 +3726,7 @@ choose_model_interactive() {
       2) CLAU_MODEL="sonnet"; break ;;
       3) CLAU_MODEL="opus"; break ;;
       4) CLAU_MODEL="fable"; break ;;
-      5|6|7|a|A|b|B|8|9|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
+      5|6|7|a|A|b|B|c|C|8|9|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
       m|M) show_more=$((1 - show_more)); continue ;;
       k|K)
         python3 "$CLAU_DIR/providers.py" setup || true
@@ -6436,7 +6441,7 @@ PY
 # ── Denktiefe (Effort) je Session ───────────────────────────────────────────
 # Claude-Abo-Modelle: Claude Code --effort. owl-Modelle: über den owl-Proxy (reasoning_effort, bei lokalen
 # Qwen auch "aus"). opencode/atomic/pi: nicht einstellbar. Leer = Vorgabe von Verzeichnis bzw. Modell.
-OWL_NOTHINK_MODELS="120 121 122 126 129 137 139"      # wie QWEN_LOKAL in owl_proxy.py
+OWL_NOTHINK_MODELS="120 121 122 126 129 137 139 141"  # wie QWEN_LOKAL in owl_proxy.py
 _effort_choices() {
   _ext_engine && return 0
   local m; m="$(effective_model)"

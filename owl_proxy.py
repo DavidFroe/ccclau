@@ -64,7 +64,7 @@ def _dump_debug_payload(payload):
 # fast-greedy Dekodieren fuehrt bei Denkmodellen zu Endlosschleifen; empfohlen sind 0.6.
 # 2026-10-18 gesehen: temperature 0.1 ohne max_tokens -> 63.399 Token Schleife auf dem 27B.
 # Claude Code schickt selbst KEINE Temperatur, bisher setzte der Proxy dann 0.3.
-QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139"}
+QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139", "141"}
 QWEN_TEMP_MIN = float(os.environ.get("OWL_QWEN_TEMP_MIN", "0.6"))
 
 
