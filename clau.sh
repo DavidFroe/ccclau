@@ -4868,6 +4868,24 @@ install_self() {
       if _is_windows; then
         echo "WICHTIG: ${INSTALL_DIR} ist noch nicht im PATH."
       else
+        # Sofort nutzbar machen: Link in einen Ordner, der schon im PATH steht (die aufrufende Shell
+        # kann ein Installer nicht aendern). Erst beschreibbare PATH-Ordner, sonst /usr/local/bin per sudo.
+        local d linked=""
+        for d in ${PATH//:/ }; do
+          [[ "$d" == "$INSTALL_DIR" || ! -d "$d" || ! -w "$d" || "$d" == /usr/games* ]] && continue
+          [[ "$d" == "$HOME"/* || "$d" == /usr/local/bin ]] || continue
+          ln -sfn "$script_path" "$d/${INSTALL_NAME}" 2>/dev/null && { linked="$d"; break; }
+        done
+        if [[ -z "$linked" && -d /usr/local/bin && ":$PATH:" == *":/usr/local/bin:"* ]]; then
+          if [[ -w /usr/local/bin ]]; then
+            ln -sfn "$script_path" "/usr/local/bin/${INSTALL_NAME}" && linked="/usr/local/bin"
+          elif command -v sudo >/dev/null 2>&1 && { : </dev/tty; } 2>/dev/null; then
+            echo "Damit 'clau' sofort in jedem Terminal geht, kann ein Link in /usr/local/bin angelegt werden (sudo)."
+            read -r -p "Link anlegen? [J/n]: " _a </dev/tty || _a=n
+            case "${_a,,}" in n|nein) ;; *) sudo ln -sfn "$script_path" "/usr/local/bin/${INSTALL_NAME}" && linked="/usr/local/bin" ;; esac
+          fi
+        fi
+        [[ -n "$linked" ]] && echo "Link angelegt: $linked/${INSTALL_NAME} – 'clau' geht sofort."
         local rc added=""
         for rc in "$HOME/.bashrc" "$HOME/.profile"; do
           [[ -f "$rc" || "$rc" == "$HOME/.bashrc" ]] || continue

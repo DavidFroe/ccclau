@@ -77,9 +77,10 @@ fi
 
 echo
 echo "==> Führe clau --install aus (Symlink + Abhängigkeiten) ..."
-[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] && PATH_OK=1 || PATH_OK=0
+ORIG_PATH="$PATH"
 bash "$TARGET_DIR/clau.sh" --install
 export PATH="$HOME/.local/bin:$PATH"
+[[ "$(PATH="$ORIG_PATH" command -v clau 2>/dev/null)" ]] && PATH_OK=1 || PATH_OK=0
 
 # Anbieter/API-Keys abfragen -- nur mit Terminal (bei "curl | bash" ist stdin die Pipe, daher /dev/tty)
 PROV_CONF="${CLAU_PROVIDERS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/providers.json}"
