@@ -6506,15 +6506,19 @@ PY
 # 1-9 = Sitzung öffnen (in tmux: umschalten, sonst anhängen; Loslösen Strg-b d), r = neu laden, q = zurück.
 choose_panel() {
   _have tmux || { echo "Panel: tmux fehlt."; return 0; }
-  local -a sess=(); local tn st d k i row mdl fort nm
+  local -a sess=(); local tn st d k i row mdl fort nm frame nl=$'\n' el=$'\033[K'
+  # Eigener Bildschirmpuffer, Cursor aus; das Bild wird erst komplett aufgebaut und dann in einem Rutsch
+  # über das alte gezeichnet (Zeilenende löschen statt Bildschirm leeren) → kein Flackern.
+  local on=$'\033[?1049h\033[?25l' off=$'\033[?25h\033[?1049l'
+  printf '%s' "$on"
+  trap 'printf "%s" "$off"; trap - INT; return 0' INT
   while true; do
     mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
     local -A state=() dirs=()
     while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
     while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
-    printf '\033[H\033[2J'
-    echo "$(t clau.panel.header "$(date +%H:%M:%S)")"
-    printf '  %-3s %-9s %-20s %-10s %-26s %s\n' Nr Status Name Modell Ordner "$(t clau.panel.progress)"
+    frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
+    frame+="$(printf '  %-3s %-9s %-20s %-10s %-26s %s' Nr Status Name Modell Ordner "$(t clau.panel.progress)")${el}${nl}"
     i=0
     for tn in "${sess[@]}"; do
       i=$((i+1))
@@ -6522,17 +6526,19 @@ choose_panel() {
       mdl="${row%%|*}"; fort="${row#*|}"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
-      printf '  %-3s %-9s %-20.20s %-10.10s %-26s %s\n' "$i" "${state[$tn]:-?}" "$nm" "$mdl" "$d" "$fort"
+      frame+="$(printf '  %-3s %-9s %-20.20s %-10.10s %-26s %s' "$i" "${state[$tn]:-?}" "$nm" "$mdl" "$d" "$fort")${el}${nl}"
     done
-    [[ "$i" -gt 0 ]] || echo "  $(t clau.panel.none)"
-    echo; echo "$(t clau.panel.keys)"
+    [[ "$i" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
+    frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
+    printf '\033[H%s\033[J' "$frame"            # Cursor oben links, Bild zeichnen, Rest darunter löschen
     k=""; read -r -s -n1 -t 3 k || true
     case "$k" in
       [1-9]) if [[ -n "${sess[$((k-1))]:-}" ]]; then
-               if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=${sess[$((k-1))]}"; return 0
-               else tmux attach -t "=${sess[$((k-1))]}"; fi
+               printf '%s' "$off"
+               if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=${sess[$((k-1))]}"; trap - INT; return 0
+               else tmux attach -t "=${sess[$((k-1))]}"; printf '%s' "$on"; fi
              fi ;;
-      q|Q|0) return 0 ;;
+      q|Q|0) printf '%s' "$off"; trap - INT; return 0 ;;
     esac
   done
 }
