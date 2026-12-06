@@ -119,7 +119,7 @@ CLAU_GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/cla
 CLAU_QQ_PLATZHALTER="http://quiteque.example:7077"
 CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_ROUTES CLAU_OWL_TOOLS
   CLAU_API CLAU_API_BIND CLAU_API_TOKEN CLAU_OFFLINE CLAU_LIST_MAX CLAU_TEAM_STATUS_URL CLAU_TEAM_SLOTS_121
-  CLAU_TMUX CLAU_OWL_BYPASS CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
+  CLAU_TMUX CLAU_OWL_BYPASS CLAU_SUDO CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
   CLAU_COMPACT_LLM CLAU_COMPACT_MODEL CLAU_COMPACT_MODE CLAU_PAPERLESS CLAU_TRACE CLAU_ESC CLAU_ESC_TARGET
   CLAU_MATLAB_SSH CLAU_MATLAB_PORT CLAU_MATLAB_KEY CLAU_MATLAB_LOG CLAU_MATLAB_SPICK CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
 declare -gA _GSNAP=()   # Stand der globalen Werte beim Laden: nur Geändertes wird später zurückgeschrieben
@@ -2396,6 +2396,31 @@ run_owl_via_claude() {
   trap - EXIT INT TERM
 }
 
+# sudo-Passwort einmal pro Session (CLAU_SUDO=1): wird nur an sudo gegeben, nicht gespeichert, das Modell sieht es nie.
+# Ein Hintergrundjob erneuert die sudo-Freigabe, solange die Session laeuft; danach sudo -k (Freigabe weg).
+SUDO_KEEP_PID=""
+_sudo_session_start() {
+  [[ "${CLAU_SUDO:-0}" == "1" ]] || return 0
+  _is_windows && return 0
+  [[ "$(id -u)" -ne 0 ]] || return 0
+  command -v sudo >/dev/null 2>&1 || { echo "sudo fehlt – Freigabe nicht moeglich." >&2; return 0; }
+  [[ -t 0 && -t 1 ]] || return 0
+  if sudo -n true 2>/dev/null || { echo "sudo-Passwort fuer diese Session (nur fuer sudo, wird nicht gespeichert):"; sudo -v; }; then
+    ( while sleep 50; do sudo -n -v 2>/dev/null || exit 0; done ) &
+    SUDO_KEEP_PID=$!
+    echo "sudo ist fuer diese Session freigegeben (endet mit der Session)."
+  else
+    echo "sudo-Passwort falsch oder abgebrochen – Session laeuft ohne sudo." >&2
+  fi
+}
+_sudo_session_ende() {
+  [[ -n "$SUDO_KEEP_PID" ]] || return 0
+  kill "$SUDO_KEEP_PID" 2>/dev/null || true
+  wait "$SUDO_KEEP_PID" 2>/dev/null || true
+  SUDO_KEEP_PID=""
+  sudo -k 2>/dev/null || true
+}
+
 # nano-claude-code über owlAPI-Proxy starten (interaktiv)
 # Gleiche Struktur wie run_owl_via_claude, aber nano statt claude:
 #  - ANTHROPIC_API_KEY=sk-owl (nicht sk-ant-), damit nano den Proxy nutzt
@@ -2518,6 +2543,7 @@ print((u + "/" + d["fork"]) if d.get("fork") and u else "")' "$_gi" 2>/dev/null)
   for _a in "$@"; do [[ "$_pv" == "--resume" ]] && { _rid="$_a"; break; }; _pv="$_a"; done
   local _nsn="" _nss="" _nsl=""
   { IFS= read -r _nsn; IFS= read -r _nss; IFS= read -r _nsl; } < <(_nano_session_info "$_rid")
+  _sudo_session_start
   NANO_SESSION_NAME="$_nsn" NANO_SESSION_START="$_nss" NANO_SESSION_LAST="$_nsl" \
   NANO_GITEA_URL="$gitea_url" NANO_GITEA_FORK_URL="$gitea_fork" \
   NANO_MCP_CONFIG="$mcp_file" \
@@ -2536,6 +2562,7 @@ print((u + "/" + d["fork"]) if d.get("fork") and u else "")' "$_gi" 2>/dev/null)
   ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" \
   ANTHROPIC_API_KEY="sk-owl" \
   "$NANO_BIN" --model "$nano_model" "${nano_perm_args[@]}" "${real_args[@]}" "${API_PROMPT_ARGS[@]}" || true
+  _sudo_session_ende
 
   [[ -n "$mcp_file" ]] && rm -f "$mcp_file"
   _kill_owl_proxy
@@ -2994,7 +3021,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_LIST_MAX CLAU_OWL_BYPASS)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -3147,6 +3174,7 @@ load_config() {
   # Sessions je Seite in den Session-Listen
   : "${CLAU_LIST_MAX:=50}"
   : "${CLAU_OWL_BYPASS:=1}"
+  : "${CLAU_SUDO:=0}"
   # Team-Modus (Teamleiter + Ausführer-Subagenten) und Fernsteuerung, Default aus
   : "${CLAU_TEAM:=0}"
   : "${CLAU_TEAM_LEAD_MODEL:=122}"
@@ -3613,6 +3641,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
+  CLAU_SUDO="0"                      1 = sudo-Passwort einmal pro Session abfragen (gilt bis Session-Ende, nicht gespeichert)
   CLAU_BACKEND="claude"               Harness (CLI): claude (Standard) | nano | opencode | atomic | pi
   CLAU_TIMEOUT_DEFAULT="1800000"     Default Bash-Timeout in ms (30 Min = 1800000)
   CLAU_TIMEOUT_MAX="7200000"         Max Bash-Timeout in ms (120 Min = 7200000)
@@ -3680,7 +3709,25 @@ normalize_model_name() {
   esac
 }
 
+# Claude-Kurznamen fuer Harnesses ohne Anthropic-Anmeldung (Qode, atomic, pi): die Abo-Modelle in QuiteQue.
+# Nie die "-api"-Varianten (Abrechnung pro Token). Ueberschreibbar: CLAU_ALIAS_SONNET=claude-sonnet-5-5 usw.
+_claude_alias_owl() {
+  case "$1" in
+    sonnet) echo "owl:${CLAU_ALIAS_SONNET:-claude-sonnet-5-5}" ;;
+    opus)   echo "owl:${CLAU_ALIAS_OPUS:-claude-opus-5-5}" ;;
+    haiku)  echo "owl:${CLAU_ALIAS_HAIKU:-claude-haiku-4-5}" ;;
+    fable)  echo "owl:${CLAU_ALIAS_FABLE:-claude-fable-5-1}" ;;
+    *) echo "$1" ;;
+  esac
+}
 effective_model() {
+  local _m; _m="$(_effective_model_roh)"
+  case "$(effective_backend)" in
+    nano|atomic|pi) _claude_alias_owl "$_m" ;;
+    *) echo "$_m" ;;
+  esac
+}
+_effective_model_roh() {
   if [[ -n "${CLI_MODEL_OVERRIDE:-}" ]]; then
     echo "$CLI_MODEL_OVERRIDE"
   elif team_active; then
@@ -4296,8 +4343,9 @@ choose_bot_settings() {
     echo "  5) Timeout          — $(( CLAU_TIMEOUT_DEFAULT / 60000 )) Min / $(( CLAU_TIMEOUT_MAX / 60000 )) Min"
     echo "  6) Durcharbeiten    — $([[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]] && echo "AN  (Stream-Wächter 30 Min, API-Timeout 60 Min, 10 Wiederholungen; nur Claude Code)" || echo "AUS (Claude-Code-Standardwerte)")"
     echo "  7) owl-Sessions als root ohne Prüfung — $([[ "${CLAU_OWL_BYPASS:-1}" == "1" ]] && echo "AN  (bei Autonomie 0: das Modell darf alles, keine Prüfung im Auto-Modus)" || echo "AUS (Auto-Modus prüft jede Aktion, über das lokale Modell: langsam, blockiert bei Fehlern)")"
+    echo "  8) sudo-Passwort pro Session — $([[ "${CLAU_SUDO:-0}" == "1" ]] && echo "AN  (Passwort wird beim Start einer Session einmal abgefragt, gilt bis zum Ende der Session)" || echo "AUS")"
     echo "  0) Zurück"
-    printf "Auswahl [0-7]: "
+    printf "Auswahl [0-8]: "
     read -r choice
     case "${choice:-0}" in
       1) choose_interaction_interactive ;;
@@ -4307,6 +4355,7 @@ choose_bot_settings() {
       5) choose_timeout_settings ;;
       6) if [[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]]; then CLAU_DURCHARBEITEN=0; else CLAU_DURCHARBEITEN=1; fi; save_config ;;
       7) if [[ "${CLAU_OWL_BYPASS:-1}" == "1" ]]; then CLAU_OWL_BYPASS=0; else CLAU_OWL_BYPASS=1; fi; save_config ;;
+      8) if [[ "${CLAU_SUDO:-0}" == "1" ]]; then CLAU_SUDO=0; else CLAU_SUDO=1; fi; save_config ;;
       0|"") break ;;
       *) echo "Ungültige Auswahl." ;;
     esac

@@ -49,5 +49,27 @@ class Adresse(unittest.TestCase):
         self.assertIn('u="$u:7077"', s)
 
 
+class Alias(unittest.TestCase):
+    def test_abo_modelle_nie_api(self):
+        f = funktion("_claude_alias_owl")
+        for k, v in (("sonnet", "owl:claude-sonnet-5-5"), ("opus", "owl:claude-opus-5-5"),
+                     ("haiku", "owl:claude-haiku-4-5"), ("fable", "owl:claude-fable-5-1"), ("owl:141", "owl:141")):
+            r = bash(f + "\n_claude_alias_owl " + k)
+            self.assertEqual(r.stdout.strip(), v)
+            self.assertNotIn("-api", r.stdout)
+
+    def test_nur_fuer_qode_atomic_pi(self):
+        code = "\n".join(funktion(n) for n in ("_claude_alias_owl", "effective_model"))
+        code += '\n_effective_model_roh() { echo sonnet; }\neffective_backend() { echo "$B"; }\neffective_model'
+        self.assertEqual(bash(code, B="nano").stdout.strip(), "owl:claude-sonnet-5-5")
+        self.assertEqual(bash(code, B="claude").stdout.strip(), "sonnet")
+
+
+class Sudo(unittest.TestCase):
+    def test_aus_tut_nichts(self):
+        code = "SUDO_KEEP_PID=''\n_is_windows() { return 1; }\n" + funktion("_sudo_session_start") + "\n_sudo_session_start; echo \"[$SUDO_KEEP_PID]\""
+        self.assertEqual(bash(code, CLAU_SUDO="0").stdout.strip(), "[]")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
