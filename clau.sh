@@ -6588,8 +6588,14 @@ choose_panel() {
     while IFS=$'\t' read -r tn row; do [[ -n "$tn" ]] && prow[$tn]="$row"; done \
       < <([[ "${#sess[@]}" -gt 0 ]] && python3 "$CLAU_DIR/clau_fortschritt.py" panels "${sess[@]}" 2>/dev/null || true)
     while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
+    # Speicher je Sitzung (Claude-Prozess + Kinder) und Systemzeile (CPU, RAM, Swap)
+    local -A ram=(); local pz_s pz_o pz_m pz_z pz_n sys=""
+    while IFS=$'\t' read -r pz_s pz_o pz_m pz_z pz_n; do [[ -n "$pz_s" ]] && ram["clau-$pz_s"]="$pz_m"; done \
+      < <([[ "${#sess[@]}" -gt 0 ]] && python3 "$CLAU_DIR/clau_proz.py" sitzungen "${sess[@]/#clau-/}" 2>/dev/null || true)
+    sys="$(python3 "$CLAU_DIR/clau_proz.py" zeile 2>/dev/null || true)"
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
-    frame+="$(printf '  %-3s %-9s %-12s %-20s %-10s %-26s %s' Nr Status Phase Name Modell Ordner "$(t clau.panel.progress)")${el}${nl}"
+    [[ -n "$sys" ]] && frame+="  ${sys}${el}${nl}"
+    frame+="$(printf '  %-3s %-9s %-12s %-20s %-10s %-6s %-26s %s' Nr Status Phase Name Modell RAM Ordner "$(t clau.panel.progress)")${el}${nl}"
     i=0
     for tn in "${sess[@]}"; do
       i=$((i+1))
@@ -6599,7 +6605,7 @@ choose_panel() {
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
-      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-10.10s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "$d" "$fort")${el}${nl}"
+      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-10.10s %-6.6s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$d" "$fort")${el}${nl}"
     done
     [[ "$i" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
     frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
@@ -6998,6 +7004,18 @@ _session_table() {
       < <(python3 "$CLAU_DIR/session_info.py" --status "$(_usage_dir)" "${ids[@]}" 2>/dev/null)
     [[ "${#anf[@]}" -gt 0 ]] && { st=1; nw=24; }
   fi
+  # Läuft ein Claude-Code-Prozess für die Sitzung (auch in einem anderen Terminal, nicht nur tmux)? Dazu sein Speicher.
+  local -A prz=(); local pr=0 pz_sid pz_ort pz_mem pz_zu pz_n
+  if [[ "${#ids[@]}" -gt 0 ]]; then
+    while IFS=$'\t' read -r pz_sid pz_ort pz_mem pz_zu pz_n; do
+      [[ -n "$pz_sid" ]] || continue
+      prz["$pz_sid"]="$([[ "$pz_ort" == tmux ]] && echo tmux || echo Term) $pz_mem"
+      # Sitzung nicht in clau-tmux: Zustand aus der Sitzungsdatei (busy/idle) statt vom Bildschirm
+      sn="$(_tmux_name "$pz_sid")"
+      [[ -n "${zst[$sn]:-}" ]] || zst["$sn"]="$([[ "$pz_zu" == arbeitet ]] && echo arbeitet || echo fertig)"
+    done < <(python3 "$CLAU_DIR/clau_proz.py" sitzungen "${ids[@]}" 2>/dev/null || true)
+    [[ "${#prz[@]}" -gt 0 ]] && { pr=1; st=1; nw=24; }
+  fi
   # Fortschritt (Aufgabenliste oder Selbstmeldung) nur für Sitzungen, die in tmux laufen; Spalte nur, wenn es welchen gibt
   local -A fort=(); local fs=0 fids=() fsid
   for l in "$@"; do
@@ -7019,7 +7037,7 @@ _session_table() {
     (( ${#name} + 2 > nmax )) && nmax=$(( ${#name} + 2 ))             # + "⧉ "
     fdisp="${cwd/#$HOME/\~}"; (( ${#fdisp} > fmax )) && fmax=${#fdisp}
   done
-  avail=$(( cols - 1 - 7 - 9 - 12 - 10 - 6 - (st == 1 ? 11 : 0) - (fs == 1 ? 12 : 0) ))
+  avail=$(( cols - 1 - 7 - 9 - 12 - 10 - 6 - (st == 1 ? 11 : 0) - (pr == 1 ? 11 : 0) - (fs == 1 ? 12 : 0) ))
   if [[ "$show_cwd" == "1" ]]; then
     nwant=$(( avail - 2 - (fmax < 10 ? fmax : 10) ))
   else
@@ -7030,6 +7048,7 @@ _session_table() {
   [[ "$show_cwd" == "1" ]] && fw=$(( avail - nw - 2 ))
   printf "  %3s  %s" "" "$(_pad_ell "Name" "$nw")"
   [[ "$st" == 1 ]] && printf " %-10s" "Status"
+  [[ "$pr" == 1 ]] && printf " %-10s" "Läuft"
   printf " %-8s %-11s %-9s %5s" "Harness" "Modell" "Zuletzt" "Tok"
   [[ "$fs" == 1 ]] && printf " %-11s" "Fortschritt"
   [[ "$show_cwd" == "1" ]] && printf "  %s" "Ordner"
@@ -7044,6 +7063,7 @@ _session_table() {
       if [[ -n "${anf[$sid]:-}" ]]; then printf " %s" "$(_pad "${anf[$sid]}" 10)"
       else printf " %s" "$(_pad "$(_state_label "${zst[$sn]:-}")" 10)"; fi
     fi
+    [[ "$pr" == 1 ]] && printf " %s" "$(_pad "${prz[$sid]:--}" 10)"
     printf " %s %s %s %5s" "$(_pad "$(_harness_label "$harness")" 8)" \
       "$(_pad "$(_model_label "$model")" 11)" "$(_pad "$(_rel_time "$epoch")" 9)" "$tok"
     [[ "$fs" == 1 ]] && printf " %s" "$(_pad "${fort[$sid]:--}" 11)"
