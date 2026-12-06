@@ -110,6 +110,8 @@ OWL_USER = clau_header.header_wert(os.environ.get("OWL_PROXY_USER"), "ccclau")
 # Zustand für die Anzeige in clau: queue (gesendet, noch keine Antwort-Header) · modell (Header da, noch
 # keine Ausgabe) · rechnet · ruht · proxy_fehler (Anfrage kam nicht raus bzw. Proxy-Ausnahme)
 STATUS_FILE = os.environ.get("OWL_STATUS_FILE", "")
+# Der Client (claude CLI) hat die Verbindung gekappt: geschlossen (BrokenPipe) oder zurückgesetzt (Reset), z.B. bei Esc
+CLIENT_WEG = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 _STATUS_LOCK = threading.Lock()
 
 
@@ -915,8 +917,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
         self._begonnen = self._proxy_fehler = False
         try:
             self._handle(req)
-        except (ConnectionResetError, BrokenPipeError) as e:
+        except CLIENT_WEG as e:
             log(f"  Client trennte Verbindung: {e!r}")
+            melde_status("ruht", modell=OWL_MODEL)     # sonst bliebe "rechnet" stehen, solange dieser Proxy lebt
         except Exception as e:
             # Ohne das sähe der Client nur eine abgerissene Verbindung und fragte endlos neu an
             import traceback
@@ -1364,7 +1367,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 f"{n_pings[0]} Pings, in={tr.input_tokens} out={tr.output_tokens} "
                 f"cached={tr.cached_tokens if tr.cached_tokens is not None else '?'} Tokens")
             log(f"  Messung (model={tr.target}): {messung(tr)}")
-        except BrokenPipeError:
+        except CLIENT_WEG:
             log(f"  Client trennte Verbindung nach {time.monotonic()-t0:.1f}s ({n_lines} Zeilen)")
             if ESC is not None:
                 ESC.melde("abbruch", f"nach {time.monotonic()-t0:.0f}s")
@@ -1395,7 +1398,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             with write_lock:
                 self.wfile.write(evt.encode())
                 self.wfile.flush()
-        except BrokenPipeError:
+        except CLIENT_WEG:
             pass
 
     def _stream_abort(self, tr, message, write_lock):
@@ -1434,7 +1437,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             with write_lock:
                 self.wfile.write("".join(evts).encode())
                 self.wfile.flush()
-        except BrokenPipeError:
+        except CLIENT_WEG:
             pass
 
     def _json(self, code, obj):
