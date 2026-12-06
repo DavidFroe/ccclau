@@ -4,6 +4,7 @@
   clau_fortschritt.py set <0-100> [text]   Selbstmeldung (Sitzung aus $CLAU_SPAWN_SID)
   clau_fortschritt.py lesen <id8|sid>      eine Zeile: "▓▓▓░░░░░ 3/8 (Text)" oder "▓▓░░░░░░ 25% (Text)" oder "-"
   clau_fortschritt.py panel <id8>          "<Modell>|<Fortschritt>" (für clau --panel)
+  clau_fortschritt.py kurz <id>...         "<id>\t<▓▓░░░ 40%>" je Sitzung mit Fortschritt (Sitzungsliste)
   clau_fortschritt.py json <id8|sid>       {"erledigt":3,"gesamt":8,"prozent":38,"text":"...","quelle":"todo|meldung"}
 
 Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldung. Die Prozentzahl der Selbstmeldung ist eine Schätzung des Modells.
@@ -89,7 +90,18 @@ def zeile(r):
     zahl = "%d/%d" % (r["erledigt"], r["gesamt"]) if r["quelle"] == "todo" else "%d%%" % r["prozent"]
     return "%s %s%s" % (balken(r["prozent"]), zahl, (" (%s)" % r["text"][:40]) if r["text"] else "")
 
+def kurz(r):
+    """Kompakt für Tabellen: "▓▓░░░ 40%" oder "▓▓░░░ 3/8"."""
+    zahl = "%d/%d" % (r["erledigt"], r["gesamt"]) if r["quelle"] == "todo" else "%d%%" % r["prozent"]
+    return "%s %s" % (balken(r["prozent"], 5), zahl)
+
 def main(a):
+    if len(a) >= 2 and a[0] == "kurz":           # "<id>\t<kurz>" je Sitzung mit Fortschritt (für die Sitzungsliste)
+        for k in a[1:]:
+            r = ermitteln(k)
+            if r:
+                print("%s\t%s" % (k, kurz(r)))
+        return 0
     if len(a) == 2 and a[0] == "panel":          # "<modell>|<fortschritt>" für das Panel
         print("%s|%s" % (modell(a[1]), zeile(ermitteln(a[1]))))
         return 0

@@ -6916,6 +6916,18 @@ _session_table() {
       < <(python3 "$CLAU_DIR/session_info.py" --status "$(_usage_dir)" "${ids[@]}" 2>/dev/null)
     [[ "${#anf[@]}" -gt 0 ]] && { st=1; nw=24; }
   fi
+  # Fortschritt (Aufgabenliste oder Selbstmeldung) nur für Sitzungen, die in tmux laufen; Spalte nur, wenn es welchen gibt
+  local -A fort=(); local fs=0 fids=() fsid
+  for l in "$@"; do
+    IFS=$'\x1f' read -r _ _ fsid _ <<< "$l"
+    sn="$(_tmux_name "$fsid")"
+    [[ "$tm" == *" $sn "* ]] && fids+=("$fsid")
+  done
+  if [[ "${#fids[@]}" -gt 0 ]]; then
+    while IFS=$'\t' read -r k_ v_; do [[ -n "$k_" ]] && fort["$k_"]="$v_"; done \
+      < <(python3 "$CLAU_DIR/clau_fortschritt.py" kurz "${fids[@]}" 2>/dev/null || true)
+    [[ "${#fort[@]}" -gt 0 ]] && fs=1
+  fi
   # Namensspalte passt sich dem Terminal an: bei breitem Fenster stehen die Namen ganz da, bei schmalem bleibt es wie bisher.
   # Der Ordner bekommt den Rest (mindestens 10 Zeichen), ist er länger, steht sein Ende mit … davor.
   local cols avail nmax=0 fmax=0 fdisp fw=0 nwant
@@ -6925,7 +6937,7 @@ _session_table() {
     (( ${#name} + 2 > nmax )) && nmax=$(( ${#name} + 2 ))             # + "⧉ "
     fdisp="${cwd/#$HOME/\~}"; (( ${#fdisp} > fmax )) && fmax=${#fdisp}
   done
-  avail=$(( cols - 1 - 7 - 9 - 12 - 10 - 6 - (st == 1 ? 11 : 0) ))
+  avail=$(( cols - 1 - 7 - 9 - 12 - 10 - 6 - (st == 1 ? 11 : 0) - (fs == 1 ? 12 : 0) ))
   if [[ "$show_cwd" == "1" ]]; then
     nwant=$(( avail - 2 - (fmax < 10 ? fmax : 10) ))
   else
@@ -6937,6 +6949,7 @@ _session_table() {
   printf "  %3s  %s" "" "$(_pad_ell "Name" "$nw")"
   [[ "$st" == 1 ]] && printf " %-10s" "Status"
   printf " %-8s %-11s %-9s %5s" "Harness" "Modell" "Zuletzt" "Tok"
+  [[ "$fs" == 1 ]] && printf " %-11s" "Fortschritt"
   [[ "$show_cwd" == "1" ]] && printf "  %s" "Ordner"
   echo
   for l in "$@"; do
@@ -6951,6 +6964,7 @@ _session_table() {
     fi
     printf " %s %s %s %5s" "$(_pad "$(_harness_label "$harness")" 8)" \
       "$(_pad "$(_model_label "$model")" 11)" "$(_pad "$(_rel_time "$epoch")" 9)" "$tok"
+    [[ "$fs" == 1 ]] && printf " %s" "$(_pad "${fort[$sid]:--}" 11)"
     if [[ "$show_cwd" == "1" ]]; then
       fdisp="${cwd/#$HOME/\~}"
       (( fw >= 10 && ${#fdisp} > fw )) && fdisp="…${fdisp: -$((fw-1))}"

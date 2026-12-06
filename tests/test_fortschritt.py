@@ -36,6 +36,8 @@ try:
                       {"content": "c", "status": "in_progress", "activeForm": "Teste c"}, {"content": "d", "status": "pending"}]))
     out = run("lesen", "abcd1234").stdout
     pruefe("Aufgabenliste hat Vorrang: 2/4", "2/4" in out and "Teste c" in out, out)
+    k = run("kurz", "abcd1234-0000", "unbekannt").stdout.splitlines()
+    pruefe("kurz: eine Zeile, nur Sitzungen mit Fortschritt", len(k) == 1 and k[0].endswith("\t▓▓░░░ 2/4"), k)
     j = json.loads(run("json", "abcd1234").stdout)
     pruefe("json: Quelle todo, 50%", j["quelle"] == "todo" and j["prozent"] == 50, j)
 finally:
