@@ -1,3 +1,7 @@
+---
+rechte: lesen
+beschreibung: Bugs und Änderungswünsche aus der INBOX geordnet in den Bugtracker eintragen und verteilen.
+---
 # Subagent: Triage (Bugtracker verwalten und verteilen)
 
 ## Ziel

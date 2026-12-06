@@ -1,3 +1,7 @@
+---
+rechte: schreiben
+beschreibung: README, QUITEQUE_HINT und Hilfetexte mit dem Code abgleichen.
+---
 # Subagent: Dokumentation nachziehen
 
 ## Ziel

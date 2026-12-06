@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""clau --overlord / --overlord-agent: Wegwerf-HOME, eigener tmux-Socket, Attrappe für ssh + clau.
+Keine echten Rechner. Gegenstelle läuft lokal; der SSH-Pfad wird über ein Fake-ssh-Skript
+(das den Remote-Befehl lokal ausführt) und einen clau-Shim geprüft."""
+import json, os, shutil, subprocess, sys, tempfile, time, uuid
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HIER)
+CLAU = os.path.join(ROOT, "clau.sh")
+PY = os.path.join(ROOT, "overlord.py")
+MCP = os.path.join(ROOT, "overlord_mcp.py")
+fehler = []
+
+def pruefe(name, ok, info=""):
+    print(("ok   " if ok else "FEHLER ") + name + ((" – " + str(info)[:300]) if (info and not ok) else ""))
+    if not ok:
+        fehler.append(name)
+
+def run(cmd, env, cwd=None, inp=None, timeout=60):
+    return subprocess.run(cmd, env=env, cwd=cwd, input=inp, capture_output=True, text=True, timeout=timeout)
+
+T = tempfile.mkdtemp(prefix="ov")
+S = tempfile.mkdtemp(prefix="ovs", dir="/tmp")          # kurzer Pfad: Unix-Socket-Limit
+home, bin_, proj = (os.path.join(T, x) for x in ("home", "bin", "proj"))
+for d in (home, bin_, proj):
+    os.makedirs(d)
+cfg = os.path.join(T, "overlord.json")
+logf = os.path.join(T, "overlord.log")
+spawnlog = os.path.join(T, "spawn_args.txt")
+env = dict(os.environ, HOME=home, TMUX_TMPDIR=S,
+           OVERLORD_CONFIG=cfg, OVERLORD_LOG=logf, OVERLORD_SSH_DIR=os.path.join(home, ".ssh"),
+           PATH=bin_ + os.pathsep + os.environ["PATH"])
+env.pop("TMUX", None)
+
+# clau-Shim: --overlord-agent → echtes clau.sh (Gegenstelle), --spawn → aufzeichnen + Session-ID
+open(os.path.join(bin_, "clau"), "w").write(
+    '#!/bin/bash\n'
+    'if [ "$1" = "--overlord-agent" ]; then exec bash %s "$@"; fi\n'
+    'if [ "$1" = "--spawn" ]; then echo "ARGS: $*" >> %s; echo "Session: %s"; exit 0; fi\n'
+    'exec bash %s "$@"\n' % (CLAU, spawnlog, uuid.uuid4().hex, CLAU))
+os.chmod(os.path.join(bin_, "clau"), 0o755)
+# Fake ssh: führt das letzte Argument (den Remote-Befehl) lokal aus
+open(os.path.join(bin_, "ssh"), "w").write('#!/bin/bash\nbash -c "${@: -1}"\n')
+os.chmod(os.path.join(bin_, "ssh"), 0o755)
+
+def ov(*a):   # python3 overlord.py ...
+    return run([sys.executable, PY, *a], env)
+def clau(*a): # bash clau.sh ...
+    return run(["bash", CLAU, *a], env, cwd=proj)
+
+try:
+    # ── Baustein 1: Rechnerliste ─────────────────────────────────────────────
+    r = ov("add", "arbeitsplatz", "user@example", "--beschreibung", "Workstation")
+    pruefe("add erzeugt Eintrag + Schlüssel", r.returncode == 0 and "✓" in r.stdout
+           and os.path.exists(os.path.join(home, ".ssh", "clau_overlord_arbeitsplatz")), r.stdout + r.stderr)
+    pruefe("add zeigt öffentlichen Teil", "ssh-ed25519" in r.stdout, r.stdout)
+    pruefe("add zeigt ssh-copy-id-Hinweis (Bestätigung)", "ssh-copy-id" in r.stdout, r.stdout)
+    ov("add", "server", "root@example")
+    r = ov("list")
+    pruefe("list zeigt beide Rechner", "arbeitsplatz" in r.stdout and "server" in r.stdout and "Workstation" in r.stdout, r.stdout)
+    r = ov("list", "--json")
+    pruefe("list --json ist gültiges JSON", r.returncode == 0 and "arbeitsplatz" in json.loads(r.stdout), r.stdout)
+    r = ov("authline", "arbeitsplatz")
+    pruefe("authline enthält command=…--overlord-agent,restrict + Schlüssel",
+           'command="' in r.stdout and "--overlord-agent" in r.stdout and "restrict" in r.stdout
+           and "ssh-ed25519" in r.stdout, r.stdout)
+    r = ov("remove", "server")
+    pruefe("remove entfernt Rechner", r.returncode == 0 and "server" not in ov("list").stdout, r.stdout)
+
+    # ── Baustein 3: Gegenstelle (direkt, eigener tmux-Socket) ────────────────
+    r = ov("agent", "status", "{}")
+    d = json.loads(r.stdout)
+    pruefe("agent status → ok + Felder", d.get("ok") and "clau" in d and "sessions" in d and "tmux" in d, r.stdout)
+    r = ov("agent", "sessions", "{}")
+    pruefe("agent sessions → ok", json.loads(r.stdout).get("ok") is True, r.stdout)
+    pruefe("agent: unbekannter Befehl abgelehnt",
+           ov("agent", "bosh", "{}").returncode != 0 and "nicht erlaubt" in ov("agent", "bosh", "{}").stdout)
+    pruefe("agent: schlechtes JSON abgelehnt",
+           "JSON" in ov("agent", "status", "kram").stdout and ov("agent", "status", "kram").returncode != 0)
+    pruefe("agent lesen ohne sitzung → Fehler",
+           json.loads(ov("agent", "lesen", "{}").stdout).get("ok") is False)
+    pruefe("agent stop ohne sitzung → Fehler",
+           json.loads(ov("agent", "stop", "{}").stdout).get("ok") is False)
+
+    # ── Baustein 3: spawn delegiert an clau --spawn (Attrappe) ───────────────
+    cl = env.copy(); cl["CLAU_BIN"] = os.path.join(bin_, "clau")
+    r = run([sys.executable, PY, "agent", "spawn",
+            json.dumps({"auftrag": "Test", "ordner": proj, "name": "demo"})], cl)
+    d = json.loads(r.stdout)
+    spawned = open(spawnlog).read() if os.path.exists(spawnlog) else ""
+    pruefe("agent spawn → ok + Session-ID", d.get("ok") and "session" in d, r.stdout)
+    pruefe("agent spawn baut clau --spawn korrekt", "--spawn" in spawned and "--name demo" in spawned
+           and proj in spawned and "Test" in spawned, spawned)
+
+    # ── SSH-Pfad über Fake-ssh + clau-Shim ────────────────────────────────────
+    r = clau("--overlord", "test", "arbeitsplatz")
+    pruefe("clau --overlord test → erreichbar", r.returncode == 0 and "erreichbar" in r.stdout, r.stdout + r.stderr)
+    r = clau("--overlord", "status-all")
+    pruefe("clau --overlord status-all → Tabelle mit Rechner", "arbeitsplatz" in r.stdout and "erreichbar" in r.stdout, r.stdout)
+    r = clau("--overlord", "run", "arbeitsplatz", "sessions", "{}")
+    pruefe("clau --overlord run sessions → JSON ok", r.returncode == 0 and json.loads(r.stdout).get("ok") is True, r.stdout)
+    r = clau("--overlord", "run", "arbeitsplatz", "bosh", "{}")
+    pruefe("clau --overlord run: fremder Befehl abgelehnt", r.returncode != 0 and "nicht erlaubt" in r.stdout, r.stdout)
+    pruefe("Protokolldatei wird geschrieben", os.path.exists(logf) and "arbeitsplatz" in open(logf).read(),
+           open(logf).read() if os.path.exists(logf) else "fehlend")
+
+    # ── Baustein 4: MCP-Server ────────────────────────────────────────────────
+    def mcp(*methods_args):
+        lines = "".join(json.dumps(m) + "\n" for m in methods_args)
+        return run([sys.executable, MCP], env, inp=lines)
+    r = mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    out = [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+    tools = {t["name"] for t in out[1]["result"]["tools"]}
+    pruefe("MCP initialize + tools/list", out[0].get("result", {}).get("serverInfo", {}).get("name") == "overlord", r.stdout)
+    erwartet = {"rechner_liste", "rechner_status", "sitzungen", "starten", "senden", "lesen", "stoppen", "aktualisieren"}
+    pruefe("MCP hat alle 8 Werkzeuge", erwartet <= tools, str(tools))
+    r = mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "rechner_liste", "arguments": {}}})
+    pruefe("MCP rechner_liste liefert Konfig", "arbeitsplatz" in r.stdout, r.stdout)
+    r = mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "rechner_status", "arguments": {}}})
+    pruefe("MCP rechner_status (alle) parallel", "arbeitsplatz" in r.stdout and "ok" in r.stdout, r.stdout)
+finally:
+    sock = os.path.join(S, "tmux-%d" % os.getuid(), "default")
+    subprocess.run(["tmux", "-S", sock, "kill-server"], capture_output=True)
+    shutil.rmtree(T, ignore_errors=True); shutil.rmtree(S, ignore_errors=True)
+
+print("\n%d Fehler" % len(fehler) if fehler else "\nalle ok")
+sys.exit(1 if fehler else 0)

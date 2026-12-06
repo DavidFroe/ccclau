@@ -1,0 +1,10 @@
+{
+  "name": "picogk",
+  "titel": "PicoGK Voxel-CAD (Docker, nur owl-Modelle)",
+  "schalter": "CLAU_PICOGK",
+  "standard": "0",
+  "mcp": "picogk_mcp.py",
+  "nur_owl": true,
+  "konfig": ["CLAU_PICOGK_ROOT"],
+  "dienst": null
+}

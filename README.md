@@ -566,6 +566,51 @@ curl -s -XPOST localhost:7010/sessions/planer/nachricht -d '{"text":"Fasse PLAN.
 curl -s -H "Authorization: Bearer $TOKEN" http://vm:7010/status     # mit Token
 ```
 
+## Mehrere Rechner verwalten (`clau --overlord`)
+
+Eine übergeordnete clau-Sitzung (der **Overlord**) steuert mehrere clau-Systeme auf anderen
+Rechnern (Workstation, Server, …) per SSH mit Schlüssel. Jeder Rechner läuft eine **Gegenstelle**
+(`clau --overlord-agent`) mit fester Befehlsmenge — kein freies `bash`. Der Overlord bekommt die
+Gegenstelle als MCP, kann also Rechner direkt ansprechen und mehrere parallel abfragen.
+
+```bash
+clau --overlord add <name> <ssh-ziel> [--beschreibung …]   # Rechner anlegen, eigenen ed25519-Schlüssel erzeugen
+clau --overlord list [--json]                              # Rechnerliste
+clau --overlord remove <name>                              # Rechner entfernen
+clau --overlord test <name>                                # Erreichbarkeit prüfen (status)
+clau --overlord status-all [--json]                        # Status aller Rechner parallel (Zeitlimit je Rechner)
+clau --overlord authline <name>                            # authorized_keys-Zeile (command=…,restrict) für die Gegenstelle
+clau --overlord run <name> <befehl> '<json>' [--timeout N] # Befehl an die Gegenstelle (nur feste Menge)
+clau --overlord                                            # Overlord-Sitzung starten (Übersicht + MCP)
+```
+
+**Einrichtung je Rechner** (Schlüssel nur mit Bestätigung des Menschen übertragen):
+1. `clau --overlord add arbeitsplatz user@example` erzeugt `~/.ssh/clau_overlord_arbeitsplatz`
+   und zeigt den öffentlichen Teil + den `ssh-copy-id`-Befehl. Den Schlüssel **erst übertragen,
+   wenn der Mensch zustimmt** (kein automatischer Upload).
+2. Auf dem Ziel die `authorized_keys`-Zeile setzen: `clau --overlord authline arbeitsplatz`
+   liefert `command="<clau> --overlord-agent",restrict <schlüssel>` — so kann dieser Schlüssel
+   nur die Gegenstelle ausführen, nichts Freies.
+3. `clau --overlord test arbeitsplatz` bestätigt die Verbindung.
+
+**Gegenstelle** (`clau --overlord-agent <befehl> '<json>'`, JSON-Ausgabe, feste Menge):
+`status` (clau-Version/Revision/tmux/Sessions), `sessions` (clau-tmux-Sitzungen + Ordner),
+`spawn` (neuen Auftrag via `clau --spawn` starten), `send` (Text in Sitzung), `lesen` (letzte
+Zeilen), `stop` (Sitzung beenden), `update` (`git pull --ff-only`). Unbekannte Befehle und
+ungültiges JSON werden abgelehnt.
+
+**MCP-Werkzeuge** (in der Overlord-Sitzung verfügbar): `rechner_liste`, `rechner_status`
+(ohne `name` = alle parallel), `sitzungen`, `starten`, `senden`, `lesen`, `stoppen`,
+`aktualisieren`.
+
+**Sicherheit:** nur Schlüsselanmeldung (BatchMode, kein Passwort in Befehl/Log), eigener
+Schlüssel je Rechner, feste Befehlsmenge auf der Gegenstelle, Namen/Pfade nie ungeprüft in eine
+Shell (Allowlist + `shlex.quote`). Jeder Fernaufruf wird mit Zeit, Rechner und Befehl — **ohne
+Auftragstexte** — unter `~/.cache/clau/overlord.log` protokolliert. Zerstörende Aktionen
+(`stoppen`, `aktualisieren`, Löschen) erfolgen erst nach Bestätigung des Menschen in der
+Overlord-Sitzung. Konfiguration unter `~/.config/clau/overlord.json`; keine echten Hostnamen
+im Repo (nur `*.example`).
+
 ## Python-GUI (`clau --gui`)
 
 Grafisches Steuerpanel (tkinter, nur Standardbibliothek) als Alternative zum Terminal-Menü.
@@ -623,6 +668,49 @@ claude mcp add clau-delegate -- python3 /pfad/zu/clau_delegate_mcp.py   # als Un
 ```
 
 Pro Modell läuft ein Job gleichzeitig, weitere warten (`wartet_auf_slot`). Details: Kopf von `clau_delegate.py`.
+
+## Subagenten (`clau --spawn`, MCP `clau_spawn_mcp.py`)
+
+Eigene Claude-Code-Sitzung in tmux starten, **fertig bei clau angemeldet**, mit Auftrag, Modell und Denktiefe — für einen
+Hauptagenten, der Arbeit abgibt, oder zum manuellen Starten. Die Sitzung heißt `clau-<id8>`, wird fixiert, das Modell
+gemerkt und die Ordner-Vertrauensfrage vorab bestätigt; der Auftrag geht als Startargument mit (kein `send-keys`).
+
+```bash
+clau --spawn --name <name> [-m owl:141] [--effort low|medium|high|max] [-f <ordner>] \
+       (-p "<Auftrag>" | --prompt-file <datei> | --agent <vorlage>)
+clau --spawn-list                 # laufende Subagenten + Status (Modell, Phase, Fortschritt)
+clau --spawn-stop <name|id8>      # beenden
+```
+
+`--agent <vorlage>` nimmt eine Vorlage aus `subagenten/subagent_<vorlage>.md` (oder `team/agents/`): der Auftrag wird daraus
+zusammengesetzt und die passende Auftragsdatei `tracker/auftraege/<vorlage>-<datum>.md` mitgenommen. Modell 141 bedient nur
+eine Sitzung gleichzeitig — `--spawn` warnt und nennt Ausweichmodelle.
+
+**Vorlagen-Katalog (MCP `spawn`):** Das MCP-Werkzeug `spawn` (Menü `x` → 8, `CLAU_SPAWN_MCP=1`) macht Vorlagen für einen
+Hauptagenten auffind- und startbar:
+
+- `agenten_liste` — alle Vorlagen mit Name, Titel, Kurzbeschreibung, Herkunft und Standardwerten; Fremdvorlagen
+  (`subagenten/vorlagen/`) und Personas (`personas/`) getrennt als „vorlage" bzw. „persona" mit Lizenz-Hinweis.
+- `starten` — wie `clau --spawn --agent`; ohne Auftragsdatei und mit `auftrag`-Text: „Lies … und führe diese Aufgabe aus: …".
+- `liste` / `status` / `stopp` — wie die CLI-Befehle.
+- `vorlage_anlegen` — neue `subagent_<name>.md` nach Standardgerüst (Ziel, Regeln, Prüfung, Abgabe); Namen nur `[a-z0-9_]`,
+  keine Überschreibung ohne Bestätigung.
+
+**Kopfzeile (Frontmatter)** in einer Vorlage liefert Standardwerte, die nur greifen, wenn die Option nicht explizit gesetzt
+wurde (Befehlszeile geht immer vor):
+
+```
+---
+modell: owl:141
+effort: low
+mcp: paperless          # Werkzeuge nur für diese eine Sitzung (nicht die Verzeichnis-Einstellung)
+rechte: lesen           # lesen | schreiben | bypass — vorerst als Hinweis in den Auftrag
+beschreibung: …
+---
+```
+
+`mcp:` schaltet die genannten Werkzeuge über den Mechanismus „Tools/MCP nur für EINE Session" ein (Eintrag `tools` in
+`.clau-session-meta.json`), das Verzeichnis bleibt unverändert.
 
 ## Optionale Werkzeuge: MATLAB, SolidCraft und PicoGK (Default aus)
 

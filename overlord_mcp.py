@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""overlord_mcp.py — MCP-Server (stdio): clau-Systeme auf anderen Rechnern per SSH steuern.
+Dünner Aufsatz auf overlord.py (Rechnerliste, Schlüssel, SSH, Gegenstelle).
+Werkzeuge: rechner_liste, rechner_status, sitzungen, starten, senden, lesen, stoppen, aktualisieren.
+Mehrere Rechner parallel abfragen (Zeitlimit je Rechner). Zerstörende Aktionen (stoppen,
+aktualisieren) meldet das Tool, die Bestätigung des Menschen erfolgt in der Overlord-Sitzung."""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import overlord  # noqa: E402
+
+STR = {"type": "string"}
+INT = {"type": "integer"}
+TOOLS = [
+    ("rechner_liste", "Alle konfigurierten Rechner (Name, SSH-Ziel, Beschreibung).", {}, []),
+    ("rechner_status", "Status eines Rechners (clau-Version, Revision, tmux, Sessions). Ohne name: alle parallel (Zeitlimit je Rechner).",
+     {"name": STR}, []),
+    ("sitzungen", "Liste der clau-tmux-Sitzungen auf einem Rechner (Name + Ordner).", {"name": STR}, ["name"]),
+    ("starten", "Neuen clau-Auftrag auf einem Rechner starten (tmux-Subagent). Gibt Session-ID zurück.",
+     {"name": STR, "auftrag": STR, "modell": STR, "effort": STR, "ordner": STR}, ["name", "auftrag"]),
+    ("senden", "Text an eine laufende Sitzung auf einem Rechner senden.",
+     {"name": STR, "sitzung": STR, "text": STR}, ["name", "sitzung", "text"]),
+    ("lesen", "Letzte Zeilen einer Sitzung auf einem Rechner lesen.",
+     {"name": STR, "sitzung": STR, "zeilen": INT}, ["name", "sitzung"]),
+    ("stoppen", "Sitzung auf einem Rechner beenden (ZERSTÖREND — vorher vom Menschen bestätigen).",
+     {"name": STR, "sitzung": STR}, ["name", "sitzung"]),
+    ("aktualisieren", "clau auf einem Rechner aktualisieren (git pull, ZERSTÖREND — vorher bestätigen).",
+     {"name": STR}, ["name"]),
+]
+
+ZEITLIMITE = {"status": 10, "sessions": 10, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150}
+
+
+def _ein(name, befehl, args):
+    ok, obj = overlord.run_remote(name, befehl, args, timeout=ZEITLIMITE.get(befehl, 20))
+    return json.dumps(obj, ensure_ascii=False, indent=1), (not ok) or (not obj.get("ok", True))
+
+
+def run(name, a):
+    if name == "rechner_liste":
+        d = overlord.load()
+        return json.dumps(d, ensure_ascii=False, indent=1), False
+    if name == "rechner_status":
+        if a.get("name"):
+            return _ein(a["name"], "status", {})
+        res = overlord.status_parallel(list(overlord.load()), timeout=8)
+        return json.dumps({n: o for n, o in res.items()}, ensure_ascii=False, indent=1), False
+    if name == "sitzungen":
+        return _ein(a["name"], "sessions", {})
+    if name == "starten":
+        args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "name") if a.get(k)}
+        return _ein(a["name"], "spawn", args)
+    if name == "senden":
+        return _ein(a["name"], "send", {"sitzung": a["sitzung"], "text": a["text"]})
+    if name == "lesen":
+        return _ein(a["name"], "lesen", {"sitzung": a["sitzung"], "zeilen": int(a.get("zeilen") or 50)})
+    if name == "stoppen":
+        return _ein(a["name"], "stop", {"sitzung": a["sitzung"]})
+    if name == "aktualisieren":
+        return _ein(a["name"], "update", {})
+    return f"Unbekanntes Werkzeug: {name}", True
+
+
+def reply(i, res=None, err=None):
+    m = {"jsonrpc": "2.0", "id": i}
+    m["error" if err else "result"] = err or res
+    sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+for line in sys.stdin:
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    m, i = r.get("method"), r.get("id")
+    if m == "initialize":
+        reply(i, {"protocolVersion": r["params"].get("protocolVersion", "2024-11-05"),
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "overlord", "version": "1.0"}})
+    elif m == "tools/list":
+        reply(i, {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": req}}
+                            for n, d, p, req in TOOLS]})
+    elif m == "tools/call":
+        try:
+            txt, bad = run(r["params"]["name"], r["params"].get("arguments") or {})
+        except Exception as e:
+            txt, bad = f"Fehler: {e!r}", True
+        reply(i, {"content": [{"type": "text", "text": txt}], "isError": bad})
+    elif i is not None:
+        reply(i, err={"code": -32601, "message": "unbekannt"})

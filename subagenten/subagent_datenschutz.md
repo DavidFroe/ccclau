@@ -1,3 +1,7 @@
+---
+rechte: lesen
+beschreibung: Repos auf versehentlich veröffentlichte Geheimnisse und private Daten durchsehen und melden.
+---
 # Subagent: Datenschutz (Repo-Hygiene)
 
 ## Ziel

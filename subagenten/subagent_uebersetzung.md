@@ -1,3 +1,7 @@
+---
+rechte: schreiben
+beschreibung: UI-Texte in locales/<lang>.json übersetzen und abgleichen.
+---
 # Subagent: Übersetzung
 
 ## Ziel

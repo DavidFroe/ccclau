@@ -1,3 +1,7 @@
+---
+rechte: schreiben
+beschreibung: Ungetesteten Code in einer echten Umgebung prüfen und Fehler melden.
+---
 # Subagent: Tests (Ungetestetes prüfen)
 
 ## Ziel

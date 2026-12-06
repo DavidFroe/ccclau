@@ -21,12 +21,15 @@ for d in (home, bin_, os.path.join(proj, "subagenten"), os.path.join(proj, "trac
     os.makedirs(d)
 open(os.path.join(proj, "subagenten", "subagent_demo.md"), "w").write("# x\n")
 open(os.path.join(proj, "tracker", "auftraege", "demo-2026-12-06.md"), "w").write("# a\n")
+# Vorlage mit Frontmatter: Standardwerte Modell/Effort + mcp je Sitzung
+open(os.path.join(proj, "subagenten", "subagent_fm.md"), "w").write(
+    "---\nmodell: sonnet\neffort: high\nmcp: paperless\nrechte: lesen\n---\n# Subagent: FM\n\n## Ziel\nTest.\n")
 open(os.path.join(home, ".claude.json"), "w").write("{}")
 argsf = os.path.join(T, "args.txt")
 fake = os.path.join(bin_, "claude")
 open(fake, "w").write('#!/bin/bash\necho "ARGS: $*" > %s\nsleep 120\n' % argsf)
 os.chmod(fake, 0o755)
-env = dict(os.environ, HOME=home, TMUX_TMPDIR=S, PATH=bin_ + os.pathsep + os.environ["PATH"])
+env = dict(os.environ, HOME=home, TMUX_TMPDIR=S, PATH=bin_ + os.pathsep + os.environ["PATH"], CLAU_UPDATE_CHECK="0")
 env.pop("TMUX", None)
 
 def clau(*a):
@@ -50,10 +53,34 @@ try:
     pruefe("Ordner-Vertrauen gesetzt", json.load(open(os.path.join(home, ".claude.json")))["projects"][proj]["hasTrustDialogAccepted"])
     l = clau("--spawn-list").stdout
     pruefe("Liste zeigt clau-<id8> und Name", "clau-" + sid[:8] in l and "Demo" in l, l)
+    # Frontmatter-Standardwerte: Modell/Effort aus Kopfzeile, mcp nur für diese Sitzung
+    r2 = clau("--spawn", "--name", "FM", "--agent", "fm")
+    sid2 = next((l.split()[1] for l in r2.stdout.splitlines() if l.strip().startswith("Session:")), "")
+    pruefe("fm spawn gibt Session-ID aus", r2.returncode == 0 and len(sid2) == 36, r2.stdout + r2.stderr)
+    for _ in range(40):
+        if os.path.exists(argsf) and "sonnet" in open(argsf).read(): break
+        time.sleep(0.25)
+    a2 = open(argsf).read() if os.path.exists(argsf) else ""
+    pruefe("fm Standardmodell sonnet (aus Kopfzeile)", "sonnet" in a2, a2)
+    pruefe("fm Standard-Effort high (aus Kopfzeile)", "--effort high" in a2, a2)
+    m2 = {}
+    for f in glob.glob(os.path.join(home, ".claude", "projects", "*", ".clau-session-meta.json")):
+        m2 = json.load(open(f))
+    e2 = m2.get(sid2) or {}
+    pruefe("mcp: setzt nur Sitzungswerkzeuge (tools in Meta)", (e2.get("tools") or {}).get("CLAU_PAPERLESS") == "1", str(e2))
+    # Override: explizit gesetztes Modell geht vor der Frontmatter
+    r3 = clau("--spawn", "--name", "FMov", "--agent", "fm", "-m", "haiku")
+    sid3 = next((l.split()[1] for l in r3.stdout.splitlines() if l.strip().startswith("Session:")), "")
+    for _ in range(40):
+        if os.path.exists(argsf) and "haiku" in open(argsf).read() and "sonnet" not in open(argsf).read(): break
+        time.sleep(0.25)
+    a3 = open(argsf).read() if os.path.exists(argsf) else ""
+    pruefe("Override: -m haiku geht vor Frontmatter", "haiku" in a3 and "sonnet" not in a3, a3)
     pruefe("Fehler ohne Auftrag", clau("--spawn", "--name", "x").returncode != 0)
     pruefe("Fehler bei unbekanntem Agent", clau("--spawn", "--agent", "nix").returncode != 0)
     pruefe("stop unbekannt → Fehler", clau("--spawn-stop", "gibtsnicht").returncode != 0)
     pruefe("stop nach Name", clau("--spawn-stop", "Demo").returncode == 0)
+    clau("--spawn-stop", "FM"); clau("--spawn-stop", "FMov")
     pruefe("danach keine Sitzung", "Keine clau-tmux-Sitzungen" in clau("--spawn-list").stdout)
 finally:
     subprocess.run(["tmux", "-S", os.path.join(S, "tmux-%d" % os.getuid(), "default"), "kill-server"], capture_output=True)

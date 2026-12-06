@@ -1,3 +1,7 @@
+---
+rechte: lesen
+beschreibung: Unabhängige Durchsicht der letzten Commits auf Fehler.
+---
 # Subagent: Review
 
 ## Ziel

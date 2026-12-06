@@ -115,15 +115,15 @@ def build_args(spec, jid, work):
     if lim.get("budget_usd"):
         a += ["--max-budget-usd", str(lim["budget_usd"])]
     mcp = list(spec.get("mcp_server") or [])
-    if spec.get("matlab"):  # optional: MATLAB-MCP (matlab_mcp.py); Kennung = Job-ID
+    if spec.get("matlab"):  # optional: MATLAB-MCP (plugins/matlab/matlab_mcp.py); Kennung = Job-ID
         mcp.append({"name": "matlab", "command": sys.executable,
-                    "args": [os.path.join(HERE, "matlab_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
-    if spec.get("solidcraft"):  # optional: SolidCraft-Brücke (solidcraft_mcp.py)
+                    "args": [os.path.join(HERE, "plugins", "matlab", "matlab_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
+    if spec.get("solidcraft"):  # optional: SolidCraft-Brücke (plugins/solidcraft/solidcraft_mcp.py)
         mcp.append({"name": "solidcraft", "command": sys.executable,
-                    "args": [os.path.join(HERE, "solidcraft_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
-    if spec.get("picogk"):  # optional: PicoGK-Voxel-CAD (picogk_mcp.py)
+                    "args": [os.path.join(HERE, "plugins", "solidcraft", "solidcraft_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
+    if spec.get("picogk"):  # optional: PicoGK-Voxel-CAD (plugins/picogk/picogk_mcp.py)
         mcp.append({"name": "picogk", "command": sys.executable,
-                    "args": [os.path.join(HERE, "picogk_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
+                    "args": [os.path.join(HERE, "plugins", "picogk", "picogk_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
     if mcp:
         servers = {}
         for s in mcp:

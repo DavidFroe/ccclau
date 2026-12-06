@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""clau_spawn_mcp.py — MCP-Server (stdio): Subagenten-Sitzungen via `clau --spawn` starten und verwalten.
+Dünner Aufsatz auf clau.sh (Befehle --spawn / --spawn-list / --spawn-stop) plus Vorlagen-Katalog
+(alle subagenten/subagent_*.md und team/agents/*.md, mit Frontmatter-Standardwerten).
+Registrieren: claude mcp add clau-spawn -- python3 /pfad/clau_spawn_mcp.py"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+CLAU = os.path.join(HIER, "clau.sh")
+STR = {"type": "string"}
+LST = {"type": "array", "items": STR}
+
+TOOLS = [
+    ("starten", "Subagenten-Sitzung in tmux starten (clau --spawn), fertig bei clau angemeldet. "
+     "Mit agent: nutzt die Vorlage subagenten/subagent_<agent>.md (Standardwerte aus ihrer Kopfzeile); "
+     "auftrag-Text ohne Auftragsdatei → 'Lies … und führe diese Aufgabe aus: <auftrag>'. "
+     "Ausdrücklich gesetzte modell/effort/ordner gehen vor den Vorlagen-Werten. Gibt Session-ID und tmux-Name zurück.",
+     {"agent": STR, "name": STR, "auftrag": STR, "modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
+      "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}, "ordner": STR}, []),
+    ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
+    ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
+    ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
+    ("agenten_liste", "Vorlagen-Katalog: alle Subagenten-Vorlagen (subagenten/ und team/agents/) mit Titel, "
+     "Kurzbeschreibung, Herkunft, Standardwerten aus der Kopfzeile und ob ein Auftrag vorliegt.", {}, []),
+    ("vorlage_anlegen", "Neue Vorlage subagenten/subagent_<name>.md nach Standardgerüst (Ziel, Regeln, Prüfung, Abgabe) anlegen. "
+     "Namen nur [a-z0-9_]; vorhandene Vorlagen werden nicht überschrieben (bestaetigen=true nötig).",
+     {"name": STR, "ziel": STR, "regeln": STR, "pruefung": STR, "abgabe": STR,
+      "bestaetigen": {"type": "boolean"}}, ["name", "ziel"]),
+]
+
+
+def _proj():
+    return os.environ.get("CLAU_SPAWN_DIR") or os.getcwd()
+
+
+def _clau(*a, cwd=None):
+    p = subprocess.run(["bash", CLAU] + list(a), cwd=cwd or _proj(), capture_output=True, text=True, timeout=120)
+    return (p.stdout + p.stderr).strip() or "(leer)", p.returncode != 0
+
+
+# ── Vorlagen-Katalog ──────────────────────────────────────────────────────────
+def _frontmatter(txt):
+    m = re.match(r"^---\n(.*?)\n---\n", txt, re.S)
+    if not m:
+        return {}
+    d = {}
+    for line in m.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            d[k.strip()] = v.strip()
+    return d
+
+
+def _kurzbeschreibung(txt):
+    m = re.search(r"^##\s*Ziel\s*\n+(.*)$", txt, re.M)
+    if not m:
+        return ""
+    satz = re.split(r"(?<=[.!?])\s+", m.group(1).strip(), maxsplit=1)
+    return satz[0].strip() if satz else ""
+
+
+def _titel(txt):
+    for line in txt.splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return ""
+
+
+def agenten_liste():
+    proj = _proj()
+    out = []
+    for herkunft, glob, strip in (
+            ("subagenten", os.path.join(proj, "subagenten", "subagent_*.md"), "subagent_"),
+            ("team/agents", os.path.join(proj, "team", "agents", "*.md"), "")):
+        import glob as g
+        for f in sorted(g.glob(glob)):
+            txt = open(f, encoding="utf-8", errors="replace").read()
+            name = os.path.basename(f)[:-3]
+            name = name[len(strip):] if strip else name
+            fm = _frontmatter(txt)
+            auf = sorted(g.glob(os.path.join(proj, "tracker", "auftraege", name + "-*.md")))
+            out.append({"name": name, "titel": _titel(txt), "kurz": _kurzbeschreibung(txt),
+                        "herkunft": herkunft, "datei": os.path.relpath(f, proj),
+                        "standards": {k: fm[k] for k in ("modell", "effort", "ordner", "mcp", "rechte", "beschreibung") if k in fm},
+                        "auftrag": os.path.basename(auf[-1]) if auf else ""})
+    return out
+
+
+def vorlage_anlegen(a):
+    name = a["name"]
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        return "Ungültiger Name (nur [a-z0-9_]): " + name, True
+    proj = _proj()
+    f = os.path.join(proj, "subagenten", "subagent_" + name + ".md")
+    if os.path.exists(f) and not a.get("bestaetigen"):
+        return "Vorlage existiert schon: " + f + " (bestaetigen=true zum Überschreiben)", True
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    txt = "# Subagent: " + name + "\n\n## Ziel\n" + a.get("ziel", "") + "\n"
+    if a.get("regeln"):
+        txt += "\n## Regeln\n" + a["regeln"] + "\n"
+    if a.get("pruefung"):
+        txt += "\n## Prüfung\n" + a["pruefung"] + "\n"
+    if a.get("abgabe"):
+        txt += "\n## Abgabe\n" + a["abgabe"] + "\n"
+    open(f, "w", encoding="utf-8").write(txt)
+    return "✓ Angelegt: " + f, False
+
+
+def run(name, a):
+    if name == "starten":
+        cmd = ["--spawn"]
+        if a.get("agent"):
+            cmd += ["--agent", a["agent"]]
+        if a.get("name"):
+            cmd += ["--name", a["name"]]
+        if a.get("auftrag"):
+            cmd += ["-p", a["auftrag"]]
+        if a.get("modell"):
+            cmd += ["-m", a["modell"]]
+        if a.get("effort"):
+            cmd += ["--effort", a["effort"]]
+        if a.get("ordner"):
+            cmd += ["-f", a["ordner"]]
+        return _clau(*cmd, cwd=a.get("ordner") or None)
+    if name == "liste":
+        return _clau("--spawn-list")
+    if name == "status":
+        txt, bad = _clau("--spawn-list")
+        w = a["sitzung"]
+        hit = [l for l in txt.splitlines() if w in l or ("clau-" + w) in l]
+        return ("\n".join(hit) or "keine Sitzung '" + w + "'"), bad or not hit
+    if name == "stopp":
+        return _clau("--spawn-stop", a["sitzung"])
+    if name == "agenten_liste":
+        return json.dumps(agenten_liste(), ensure_ascii=False, indent=1), False
+    if name == "vorlage_anlegen":
+        return vorlage_anlegen(a)
+    return "unbekannt: " + name, True
+
+
+def reply(i, res=None, err=None):
+    m = {"jsonrpc": "2.0", "id": i}
+    m["error" if err else "result"] = err or res
+    sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+for line in sys.stdin:
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    m, i = r.get("method"), r.get("id")
+    if m == "initialize":
+        reply(i, {"protocolVersion": r["params"].get("protocolVersion", "2024-11-05"),
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "clau-spawn", "version": "1.0"}})
+    elif m == "tools/list":
+        reply(i, {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": req}}
+                            for n, d, p, req in TOOLS]})
+    elif m == "tools/call":
+        try:
+            txt, bad = run(r["params"]["name"], r["params"].get("arguments") or {})
+        except Exception as e:
+            txt, bad = "Fehler: %r" % e, True
+        reply(i, {"content": [{"type": "text", "text": txt}], "isError": bad})
+    elif i is not None:
+        reply(i, err={"code": -32601, "message": "unbekannt"})

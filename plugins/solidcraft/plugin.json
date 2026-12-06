@@ -1,0 +1,10 @@
+{
+  "name": "solidcraft",
+  "titel": "SolidCraft-CAD (Brücke :8311, nur owl-Modelle)",
+  "schalter": "CLAU_SOLIDCRAFT",
+  "standard": "0",
+  "mcp": "solidcraft_mcp.py",
+  "nur_owl": true,
+  "konfig": ["CLAU_SOLIDCRAFT_URL", "CLAU_SOLIDCRAFT_ROOT"],
+  "dienst": null
+}

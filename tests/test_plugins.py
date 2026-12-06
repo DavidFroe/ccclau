@@ -17,12 +17,12 @@ sys.path.insert(0, REPO)
 
 # Funktionen, die für den MCP-Config-Pfad gebraucht werden (aus clau.sh herausschneiden)
 FUNKTIONEN = ("_plugins_liste", "_plugin_server_json", "_plugins_server_eintraege", "_plugins_alle_json",
-              "_owl_mcp_config", "_owl_mcp_config_opt", "_owl_mcp_config_base")
+              "_owl_mcp_config", "_owl_mcp_config_base")
 
 STUBS = """
 team_active() { [[ "${_TEAM:-0}" == "1" ]]; }; team_pi_active() { false; }
 _owl_activity_env() { :; }; effective_backend() { echo claude; }
-_gitea_enabled() { false; }; _pi_sub_server_json() { :; }; _gitea_server_json() { :; }
+_gitea_enabled() { false; }; _pi_sub_server_json() { :; }; _gitea_server_json() { :; }; _overlord_server_json() { :; }
 _pi_team_server_json() { echo "{}"; }; team_exec_model() { echo 121; }
 """
 
@@ -50,7 +50,7 @@ def kopf():
             "PI_TEAM_MCP_SCRIPT=\"$CLAU_DIR/pi_team_mcp.py\"\n"
             "PI_SUB_MCP_SCRIPT=\"$CLAU_DIR/pi_sub_mcp.py\"\n"
             "GITEA_MGR_SCRIPT=\"$CLAU_DIR/gitea_mgr.py\"\n"
-            "GITEA_MCP_SCRIPT=\"$CLAU_DIR/gitea_mcp.py\"\n"
+            "GITEA_MCP_SCRIPT=\"$CLAU_DIR/plugins/gitea/gitea_mcp.py\"\n"
             "CLAU_API_SCRIPT=\"$CLAU_DIR/clau_api.py\"\n"
             "CLAU_GUI_SCRIPT=\"$CLAU_DIR/clau_gui.py\"\n"
             "OWL_BASE_URL=\"${OWL_BASE_URL:-http://quiteque.example:7077}\"\n"
@@ -184,6 +184,45 @@ class Paperless(Basis):
         d = self.mcp("_TEAM=1 CLAU_PAPERLESS=1 CLAU_PAPERLESS_URL=http://p.test:8010 CLAU_WEBSEARCH=0")
         self.assertIn("llm_status", d["mcpServers"])
         self.assertIn("paperless", d["mcpServers"])
+
+
+class Matlab(Basis):
+    """Das echte MATLAB-Plugin: alter Schalter CLAU_MATLAB=1 bindet den Server wie vorher ein."""
+
+    def test_alt_schalter_bindet_matlab_ein(self):
+        d = self.mcp("CLAU_MATLAB=1 CLAU_WEBSEARCH=0")
+        self.assertIn("matlab", d["mcpServers"])
+        self.assertTrue(d["mcpServers"]["matlab"]["args"][0].endswith("plugins/matlab/matlab_mcp.py"))
+
+    def test_aus_bindet_nichts_ein(self):
+        d = self.mcp("CLAU_MATLAB=0 CLAU_WEBSEARCH=0")
+        self.assertNotIn("matlab", d["mcpServers"])
+
+
+class Solidcraft(Basis):
+    """Das echte SolidCraft-Plugin: alter Schalter CLAU_SOLIDCRAFT=1 bindet den Server wie vorher ein."""
+
+    def test_alt_schalter_bindet_solidcraft_ein(self):
+        d = self.mcp("CLAU_SOLIDCRAFT=1 CLAU_WEBSEARCH=0")
+        self.assertIn("solidcraft", d["mcpServers"])
+        self.assertTrue(d["mcpServers"]["solidcraft"]["args"][0].endswith("plugins/solidcraft/solidcraft_mcp.py"))
+
+    def test_aus_bindet_nichts_ein(self):
+        d = self.mcp("CLAU_SOLIDCRAFT=0 CLAU_WEBSEARCH=0")
+        self.assertNotIn("solidcraft", d["mcpServers"])
+
+
+class Picogk(Basis):
+    """Das echte PicoGK-Plugin: alter Schalter CLAU_PICOGK=1 bindet den Server wie vorher ein."""
+
+    def test_alt_schalter_bindet_picogk_ein(self):
+        d = self.mcp("CLAU_PICOGK=1 CLAU_WEBSEARCH=0")
+        self.assertIn("picogk", d["mcpServers"])
+        self.assertTrue(d["mcpServers"]["picogk"]["args"][0].endswith("plugins/picogk/picogk_mcp.py"))
+
+    def test_aus_bindet_nichts_ein(self):
+        d = self.mcp("CLAU_PICOGK=0 CLAU_WEBSEARCH=0")
+        self.assertNotIn("picogk", d["mcpServers"])
 
 
 class Menu(Basis):

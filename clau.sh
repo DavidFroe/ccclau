@@ -56,15 +56,13 @@ _clau_revision() {
 OWL_PROXY_SCRIPT="$CLAU_DIR/owl_proxy.py"
 CC_COMPACT_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cc_compact.py"
 WEBSEARCH_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/websearch_mcp.py"
-MATLAB_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/matlab_mcp.py"
-SOLIDCRAFT_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/solidcraft_mcp.py"
-PICOGK_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/picogk_mcp.py"
 LLM_STATUS_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/llm_status_mcp.py"
 CLAU_TEAM_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/team"
 PI_TEAM_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/pi_team_mcp.py"
 PI_SUB_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/pi_sub_mcp.py"
 GITEA_MGR_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mgr.py"
-GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mcp.py"
+GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/plugins/gitea/gitea_mcp.py"
+SPAWN_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_spawn_mcp.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
 CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
 # ── Plugins: plugins/<name>/plugin.json, MCP-Server statt fest in clau.sh verdrahtet ──
@@ -1664,7 +1662,7 @@ CLAU_OWL_TOOLS_DEFAULT="Read,Write,Edit,Bash"
 # nicht, ein lokales Modell hätte sonst gar keinen Weg ins Netz.
 _paperless_token_file() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/clau/paperless.token"; }
 
-# Optionale MCP-Server (Default aus): CLAU_MATLAB=1 → matlab_mcp.py, CLAU_SOLIDCRAFT=1 → solidcraft_mcp.py, CLAU_PICOGK=1 → picogk_mcp.py
+# Optionale MCP-Server (Default aus): CLAU_MATLAB=1 → plugins/matlab/matlab_mcp.py, CLAU_SOLIDCRAFT=1 → plugins/solidcraft/solidcraft_mcp.py, CLAU_PICOGK=1 → plugins/picogk/picogk_mcp.py
 # pi als Subagent (CLAU_PI_SUB=1): MCP-Server pi_sub, Modell und Parallelität aus CLAU_PI_SUB_MODEL / CLAU_PI_SUB_MAX.
 # Läuft für jede Engine mit MCP (Claude Code, nano), unabhängig vom Team-Modus.
 _pi_sub_model() {
@@ -1753,11 +1751,34 @@ for line in sys.stdin:
 print(json.dumps(d))'
 }
 
+_overlord_server_json() {
+  [[ "${CLAU_OVERLORD:-0}" == "1" && -f "$CLAU_DIR/overlord_mcp.py" ]] || return 0
+  python3 -c 'import json,os,sys
+py=os.environ.get("CLAU_PYTHON_EXE") or "python3"
+print(json.dumps({"type":"stdio","command":py,"args":[sys.argv[1]]}))' "$CLAU_DIR/overlord_mcp.py"
+}
+
+# Systemhinweis für die Overlord-Sitzung (Rechnerliste + Regeln) als claude-Argumente
+_overlord_claude_args() {
+  [[ "${CLAU_OVERLORD:-0}" == "1" ]] || return 0
+  local f; f="$(mktemp -t overlord_hint.XXXXXX).md"
+  python3 "$CLAU_DIR/overlord.py" hint > "$f" 2>/dev/null || { rm -f "$f"; return 0; }
+  echo "--append-system-prompt-file"
+  echo "$f"
+}
+
 _owl_mcp_config() {
-  local base; base="$(_owl_mcp_config_opt)"
+  local base; base="$(_owl_mcp_config_base)"
   local sub; sub="$(_pi_sub_server_json)"
   local gt; gt="$(_gitea_server_json)"
   local pl; pl="$(_plugins_alle_json)"
+  local sp=""
+  if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
+    sp="$(python3 -c '
+import json, os, sys
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", "")}}))' "$SPAWN_MCP_SCRIPT")"
+  fi
+  local ov; ov="$(_overlord_server_json)"
   python3 -c '
 import json, sys
 c = json.loads(sys.argv[1]); srv = c.setdefault("mcpServers", {})
@@ -1766,25 +1787,9 @@ if sys.argv[3]: srv["gitea"] = json.loads(sys.argv[3])
 if sys.argv[4]:
     for n, s in json.loads(sys.argv[4]).items():
         srv.setdefault(n, s)
-print(json.dumps(c))' "$base" "$sub" "$gt" "$pl"
-}
-
-_owl_mcp_config_opt() {
-  if [[ "${CLAU_MATLAB:-0}" != "1" && "${CLAU_SOLIDCRAFT:-0}" != "1" && "${CLAU_PICOGK:-0}" != "1" ]]; then
-    _owl_mcp_config_base
-    return
-  fi
-  _owl_mcp_config_base | python3 -c '
-import json, os, sys
-c = json.load(sys.stdin)
-srv = c.setdefault("mcpServers", {})
-if os.environ.get("CLAU_MATLAB") == "1" and os.path.exists(sys.argv[1]):
-    srv["matlab"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]]}
-if os.environ.get("CLAU_SOLIDCRAFT") == "1" and os.path.exists(sys.argv[2]):
-    srv["solidcraft"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[2]]}
-if os.environ.get("CLAU_PICOGK") == "1" and os.path.exists(sys.argv[3]):
-    srv["picogk"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[3]]}
-print(json.dumps(c))' "$MATLAB_MCP_SCRIPT" "$SOLIDCRAFT_MCP_SCRIPT" "$PICOGK_MCP_SCRIPT"
+if sys.argv[5]: srv["spawn"] = json.loads(sys.argv[5])
+if sys.argv[6]: srv["overlord"] = json.loads(sys.argv[6])
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov"
 }
 
 _owl_mcp_config_base() {
@@ -2362,7 +2367,7 @@ run_owl_via_claude() {
     [[ "$arg" != "--force-context" ]] && real_args+=("$arg")
   done
   local tool_args=()
-  while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args)
+  while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args; _overlord_claude_args)
   while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args interactive)
   _api_prompt_args
   _start_prompt_args
@@ -2613,7 +2618,8 @@ choose_mcp_menu() {
     echo "   5) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
     echo "   6) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-2} gleichzeitig)"
     echo "   7) [$([[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]] && echo x || echo " ")] Gitea-Tickets für dieses Projekt (Gitea selbst: Einstellungen → Gitea, jetzt $(_gitea_enabled && echo an || echo aus))"
-    local pn=8 pnum
+    echo "   8) [$([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo x || echo " ")] Subagenten (MCP spawn: Sitzungen starten/listen/stoppen, Vorlagen-Katalog)"
+    local pn=9 pnum
     while IFS=$'\t' read -r pname ptitel pschalter pstandard; do
       [[ -n "$pname" ]] || continue
       local pfixed=0
@@ -2624,7 +2630,9 @@ choose_mcp_menu() {
       pn=$((pn + 1))
     done < <(_plugins_liste)
     echo "   t) Paperless-Token / URL setzen   m) Subagenten-Modell   n) Subagenten gleichzeitig"
-    printf "Umschalten [1-7, t, m, n, 0=Zurück]: "
+    local pende=$((pn - 1)) hinweis="1-7"
+    if (( pende > 7 )); then hinweis+=", 8-$pende"; fi
+    printf "Umschalten [%s, t, m, n, 0=Zurück]: " "$hinweis"
     local c; read -r c
     case "$c" in
       1) if [[ "${CLAU_WEBSEARCH:-1}" == "1" ]]; then CLAU_WEBSEARCH=0; else CLAU_WEBSEARCH=1; fi; save_config ;;
@@ -2640,13 +2648,14 @@ choose_mcp_menu() {
            _pi_bin >/dev/null || echo "Hinweis: pi ist nicht installiert — es wird beim nächsten Start nachgefragt/ignoriert (clau --install mit CLAU_PI_INSTALL=1 holt es)."
          fi; save_config ;;
       7) if [[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]]; then CLAU_GITEA_PROJECT=0; else CLAU_GITEA_PROJECT=1; fi; save_config ;;
-      [8-9]|1[0-9]) local _pi=0 _n _t _s _st _fx _w
+      8) if [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]]; then CLAU_SPAWN_MCP=0; else CLAU_SPAWN_MCP=1; fi; save_config ;;
+      9|1[0-9]) local _pi=0 _n _t _s _st _fx _w
                    while IFS=$'\t' read -r _n _t _s _st; do
                      [[ -n "$_n" ]] || continue
                      _fx=0; for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$_s" == "$f" ]] && _fx=1; done
                      [[ "$_fx" -eq 1 ]] && continue
                      _pi=$((_pi + 1))
-                     if [[ "$_pi" -eq $((c - 7)) ]]; then
+                     if [[ "$_pi" -eq $((c - 8)) ]]; then
                        _w="${!_s:-$_st}"
                        if [[ "$_w" == "1" ]]; then printf -v "$_s" '%s' 0; else printf -v "$_s" '%s' 1; fi
                        save_config
@@ -2918,7 +2927,7 @@ run_owl_headless_via_claude() {
   fi
 
   local tool_args=()
-  while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args)
+  while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args; _overlord_claude_args)
   while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args headless)
   # Zusatzargumente je Aufruf (clau_delegate.py): NUL-getrennte Datei
   if [[ -n "${CLAU_HEADLESS_ARGS_FILE:-}" && -r "$CLAU_HEADLESS_ARGS_FILE" ]]; then
@@ -2973,7 +2982,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_LIST_MAX CLAU_OWL_BYPASS)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_LIST_MAX CLAU_OWL_BYPASS)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -3116,6 +3125,7 @@ load_config() {
   : "${CLAU_WEBSEARCH:=1}"
   : "${CLAU_PI_SUB:=0}"
   : "${CLAU_GITEA_PROJECT:=1}"
+  : "${CLAU_SPAWN_MCP:=0}"
   : "${CLAU_PI_SUB_MODEL:=}"
   : "${CLAU_PI_SUB_MAX:=2}"
   # Sessions je Seite in den Session-Listen
@@ -3236,6 +3246,7 @@ CLAU_DISABLE_AGENT_VIEW="${CLAU_DISABLE_AGENT_VIEW:-0}"
 CLAU_WEBSEARCH="${CLAU_WEBSEARCH:-1}"
 CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
+CLAU_SPAWN_MCP="${CLAU_SPAWN_MCP:-0}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-2}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
@@ -3577,12 +3588,13 @@ Token-Optimierung (in .clau.conf konfigurierbar):
                                      (z.B. d-qwen3.8-flash-next-q3xl-1x261k) umschalten; Schwellen CLAU_ESC_COMPACT=3 _FEHLER=5
                                      _ABBRUECHE=3 _SCHLEIFE=4 _FENSTER=60 (Anfragen) _ZURUECK=0 (0 = bleibt); von außen steuerbar:
                                      clau --eskalation status|an|aus|jetzt|zurueck|set k=v   (Statistik am Sessionende)
-  CLAU_PICOGK="0"                    1 = PicoGK-Voxel-CAD (Docker, C#) als MCP einschalten, siehe picogk_mcp.py
-  CLAU_SOLIDCRAFT="0"                1 = SolidCraft-CAD-MCP (Brücke :8311, nur owl-Modelle) einschalten, siehe solidcraft_mcp.py
-  CLAU_MATLAB="0"                    1 = MATLAB-MCP (Windows-VM, nur owl-Modelle) einschalten, siehe matlab_mcp.py
+  CLAU_PICOGK="0"                    1 = PicoGK-Voxel-CAD (Docker, C#) als MCP einschalten, siehe plugins/picogk/picogk_mcp.py
+  CLAU_SOLIDCRAFT="0"                1 = SolidCraft-CAD-MCP (Brücke :8311, nur owl-Modelle) einschalten, siehe plugins/solidcraft/solidcraft_mcp.py
+  CLAU_MATLAB="0"                    1 = MATLAB-MCP (Windows-VM, nur owl-Modelle) einschalten, siehe plugins/matlab/matlab_mcp.py
   CLAU_WEBSEARCH="1"                 Lokale QuiteQue-Websuche als MCP-Tool (Default an, ~300 Tokens)
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:121" Modell, CLAU_PI_SUB_MAX="2" gleichzeitig
+  CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
   CLAU_BACKEND="claude"               Harness (CLI): claude (Standard) | nano | opencode | atomic | pi
@@ -6496,13 +6508,13 @@ TMUXLOOP
 #   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
-  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent=""
+  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --name) name="${2:-}"; shift 2 ;;
       -m|--mdl|--model) model="${2:-}"; shift 2 ;;
       --effort) effort="${2:-}"; shift 2 ;;
-      -f|--folder) dir="${2:-}"; shift 2 ;;
+      -f|--folder) dir="${2:-}"; dir_explicit=1; shift 2 ;;
       -p|--prompt) prompt="${2:-}"; shift 2 ;;
       --prompt-file) pfile="${2:-}"; shift 2 ;;
       --agent) agent="${2:-}"; shift 2 ;;
@@ -6519,10 +6531,46 @@ _spawn_cmd() {
   if [[ -n "$agent" ]]; then
     [[ "$agent" =~ ^[a-z0-9_]+$ ]] || { echo "--spawn: ungültiger Agentenname: $agent" >&2; return 1; }
     [[ -f "$dir/subagenten/subagent_$agent.md" ]] || { echo "--spawn: $dir/subagenten/subagent_$agent.md fehlt" >&2; return 1; }
-    local auf; auf="$(ls -1 "$dir"/tracker/auftraege/"$agent"-*.md 2>/dev/null | sort | tail -n 1)"
+    local auf; auf="$(ls -1 "$dir"/tracker/auftraege/"$agent"-*.md 2>/dev/null | sort | tail -n 1 || true)"
     prompt="Lies subagenten/subagent_$agent.md und führe ${auf:+tracker/auftraege/$(basename "$auf") }aus. Nicht committen. Antworte auf Deutsch."
     [[ -n "$auf" ]] || prompt="Lies subagenten/subagent_$agent.md und führe die Aufgabe aus. Nicht committen. Antworte auf Deutsch."
     [[ -n "$name" ]] || name="$agent"
+    # Frontmatter-Standardwerte: nur anwenden, wenn die Option nicht explizit gesetzt wurde
+    local fm_line fm_modell="" fm_effort="" fm_ordner="" fm_mcp="" fm_rechte=""
+    fm_line="$(python3 -c '
+import re, sys
+txt = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+m = re.match(r"^---\n(.*?)\n---\n", txt, re.S)
+d = {}
+if m:
+    for line in m.group(1).splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            d[k.strip()] = v.strip()
+print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.get("mcp",""), d.get("rechte","")]))
+' "$dir/subagenten/subagent_$agent.md" 2>/dev/null)"
+    IFS='|' read -r fm_modell fm_effort fm_ordner fm_mcp fm_rechte <<< "$fm_line"
+    [[ -z "$model" && -n "$fm_modell" ]] && model="$fm_modell"
+    [[ -z "$effort" && -n "$fm_effort" ]] && effort="$fm_effort"
+    [[ "$dir_explicit" -eq 0 && -n "$fm_ordner" ]] && dir="$(cd "$fm_ordner" 2>/dev/null && pwd || echo "$dir")"
+    [[ -n "$fm_rechte" ]] && prompt+=" (Rechte: $fm_rechte — nur $fm_rechte, nichts anderes.)"
+    # mcp: pro Sitzung — Werkzeuge nur für diese eine Session aktivieren
+    if [[ -n "$fm_mcp" ]]; then
+      local _mcp_vars=()
+      IFS=',' read -ra _mcp_list <<< "$fm_mcp"
+      for _m in "${_mcp_list[@]}"; do
+        case "$(echo "$_m" | tr -d ' ')" in
+          paperless)   CLAU_PAPERLESS=1 ;;
+          websearch)   CLAU_WEBSEARCH=1 ;;
+          matlab)      CLAU_MATLAB=1 ;;
+          solidcraft)  CLAU_SOLIDCRAFT=1 ;;
+          picogk)      CLAU_PICOGK=1 ;;
+          pi_sub)      CLAU_PI_SUB=1 ;;
+          gitea)       CLAU_GITEA_PROJECT=1 ;;
+          spawn)       CLAU_SPAWN_MCP=1 ;;
+        esac
+      done
+    fi
   fi
   [[ -n "$name" ]] || name="spawn"
   [[ -n "$prompt" ]] || { echo "--spawn: Auftrag fehlt (-p, --prompt-file oder --agent)" >&2; return 1; }
@@ -6563,6 +6611,8 @@ with open(path + ".lock", "w") as lk:
         e["model"] = model
     json.dump(d, open(path, "w"), indent=1)
 PY
+  # mcp: aus der Vorlage → Werkzeuge nur für diese eine Sitzung (Verzeichnis bleibt unverändert)
+  [[ -n "${fm_mcp:-}" ]] && _session_tools_save "$sid"
   echo "✓ Gestartet: $name"
   echo "  Session: $sid"
   echo "  tmux:    clau-${sid:0:8}   →  tmux attach -t clau-${sid:0:8}"
@@ -8363,6 +8413,23 @@ parse_args() {
         shift
         exec python3 "$CLAU_DIR/clau_delegate.py" "$@"
         ;;
+      --overlord-agent)
+        # Gegenstelle auf dem Zielrechner: clau --overlord-agent <befehl> '<json>' → überlord.py agent
+        shift
+        exec python3 "$CLAU_DIR/overlord.py" agent "$@"
+        ;;
+      --overlord)
+        # Subbefehle: add|list|remove|test|authline|run|status-all → overlord.py; sonst Overlord-Sitzung
+        shift
+        case "${1:-}" in
+          add|list|remove|test|authline|run|status-all)
+            exec python3 "$CLAU_DIR/overlord.py" "$@"
+            ;;
+          *)
+            ACTION="overlord"
+            ;;
+        esac
+        ;;
       --headless)
         HEADLESS=1
         shift
@@ -8514,6 +8581,7 @@ case "${ACTION}" in
   tmux-inner)
     if [[ "$TMUX_INNER_ACTION" == "new" ]]; then
       NEW_SESSION_ARGS=(--session-id "$TMUX_INNER_SID" --name "$(_name_sauber "$TMUX_INNER_NAME")")
+      _session_tools_apply "$TMUX_INNER_SID"   # Tools/MCP nur für diese Session (z.B. mcp: aus der Vorlage)
       run_new_session
     else
       _START_PROMPT=""      # Fortsetzen nach Absturz: Auftrag nicht erneut senden
@@ -8540,6 +8608,12 @@ case "${ACTION}" in
     ;;
   api-stop)
     api_daemon_stop
+    ;;
+  overlord)
+    # Overlord-Sitzung: neue Sitzung mit Overlord-MCP + Systemhinweis
+    CLAU_OVERLORD=1
+    echo "Overlord-Sitzung: du steuerst die konfigurierten Rechner per MCP."
+    run_new_session
     ;;
   pick-model)
     # Nichts dauerhaft ändern: Wahl gilt nur für die laufende Qode-Sitzung
