@@ -7,6 +7,7 @@ call :suche_bash
 if not defined GITBASH (
   echo Git for Windows fehlt - installiere es ...
   winget install --id Git.Git -e --silent --accept-package-agreements --accept-source-agreements
+  if errorlevel 1 echo Die Installation von Git wurde nicht abgeschlossen. Bitte die Windows-Rueckfrage mit Ja bestaetigen oder cmd als Administrator starten.
   call :suche_bash
 )
 if not defined GITBASH (
@@ -17,6 +18,7 @@ if not defined GITBASH (
 python --version >nul 2>&1 || py -3 --version >nul 2>&1 || (
   echo Python fehlt - installiere es ...
   winget install --id Python.Python.3.12 -e --silent --accept-package-agreements --accept-source-agreements
+  if errorlevel 1 echo Die Installation von Python wurde nicht abgeschlossen. Bitte die Windows-Rueckfrage mit Ja bestaetigen oder cmd als Administrator starten.
 )
 
 "%GITBASH%" -lc "curl -fsSL https://raw.githubusercontent.com/DavidFroe/ccclau/main/install.sh | bash"
