@@ -78,7 +78,11 @@ fi
 echo
 echo "==> Führe clau --install aus (Symlink + Abhängigkeiten) ..."
 ORIG_PATH="$PATH"
-bash "$TARGET_DIR/clau.sh" --install
+if { : </dev/tty; } 2>/dev/null; then
+  bash "$TARGET_DIR/clau.sh" --install </dev/tty   # Terminal für Rückfragen (sudo/apt), stdin ist sonst die Pipe
+else
+  bash "$TARGET_DIR/clau.sh" --install
+fi
 export PATH="$HOME/.local/bin:$PATH"
 [[ "$(PATH="$ORIG_PATH" command -v clau 2>/dev/null)" ]] && PATH_OK=1 || PATH_OK=0
 

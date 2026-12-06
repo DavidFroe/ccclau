@@ -4878,6 +4878,12 @@ install_self() {
   [[ "${CLAU_PI_INSTALL:-0}" == "1" ]] && { _ensure_pi || true; }
   _ensure_tmux || true
   _ensure_python_requests || true
+  # Qode (Python) mitinstallieren, wo es der Standard-Harness ist (alte CPU) oder per CLAU_NANO_INSTALL=1;
+  # sonst erst beim ersten Start. Fehlendes pip/venv wird dabei per apt nachinstalliert (mit Rückfrage).
+  if _cpu_alt || [[ "${CLAU_NANO_INSTALL:-0}" == "1" ]]; then
+    echo "  ${CLAU_NANO_NAME}: richte ein ..."
+    if _ensure_nano; then echo "  ${CLAU_NANO_NAME}: bereit ($NANO_BIN)"; else echo "  WARN: ${CLAU_NANO_NAME} nicht eingerichtet (siehe Meldung oben); beim ersten Start erneuter Versuch." >&2; fi
+  fi
 
   case ":$PATH:" in
     *":${INSTALL_DIR}:"*)
