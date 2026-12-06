@@ -11,6 +11,8 @@ Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldun
 """
 import glob, json, os, sys, time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "fortschritt")
 PROJ = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 
@@ -97,8 +99,17 @@ def kurz(r):
 
 def main(a):
     if len(a) >= 2 and a[0] == "panels":          # "<id>\t<modell>|<fortschritt>" je Sitzung, ein Prozess für alle (Panel)
+        ph, txt = {}, (lambda *_: "-")
+        try:
+            import clau_phase
+            ph = clau_phase.phasen(clau_phase.alle_status(), clau_phase.queue_info())
+            txt = clau_phase.text
+        except Exception:
+            pass
         for k in a[1:]:
-            print("%s\t%s|%s" % (k, modell(k), zeile(ermitteln(k))))
+            sid, _ = finde(k)
+            p = txt(*ph[sid]) if sid in ph else "-"
+            print("%s\t%s|%s|%s" % (k, modell(k), p, zeile(ermitteln(k))))
         return 0
     if len(a) >= 2 and a[0] == "kurz":           # "<id>\t<kurz>" je Sitzung mit Fortschritt (für die Sitzungsliste)
         for k in a[1:]:

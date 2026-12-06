@@ -79,12 +79,12 @@ class Abbruch(unittest.TestCase):
             teil = c.recv(4096)
             self.assertTrue(teil, "Proxy hat keinen Stream geliefert")
             gelesen += teil
-        self.assertEqual(self.zustand(status), "rechnet")
+        self.assertIn(self.zustand(status), ("rechnet", "streamt"))   # streamt: Proxy meldet jetzt die Phase
         if hart:                                           # RST statt FIN, wie bei abgewürgter Verbindung
             c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
         c.close()
         for _ in range(60):
-            if self.zustand(status) != "rechnet":
+            if self.zustand(status) not in ("rechnet", "streamt", "denkt"):
                 break
             time.sleep(0.1)
         return self.zustand(status)

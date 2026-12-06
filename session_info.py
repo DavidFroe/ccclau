@@ -82,7 +82,8 @@ def bericht(pfad):
 
 # "queue" und "modell" heißen gleich: QuiteQue schickt die Antwort-Header erst mit dem ersten Token
 ZUSTAENDE = {"queue": ("… wartet", "wartet auf Antwort"), "modell": ("… wartet", "wartet auf Antwort"),
-             "rechnet": ("▶ rechnet", "rechnet"), "proxy_fehler": ("✖ Proxy", "Proxy-Fehler")}
+             "rechnet": ("▶ rechnet", "rechnet"),
+             "denkt": ("◆ denkt", "denkt"), "streamt": ("▶ streamt", "streamt"), "proxy_fehler": ("✖ Proxy", "Proxy-Fehler")}
 
 
 def anfrage_status(ordner, sid):

@@ -20,6 +20,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clau_header
 import clau_conf
+import clau_phase
 
 
 def log(msg):
@@ -1264,6 +1265,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     ESC.melde("backend_fehler", "Stream: " + str(err_msg)[:60])
                 self._stream_abort(tr, f"[owlAPI Fehler: {err_msg}]", write_lock)
                 return False
+            ph = clau_phase.phase_aus(payload)      # denkt (reasoning) / streamt (Antwort, Tool-Aufruf) für Panel und Sitzungsliste
+            if ph and ph != getattr(tr, "status_phase", ""):
+                tr.status_phase = ph
+                melde_status(ph, modell=tr.target)
             try:
                 out = tr.chunk(payload)
                 if tr.err_content:

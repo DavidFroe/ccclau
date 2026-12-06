@@ -6506,7 +6506,7 @@ PY
 # 1-9 = Sitzung öffnen (in tmux: umschalten, sonst anhängen; Loslösen Strg-b d), r = neu laden, q = zurück.
 choose_panel() {
   _have tmux || { echo "Panel: tmux fehlt."; return 0; }
-  local -a sess=(); local tn st d k i row mdl fort nm frame nl=$'\n' el=$'\033[K'
+  local -a sess=(); local tn st d k i row mdl fort nm ph frame nl=$'\n' el=$'\033[K'
   # Eigener Bildschirmpuffer, Cursor aus; das Bild wird erst komplett aufgebaut und dann in einem Rutsch
   # über das alte gezeichnet (Zeilenende löschen statt Bildschirm leeren) → kein Flackern.
   local on=$'\033[?1049h\033[?25l' off=$'\033[?25h\033[?1049l'
@@ -6523,17 +6523,17 @@ choose_panel() {
       < <([[ "${#sess[@]}" -gt 0 ]] && python3 "$CLAU_DIR/clau_fortschritt.py" panels "${sess[@]}" 2>/dev/null || true)
     while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
-    frame+="$(printf '  %-3s %-9s %-20s %-10s %-26s %s' Nr Status Name Modell Ordner "$(t clau.panel.progress)")${el}${nl}"
+    frame+="$(printf '  %-3s %-9s %-12s %-20s %-10s %-26s %s' Nr Status Phase Name Modell Ordner "$(t clau.panel.progress)")${el}${nl}"
     i=0
     for tn in "${sess[@]}"; do
       i=$((i+1))
       row="${prow[$tn]:-?|-}"
-      mdl="${row%%|*}"; fort="${row#*|}"
+      mdl="${row%%|*}"; row="${row#*|}"; ph="${row%%|*}"; fort="${row#*|}"
       # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
-      frame+="$(printf '  %-3s %-9s %-20.20s %-10.10s %-26s %s' "$i" "${state[$tn]:-?}" "$nm" "$mdl" "$d" "$fort")${el}${nl}"
+      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-10.10s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "$d" "$fort")${el}${nl}"
     done
     [[ "$i" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
     frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
