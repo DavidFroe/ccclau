@@ -5,3 +5,8 @@ __pycache__/
 vendor/nano/build/
 vendor/nano/*.egg-info/
 PLAN.md
+
+# Second Brain: persoenliche Notizen und Wiki nie ins Git
+brain/raw/
+brain/wiki/
+brain/inbox/
