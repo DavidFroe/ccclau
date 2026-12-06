@@ -25,6 +25,7 @@ das macht die Hauptsitzung nach Durchsicht.
 | `subagent_datenschutz.md` | Repo-Hygiene: Geheimnisse, IPs, Adressen finden und melden |
 | `subagent_spawn.md` | `clau --spawn` und MCP `spawn`: Subagenten in tmux angemeldet starten |
 | `subagent_overlord.md` | `clau --overlord`: mehrere clau-Systeme auf anderen Rechnern per SSH verwalten |
+| `subagent_nanobot.md` | nanobot (Original-Repo) als Frontend-Bot prüfen: Gedächtnis + Telegram, QuiteQue |
 
 ## Bugtracker
 `tracker/INBOX.md` ← David schreibt frei rein · `tracker/TRACKER.md` ← geordnete Liste · `tracker/auftraege/` ← Aufträge je Agent.

@@ -38,6 +38,7 @@ Embeddings: `bge-m3` (1024 Dim.) über QuiteQue `/v1/embeddings` (getestet, steh
 | T-023 | Repo-Hygiene: Geheimnisse/IPs/Adressen in allen eigenen Repos | `datenschutz` | 1 | – |
 | T-024 | `clau --spawn` + MCP: Subagenten in tmux angemeldet starten | `spawn` | 1 | – |
 | T-025 | `clau --overlord`: mehrere Rechner per SSH verwalten | `overlord` | 2 | T-024 |
+| T-026 | nanobot als Frontend-Kern prüfen (Gedächtnis + Telegram, QuiteQue) | `nanobot` | 1 | Telegram-Token von David |
 | T-022 | Windows-Installation prüfen und nachziehen | `windows` | 1 | Zugang zu einem Windows-Rechner |
 | T-017 | witheRAG/ClawRAG an QuiteQue anpassen und betreiben | `witherag` | 2 | Entscheidung 1 |
 | T-018 | Second Brain: Wiki-Compiler, Ingest, `brain_mcp.py` | `secondbrain` | 2 | T-017 (API), T-016 (Plugin) |
@@ -55,6 +56,10 @@ Welle 1 und die ersten Schritte von Welle 2 laufen parallel. Danach die Plugins 
 3. **Portal:** nur intern/VPN oder öffentlich? Vorgabe bis zur Antwort: nur intern/VPN, kein öffentlicher Zugang.
 4. **Brain.2** (Subhadipjana95/Brain.2): Vorgabe: nur als Vorlage für die Oberfläche, Second Brain wird ein schlankes eigenes Modul
    (Brain.2 hängt an Pinecone, Groq, Hugging Face, Cloudinary, MongoDB; ein Wiki gibt es dort nicht).
+
+5. **Frontend-Bots** (Admin- und User-Frontend, Personas): Kern ist `HKUDS/nanobot` (MIT) als Original-Submodul `vendor/nanobot`, kein Fork.
+   Der Bot chattet mit eigenem Gedächtnis (`SOUL.md`/`USER.md`/`MEMORY.md`) und ohne eigene Werkzeuge; Aufgaben gibt er über ein einziges Werkzeug an eine
+   Claude-Code-Sitzung (`clau --spawn`) mit festgelegten MCPs (`role.md`). Erst Machbarkeit (T-026), dann `clau --front new|chat`.
 
 ## Regeln für alle Pakete
 

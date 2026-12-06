@@ -1,7 +1,7 @@
 # Tracker
 
 Status: `neu` → `zugewiesen` → `in Arbeit` → `erledigt (Commit)` | `abgelehnt` | `Rückfrage`.
-Agent: `clau` · `qode` · `tui` · `uebersetzung` · `tests` · `doku` · `review` · `maintainer` · `admin_installer` · `overlord` · `spawn` · `plugins` · `witherag` · `secondbrain` · `kicad` · `webui` · `portal` · `windows` · `datenschutz` · `haupt` (keine passende Anweisung: macht die Hauptsitzung).
+Agent: `clau` · `qode` · `tui` · `uebersetzung` · `tests` · `doku` · `review` · `maintainer` · `admin_installer` · `nanobot` · `overlord` · `spawn` · `plugins` · `witherag` · `secondbrain` · `kicad` · `webui` · `portal` · `windows` · `datenschutz` · `haupt` (keine passende Anweisung: macht die Hauptsitzung).
 
 | ID | Typ | Titel | Bereich | Agent | Status | Notiz |
 |---|---|---|---|---|---|---|
@@ -30,3 +30,4 @@ Agent: `clau` · `qode` · `tui` · `uebersetzung` · `tests` · `doku` · `revi
 | T-023 | Pflege | Repo-Hygiene: Geheimnisse/IPs/Adressen in allen eigenen Repos finden | alle Repos | datenschutz | zugewiesen | ella-native (öffentlich): Passwort im Klartext in CLAUDE.md, Passwort ändern + Historie bereinigen (nach Freigabe). Auftrag: auftraege/datenschutz-2026-12-06.md |
 | T-024 | Wunsch | `clau --spawn` + MCP `spawn`: Subagenten-Sitzungen in tmux fertig angemeldet starten (Name, Fixierung, Modell, Auftrag) | clau | spawn | in Arbeit | Setzt T-011 um. Handstart zeigte ohne ⧉ und mit `owl:?`. Modell 141 = 1 Sitzung gleichzeitig. **CLI fertig (Haupt, 2026-12-06):** `--spawn`, `--spawn-list`, `--spawn-stop`, tests/test_spawn.py. Offen: MCP-Werkzeug `spawn`, README-Abschnitt, echter Lauf mit owl:141. Auftrag: auftraege/spawn-2026-12-06.md |
 | T-025 | Wunsch | `clau --overlord`: mehrere clau-Systeme auf verschiedenen Rechnern per SSH aus einer Sitzung verwalten (Schlüssel, feste Gegenstelle, MCP) | clau | overlord | zugewiesen | Baut auf T-024 und `clau --api`. Nur Schlüssel, feste Befehlsmenge, Bestätigung bei Zerstörendem. Auftrag: auftraege/overlord-2026-12-06.md |
+| T-026 | Wunsch | nanobot (HKUDS, Original als Submodul) als Frontend-Kern prüfen: nur Gedächtnis + Telegram, an QuiteQue anschließen | clau | nanobot | zugewiesen | Frontend-Bots (Admin/User, Personas) delegieren später per `clau --spawn`. Telegram-Token (neuer Bot) kommt von David. Auftrag: auftraege/nanobot-2026-12-06.md |
