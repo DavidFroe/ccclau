@@ -1,0 +1,10 @@
+{
+  "name": "paperless",
+  "titel": "Paperless (Dokumente suchen/lesen)",
+  "schalter": "CLAU_PAPERLESS",
+  "standard": "0",
+  "mcp": "paperless_mcp.py",
+  "nur_owl": false,
+  "konfig": ["CLAU_PAPERLESS_URL"],
+  "dienst": null
+}

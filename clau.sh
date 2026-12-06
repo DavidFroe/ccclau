@@ -66,8 +66,43 @@ PI_SUB_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/pi_sub_mcp.py
 GITEA_MGR_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mgr.py"
 GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mcp.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
-PAPERLESS_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/paperless_mcp.py"
 CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
+# ── Plugins: plugins/<name>/plugin.json, MCP-Server statt fest in clau.sh verdrahtet ──
+# Ein Plugin bringt sein MCP-Skript mit und meldet Schalter + Konfig-Schlüssel an.
+# Gefundene Plugins erscheinen im Menü x und werden beim Start eingehängt.
+PLUGINS_SCRIPT="$CLAU_DIR/plugins.py"
+# Schalter, die schon einen festen Menüpunkt haben: diese Plugins zeigt das Menü nicht doppelt.
+PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)
+
+# Gefundene Plugins: je Zeile "name<TAB>titel<TAB>schalter<TAB>standard"
+_plugins_liste() { python3 "$PLUGINS_SCRIPT" list 2>/dev/null; }
+
+# MCP-Server-JSON für das aktive Plugin $1 (leer, wenn inaktiv oder Skript fehlt).
+_plugin_server_json() {
+  local name="$1" schalter standard w pairs=() k
+  while IFS=$'\t' read -r _n titel schalter standard; do
+    [[ "$_n" == "$name" ]] || continue
+    w="${!schalter:-$standard}"
+    [[ "$w" == "1" ]] || return 0
+    pairs+=("$schalter=$w")
+    while IFS= read -r k; do
+      [[ -n "$k" && -n "${!k-}" ]] && pairs+=("$k=${!k}")
+    done < <(python3 "$PLUGINS_SCRIPT" konfig "$name")
+    python3 "$PLUGINS_SCRIPT" server "$name" "${pairs[@]}"
+    return 0
+  done < <(_plugins_liste)
+  return 0
+}
+
+# Alle aktiven Plugins: je Zeile "name<TAB>server-json".
+_plugins_server_eintraege() {
+  local name json
+  while IFS=$'\t' read -r name _t _s _st; do
+    json="$(_plugin_server_json "$name")"
+    if [[ -n "$json" ]]; then printf '%s\t%s\n' "$name" "$json"; fi
+  done < <(_plugins_liste)
+  return 0
+}
 # Globale Einstellungen dieser Maschine (Adressen, Benutzer, Vorlieben): ~/.config/clau/clau.conf, nicht im Git.
 # Projektbezogenes (Modell, Session, Tools) bleibt in .clau.conf im Arbeitsordner. Rangfolge: Umgebung > .clau.conf > global.
 CLAU_GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/clau.conf}"
@@ -1627,14 +1662,6 @@ CLAU_OWL_TOOLS_DEFAULT="Read,Write,Edit,Bash"
 # CLAU_WEBSEARCH=1 kommt die lokale QuiteQue-Websuche als einziges MCP-Tool
 # dazu — das serverseitige WebSearch der Anthropic-API gibt es über owlAPI
 # nicht, ein lokales Modell hätte sonst gar keinen Weg ins Netz.
-_paperless_server_json() {
-  [[ "${CLAU_PAPERLESS:-0}" == "1" && -f "$PAPERLESS_MCP_SCRIPT" ]] || return 0
-  python3 - "$PAPERLESS_MCP_SCRIPT" "${CLAU_PAPERLESS_URL:-http://paperless.example:8010}" <<'PY_PL'
-import json, sys
-print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": {"PAPERLESS_URL": sys.argv[2]}}))
-PY_PL
-}
-
 _paperless_token_file() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/clau/paperless.token"; }
 
 # Optionale MCP-Server (Default aus): CLAU_MATLAB=1 → matlab_mcp.py, CLAU_SOLIDCRAFT=1 → solidcraft_mcp.py, CLAU_PICOGK=1 → picogk_mcp.py
@@ -1712,17 +1739,34 @@ print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU
     "$info" "$GITEA_MCP_SCRIPT" "$(effective_backend)" "$PATH" "$HOME"
 }
 
+# Alle aktiven Plugins als JSON-Objekt {name: server-JSON} (leeres Objekt, wenn keins).
+_plugins_alle_json() {
+  _plugins_server_eintraege | python3 -c '
+import json, sys
+d = {}
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    if not line:
+        continue
+    n, s = line.split("\t", 1)
+    d[n] = json.loads(s)
+print(json.dumps(d))'
+}
+
 _owl_mcp_config() {
   local base; base="$(_owl_mcp_config_opt)"
   local sub; sub="$(_pi_sub_server_json)"
   local gt; gt="$(_gitea_server_json)"
-  if [[ -z "$sub" && -z "$gt" ]]; then printf '%s\n' "$base"; return; fi
+  local pl; pl="$(_plugins_alle_json)"
   python3 -c '
 import json, sys
 c = json.loads(sys.argv[1]); srv = c.setdefault("mcpServers", {})
 if sys.argv[2]: srv["pi_sub"] = json.loads(sys.argv[2])
 if sys.argv[3]: srv["gitea"] = json.loads(sys.argv[3])
-print(json.dumps(c))' "$base" "$sub" "$gt"
+if sys.argv[4]:
+    for n, s in json.loads(sys.argv[4]).items():
+        srv.setdefault(n, s)
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl"
 }
 
 _owl_mcp_config_opt() {
@@ -1755,7 +1799,7 @@ _owl_mcp_config_base() {
     team_pi_active && pi_json="$(_pi_team_server_json)"
     python3 - "$ws" "$LLM_STATUS_MCP_SCRIPT" "$WEBSEARCH_MCP_SCRIPT" "$pi_json" \
       "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}" "$(team_exec_model)" "${CLAU_TEAM_MAX_AGENTS:-5}" \
-      "$(_paperless_server_json)" "$OWL_BASE_URL" "$QQ_USER" "${OWL_HDR_AGENT_TOOL:-}" \
+      "" "$OWL_BASE_URL" "$QQ_USER" "${OWL_HDR_AGENT_TOOL:-}" \
       "${OWL_HDR_REQUEST_CONTEXT:-}" "${OWL_HDR_PROJECT:-}" "${OWL_HDR_USER:-}" <<'PY_MCP'
 import json, os, sys
 ws, llm, web, pi_json, turl, texec, tmax, pl, url, user, h_agent, h_ctx, h_proj, h_user = sys.argv[1:15]
@@ -1779,7 +1823,7 @@ PY_MCP
   if [[ "${CLAU_WEBSEARCH:-1}" == "1" && -f "$WEBSEARCH_MCP_SCRIPT" ]]; then
     ws=1; _owl_activity_env "websearch"
   fi
-  pl="$(_paperless_server_json)"
+  pl=""
   # print liefert den Zeilenumbruch am Ende: der Aufrufer liest die Argumente mit
   # "while read", und read verwirft die letzte Zeile ohne \n.
   python3 - "$ws" "$WEBSEARCH_MCP_SCRIPT" "$OWL_BASE_URL" "$QQ_USER" \
@@ -2569,6 +2613,16 @@ choose_mcp_menu() {
     echo "   5) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
     echo "   6) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-2} gleichzeitig)"
     echo "   7) [$([[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]] && echo x || echo " ")] Gitea-Tickets für dieses Projekt (Gitea selbst: Einstellungen → Gitea, jetzt $(_gitea_enabled && echo an || echo aus))"
+    local pn=8 pnum
+    while IFS=$'\t' read -r pname ptitel pschalter pstandard; do
+      [[ -n "$pname" ]] || continue
+      local pfixed=0
+      for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$pschalter" == "$f" ]] && pfixed=1; done
+      [[ "$pfixed" -eq 1 ]] && continue
+      pnum=$((pn - 8))
+      echo "   $pn) [$([[ "${!pschalter:-$pstandard}" == "1" ]] && echo x || echo " ")] $ptitel (Plugin)"
+      pn=$((pn + 1))
+    done < <(_plugins_liste)
     echo "   t) Paperless-Token / URL setzen   m) Subagenten-Modell   n) Subagenten gleichzeitig"
     printf "Umschalten [1-7, t, m, n, 0=Zurück]: "
     local c; read -r c
@@ -2586,6 +2640,18 @@ choose_mcp_menu() {
            _pi_bin >/dev/null || echo "Hinweis: pi ist nicht installiert — es wird beim nächsten Start nachgefragt/ignoriert (clau --install mit CLAU_PI_INSTALL=1 holt es)."
          fi; save_config ;;
       7) if [[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]]; then CLAU_GITEA_PROJECT=0; else CLAU_GITEA_PROJECT=1; fi; save_config ;;
+      [8-9]|1[0-9]) local _pi=0 _n _t _s _st _fx _w
+                   while IFS=$'\t' read -r _n _t _s _st; do
+                     [[ -n "$_n" ]] || continue
+                     _fx=0; for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$_s" == "$f" ]] && _fx=1; done
+                     [[ "$_fx" -eq 1 ]] && continue
+                     _pi=$((_pi + 1))
+                     if [[ "$_pi" -eq $((c - 7)) ]]; then
+                       _w="${!_s:-$_st}"
+                       if [[ "$_w" == "1" ]]; then printf -v "$_s" '%s' 0; else printf -v "$_s" '%s' 1; fi
+                       save_config
+                     fi
+                   done < <(_plugins_liste) ;;
       m|M) local v; printf "Modell der pi-Subagenten (z.B. 121, owl:137, owl:d137) [%s]: " "$(_pi_sub_model)"; read -r v
            if [[ -n "$v" ]]; then
              [[ "$v" == owl:* ]] || v="owl:$v"

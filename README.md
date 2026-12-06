@@ -328,7 +328,7 @@ Drei getrennte Dinge, pro Verzeichnis einstellbar (gespeichert in `.clau.conf`),
 | Bereich | Was es ist | Einstellung |
 |---------|------------|-------------|
 | **Tools** | eingebaute Werkzeuge (Read, Write, Edit, Bash, Glob, Grep, WebFetch, Aufgabenliste, …) | `CLAU_OWL_TOOLS`, Standard `Read,Write,Edit,Bash` |
-| **MCP-Server** | externe Programme mit eigenen Tools: Websuche (QuiteQue), **Paperless** (`paperless_mcp.py`: suchen, lesen, Tags) | `CLAU_WEBSEARCH`, `CLAU_PAPERLESS`, `CLAU_PAPERLESS_URL`; Token in `~/.config/clau/paperless.token` (chmod 600, Menü `x → 2 → t`) |
+| **MCP-Server** | externe Programme mit eigenen Tools: Websuche (QuiteQue), **Paperless** (`plugins/paperless/paperless_mcp.py`: suchen, lesen, Tags) | `CLAU_WEBSEARCH`, `CLAU_PAPERLESS`, `CLAU_PAPERLESS_URL`; Token in `~/.config/clau/paperless.token` (chmod 600, Menü `x → 2 → t`) |
 | **Skills** | Anleitungen aus `~/.claude/skills/` und `./.claude/skills/`, die das Modell bei Bedarf lädt | Schalter für das Skill-Tool |
 
 Je weniger Tools und MCP-Server aktiv sind, desto kürzer der Prompt und desto schneller das Modell.
