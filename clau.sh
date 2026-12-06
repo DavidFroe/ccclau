@@ -68,6 +68,41 @@ GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mcp.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
 PAPERLESS_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/paperless_mcp.py"
 CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
+# ── Plugins: plugins/<name>/plugin.json, MCP-Server statt fest in clau.sh verdrahtet ──
+# Ein Plugin bringt sein MCP-Skript mit und meldet Schalter + Konfig-Schlüssel an.
+# Gefundene Plugins erscheinen im Menü x und werden beim Start eingehängt.
+PLUGINS_SCRIPT="$CLAU_DIR/plugins.py"
+# Schalter, die schon einen festen Menüpunkt haben: diese Plugins zeigt das Menü nicht doppelt.
+PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)
+
+# Gefundene Plugins: je Zeile "name<TAB>titel<TAB>schalter<TAB>standard"
+_plugins_liste() { python3 "$PLUGINS_SCRIPT" list 2>/dev/null; }
+
+# MCP-Server-JSON für das aktive Plugin $1 (leer, wenn inaktiv oder Skript fehlt).
+_plugin_server_json() {
+  local name="$1" schalter standard w pairs=() k
+  while IFS=$'\t' read -r _n titel schalter standard; do
+    [[ "$_n" == "$name" ]] || continue
+    w="${!schalter:-$standard}"
+    [[ "$w" == "1" ]] || return 0
+    pairs+=("$schalter=$w")
+    while IFS= read -r k; do
+      [[ -n "$k" && -n "${!k-}" ]] && pairs+=("$k=${!k}")
+    done < <(python3 "$PLUGINS_SCRIPT" konfig "$name")
+    python3 "$PLUGINS_SCRIPT" server "$name" "${pairs[@]}"
+    return 0
+  done < <(_plugins_liste)
+  return 0
+}
+
+# Alle aktiven Plugins: je Zeile "name<TAB>server-json".
+_plugins_server_eintraege() {
+  local name json
+  while IFS=$'\t' read -r name _t _s _st; do
+    json="$(_plugin_server_json "$name")"
+    [[ -n "$json" ]] && printf '%s\t%s\n' "$name" "$json"
+  done < <(_plugins_liste)
+}
 # Globale Einstellungen dieser Maschine (Adressen, Benutzer, Vorlieben): ~/.config/clau/clau.conf, nicht im Git.
 # Projektbezogenes (Modell, Session, Tools) bleibt in .clau.conf im Arbeitsordner. Rangfolge: Umgebung > .clau.conf > global.
 CLAU_GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/clau.conf}"
@@ -1712,17 +1747,34 @@ print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU
     "$info" "$GITEA_MCP_SCRIPT" "$(effective_backend)" "$PATH" "$HOME"
 }
 
+# Alle aktiven Plugins als JSON-Objekt {name: server-JSON} (leeres Objekt, wenn keins).
+_plugins_alle_json() {
+  _plugins_server_eintraege | python3 -c '
+import json, sys
+d = {}
+for line in sys.stdin:
+    line = line.rstrip("\n")
+    if not line:
+        continue
+    n, s = line.split("\t", 1)
+    d[n] = json.loads(s)
+print(json.dumps(d))'
+}
+
 _owl_mcp_config() {
   local base; base="$(_owl_mcp_config_opt)"
   local sub; sub="$(_pi_sub_server_json)"
   local gt; gt="$(_gitea_server_json)"
-  if [[ -z "$sub" && -z "$gt" ]]; then printf '%s\n' "$base"; return; fi
+  local pl; pl="$(_plugins_alle_json)"
   python3 -c '
 import json, sys
 c = json.loads(sys.argv[1]); srv = c.setdefault("mcpServers", {})
 if sys.argv[2]: srv["pi_sub"] = json.loads(sys.argv[2])
 if sys.argv[3]: srv["gitea"] = json.loads(sys.argv[3])
-print(json.dumps(c))' "$base" "$sub" "$gt"
+if sys.argv[4]:
+    for n, s in json.loads(sys.argv[4]).items():
+        srv.setdefault(n, s)
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl"
 }
 
 _owl_mcp_config_opt() {
