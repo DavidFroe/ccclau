@@ -3432,6 +3432,9 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --export-md <SID>          Session als Markdown exportieren
   clau --delete-session <SID>     Session löschen (unwiderruflich)
   clau --tmux-pin <SID> <on|off>  Session in tmux fixieren / lösen
+  clau --spawn --name N -m owl:141 --effort low -f DIR (-p TEXT|--prompt-file F|--agent A)
+                                  Subagenten-Sitzung in tmux starten (angemeldet, mit Auftrag)
+  clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
   clau --tg-token                 Bot-Token reinpasten (wird geprüft & gespeichert)
@@ -6370,7 +6373,7 @@ _tmux_display_name() {
 }
 _tmux_wrap() {
   local action="$1" sid="$2" name="${3:-}"
-  [[ -z "${TMUX:-}" ]] || return 1          # schon in tmux → normal starten
+  [[ -z "${TMUX:-}" || "${CLAU_SPAWN_DETACH:-0}" == "1" ]] || return 1   # schon in tmux → normal starten (außer --spawn)
   _ensure_tmux || { echo "tmux nicht verfügbar — starte ohne tmux." >&2; return 1; }
   local tn; tn="$(_tmux_name "$sid")"
   if tmux has-session -t "=$tn" 2>/dev/null; then
@@ -6391,6 +6394,7 @@ _tmux_wrap() {
 ' "$v" "${!v}"
     done
     [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
+    [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
     cat <<'TMUXLOOP'
@@ -6410,8 +6414,111 @@ TMUXLOOP
   chmod +x "$script"
   printf '%s\n' "$(_name_sauber "$name")" > "$dir/$tn.name"
   echo "Starte in tmux ($tn). Loslösen: Strg-b d — wieder ran: clau → Session wählen (oder tmux attach -t $tn)"
+  if [[ "${CLAU_SPAWN_DETACH:-0}" == "1" ]]; then   # --spawn: abgekoppelt starten, nicht anhängen
+    env -u TMUX tmux new-session -d -s "$tn" -x 200 -y 50 -c "$PWD" "bash $(printf %q "$script")"
+    return $?
+  fi
   sleep 1
   exec tmux new-session -s "$tn" -c "$PWD" "bash $(printf %q "$script")"
+}
+
+# ── clau --spawn: Subagenten-Sitzung in tmux starten, fertig bei clau angemeldet ──
+# clau --spawn --name N [-m MODELL] [--effort low|medium|high|max] [-f ORDNER] (-p TEXT | --prompt-file DATEI | --agent NAME)
+#   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
+# tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
+_spawn_cmd() {
+  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --name) name="${2:-}"; shift 2 ;;
+      -m|--mdl|--model) model="${2:-}"; shift 2 ;;
+      --effort) effort="${2:-}"; shift 2 ;;
+      -f|--folder) dir="${2:-}"; shift 2 ;;
+      -p|--prompt) prompt="${2:-}"; shift 2 ;;
+      --prompt-file) pfile="${2:-}"; shift 2 ;;
+      --agent) agent="${2:-}"; shift 2 ;;
+      *) echo "--spawn: unbekannte Option: $1" >&2; return 1 ;;
+    esac
+  done
+  [[ -d "$dir" ]] || { echo "--spawn: Ordner fehlt: $dir" >&2; return 1; }
+  dir="$(cd "$dir" && pwd)"
+  case "$effort" in ""|low|medium|high|max) ;; *) echo "--spawn: --effort erwartet low|medium|high|max" >&2; return 1 ;; esac
+  if [[ -n "$pfile" ]]; then
+    [[ -r "$pfile" ]] || { echo "--spawn: Datei nicht lesbar: $pfile" >&2; return 1; }
+    prompt="$(cat "$pfile")"
+  fi
+  if [[ -n "$agent" ]]; then
+    [[ "$agent" =~ ^[a-z0-9_]+$ ]] || { echo "--spawn: ungültiger Agentenname: $agent" >&2; return 1; }
+    [[ -f "$dir/subagenten/subagent_$agent.md" ]] || { echo "--spawn: $dir/subagenten/subagent_$agent.md fehlt" >&2; return 1; }
+    local auf; auf="$(ls -1 "$dir"/tracker/auftraege/"$agent"-*.md 2>/dev/null | sort | tail -n 1)"
+    prompt="Lies subagenten/subagent_$agent.md und führe ${auf:+tracker/auftraege/$(basename "$auf") }aus. Nicht committen. Antworte auf Deutsch."
+    [[ -n "$auf" ]] || prompt="Lies subagenten/subagent_$agent.md und führe die Aufgabe aus. Nicht committen. Antworte auf Deutsch."
+    [[ -n "$name" ]] || name="$agent"
+  fi
+  [[ -n "$name" ]] || name="spawn"
+  [[ -n "$prompt" ]] || { echo "--spawn: Auftrag fehlt (-p, --prompt-file oder --agent)" >&2; return 1; }
+  [[ -z "$model" ]] || normalize_model_name "$model"
+  local mdl="${CLI_MODEL_OVERRIDE:-}"
+  [[ "$mdl" == "owl:141" ]] && echo "Hinweis: Modell 141 bedient nur 1 Sitzung gleichzeitig — weitere Sitzungen warten in der Queue." >&2
+  # Ordner-Vertrauensfrage von Claude Code vorab bestätigen (sonst wartet die Sitzung auf einen Tastendruck)
+  python3 - "$dir" <<'PY' 2>/dev/null || true
+import json, os, sys
+p = os.path.expanduser("~/.claude.json")
+if os.path.exists(p):
+    d = json.load(open(p))
+    d.setdefault("projects", {}).setdefault(sys.argv[1], {})["hasTrustDialogAccepted"] = True
+    json.dump(d, open(p, "w"), indent=2)
+PY
+  cd "$dir" || return 1
+  local sid; sid="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || python3 -c 'import uuid;print(uuid.uuid4())')"
+  [[ -z "$effort" ]] || EFFORT_LEVEL="$effort"
+  _START_PROMPT="$prompt"
+  CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
+  _session_tmux_set "$sid" 1
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  python3 - "$bdir/.clau-session-meta.json" "$sid" "$mdl" <<'PY' 2>/dev/null || true
+import fcntl, json, sys, time
+path, sid, model = sys.argv[1:4]
+with open(path + ".lock", "w") as lk:
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    try:
+        d = json.load(open(path))
+    except Exception:
+        d = {}
+    e = d.setdefault(sid, {})
+    e.update(engine="claude", tmux=True, t=int(time.time()))
+    if model:
+        e["model"] = model
+    json.dump(d, open(path, "w"), indent=1)
+PY
+  echo "✓ Gestartet: $name"
+  echo "  Session: $sid"
+  echo "  tmux:    clau-${sid:0:8}   →  tmux attach -t clau-${sid:0:8}"
+}
+
+_spawn_list() {
+  local -a sess=()
+  mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
+  [[ "${#sess[@]}" -gt 0 ]] || { echo "Keine clau-tmux-Sitzungen."; return 0; }
+  local line tn st
+  declare -A state=()
+  while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
+  for tn in "${sess[@]}"; do
+    printf '%-14s %-10s %s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")"
+  done
+}
+
+_spawn_stop() {  # $1 = clau-<id8> | <id8> | Anzeigename — beendet nur diese eine tmux-Sitzung
+  local want="${1:-}" tn hit=""
+  [[ -n "$want" ]] || { echo "--spawn-stop erwartet: <id8|Name>" >&2; return 1; }
+  while IFS= read -r tn; do
+    if [[ "$tn" == "$want" || "$tn" == "clau-$want" || "$(_tmux_display_name "$tn")" == "$want" ]]; then
+      [[ -z "$hit" ]] || { echo "--spawn-stop: '$want' ist nicht eindeutig ($hit, $tn)" >&2; return 1; }
+      hit="$tn"
+    fi
+  done < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
+  [[ -n "$hit" ]] || { echo "--spawn-stop: keine Sitzung '$want'" >&2; return 1; }
+  tmux kill-session -t "=$hit" && echo "✓ Beendet: $hit"
 }
 
 # Zustand laufender tmux-Sitzungen, am Bildschirm abgelesen. Je Argument eine Zeile "name|zustand":
@@ -7936,6 +8043,19 @@ parse_args() {
         echo "✓ Session gelöscht."
         exit 0
         ;;
+      --spawn)
+        shift
+        _spawn_cmd "$@"
+        exit $?
+        ;;
+      --spawn-list)
+        _spawn_list
+        exit 0
+        ;;
+      --spawn-stop)
+        _spawn_stop "${2:-}"
+        exit $?
+        ;;
       --tmux-pin)
         if [[ -z "${2:-}" || -z "${3:-}" ]]; then
           echo "--tmux-pin erwartet: <Session-ID> <on|off>" >&2; exit 1
@@ -8002,7 +8122,8 @@ parse_args() {
         CLI_MODEL_OVERRIDE="${CLAU_TMUX_CLI_MODEL_OVERRIDE:-}"
         CLI_BACKEND_OVERRIDE="${CLAU_TMUX_CLI_BACKEND_OVERRIDE:-}"
         _START_PROMPT="${CLAU_TMUX_START_PROMPT:-}"
-        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT
+        EFFORT_LEVEL="${CLAU_TMUX_EFFORT:-${EFFORT_LEVEL:-}}"
+        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT CLAU_TMUX_EFFORT
         ACTION="tmux-inner"; TMUX_INNER_ACTION="${2:-resume}"; TMUX_INNER_SID="${3:-}"; TMUX_INNER_NAME="${4:-}"
         shift $(( $# < 4 ? $# : 4 ))
         ;;
