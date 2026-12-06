@@ -3,6 +3,24 @@
 Wrapper für Claude Code, nano und weitere Modelle: Claude-Abo oder API-Key, OpenRouter, OpenAI, Google Gemini,
 Qwen Token Plan, Alibaba und eigene Modelle via QuiteQue (opencode wird mitinstalliert).
 
+## Installation
+
+**Linux / macOS / WSL** — im Terminal einfügen:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DavidFroe/ccclau/main/install.sh | bash
+```
+
+**Windows 10/11** — in `cmd` einfügen (installiert Git for Windows und Python, falls sie fehlen, dann clau):
+
+```bat
+winget install --id Git.Git -e --silent & winget install --id Python.Python.3.12 -e --silent & "C:\Program Files\Git\bin\bash.exe" -lc "curl -fsSL https://raw.githubusercontent.com/DavidFroe/ccclau/main/install.sh | bash"
+```
+
+Danach ein neues Fenster öffnen und `clau` starten. Claude Code selbst installiert man in PowerShell mit
+`irm https://claude.ai/install.ps1 | iex`. Die Adresse des QuiteQue-Servers fragt die Installation am Ende ab.
+Windows ist noch nicht auf einem echten Rechner erprobt; Einzelheiten und Einschränkungen im Abschnitt „Windows 10 (Git Bash)“.
+
 ## Features
 
 - **Modell pro Projektordner** in `.clau.conf` speichern
