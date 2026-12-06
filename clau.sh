@@ -7777,6 +7777,8 @@ run_quick_start() {
     1) backend=claude ;; 2) backend=nano ;; 3) backend=opencode ;; 4) backend=atomic ;; 5) backend=pi ;;
   esac
   local hname; hname="$(_harness_label "$backend")"
+  # Claude-Kurznamen laufen in Qode/atomic/pi über die Abo-Modelle in QuiteQue (nie die -api-Varianten)
+  [[ "$backend" =~ ^(nano|atomic|pi)$ ]] && model="$(_claude_alias_owl "$model")"
   if [[ "$backend" =~ ^(nano|atomic|pi)$ ]] && ! is_owl_model "$model"; then
     echo "Schnellstart $spec: $hname läuft nicht mit dem Claude-Abo-Modell $model." >&2
     echo "  $model mit Claude Code: clau $snr${mkey}1   ·   $hname mit einem owl-Modell, z.B.: clau ${snr}8$hkey (Coder 27B)" >&2
