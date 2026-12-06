@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Personas: Härtungsklausel überall, kurz genug, Fremdvorlagen mit Lizenz belegt."""
+import os, re, unittest
+
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+P = os.path.join(R, "personas")
+V = os.path.join(R, "subagenten", "vorlagen")
+
+
+def lies(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+class Personas(unittest.TestCase):
+    def namen(self):
+        return [n for n in sorted(os.listdir(P)) if n.endswith(".md") and n[0] not in "_R"]
+
+    def test_vorhanden(self):
+        self.assertTrue({"archivar.md", "posteingang.md", "verwalter.md"} <= set(self.namen()))
+
+    def test_haertung_wortgleich(self):
+        h = lies(os.path.join(P, "_haertung.md")).strip()
+        for n in self.namen():
+            self.assertIn(h, lies(os.path.join(P, n)), n)
+
+    def test_laenge_und_aufbau(self):
+        for n in self.namen():
+            t = lies(os.path.join(P, n))
+            self.assertLess(len(t.split()), 400, n)
+            self.assertIn("## Beispiele", t, n)
+            self.assertIn("## Darf", t, n)
+
+    def test_keine_geheimnisse(self):
+        for n in self.namen():
+            t = lies(os.path.join(P, n))
+            self.assertIsNone(re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|ghp_|sk-[A-Za-z0-9]{8}", t), n)
+
+
+class Lizenzen(unittest.TestCase):
+    def test_jeder_ordner_hat_lizenz_und_eintrag(self):
+        tabelle = lies(os.path.join(V, "LIZENZEN.md"))
+        for d in sorted(os.listdir(V)):
+            pfad = os.path.join(V, d)
+            if os.path.isdir(pfad):
+                self.assertTrue(os.path.isfile(os.path.join(pfad, "LICENSE")), d)
+                self.assertIn("`%s/`" % d, tabelle, d)
+
+
+if __name__ == "__main__":
+    unittest.main()
