@@ -50,12 +50,34 @@ def _pdf_text(pfad):
                        "Datei wurde aber unter raw/ gespeichert.")
 
 
-def _kopf(titel, quelle, datum):
-    return (f"---\nquelle: {quelle}\ndatum: {datum}\n---\n\n"
-            f"# {titel}\n\n")
+def _kopf(titel, quelle, datum, paperless_id=None, paperless_url=None):
+    zeilen = [f"quelle: {quelle}", f"datum: {datum}"]
+    if paperless_id:
+        zeilen.append(f"paperless_id: {paperless_id}")
+    if paperless_url:
+        zeilen.append(f"paperless_url: {paperless_url}")
+    return "---\n" + "\n".join(zeilen) + "\n---\n\n" + f"# {titel}\n\n"
 
 
-def add_text(text, quelle="eingabe"):
+def kopf_lesen(pfad):
+    """Kopfzeilen (quelle, datum, paperless_id, paperless_url) einer Rohdatei als dict."""
+    aus = {}
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            inhalt = f.read()
+    except OSError:
+        return aus
+    if not inhalt.startswith("---"):
+        return aus
+    ende = inhalt.find("\n---", 3)
+    for zeile in inhalt[3:ende].splitlines():
+        if ":" in zeile:
+            k, v = zeile.split(":", 1)
+            aus[k.strip()] = v.strip()
+    return aus
+
+
+def add_text(text, quelle="eingabe", paperless_id=None, paperless_url=None):
     """Freien Text als Rohdatei ablegen. Liefert den Pfad."""
     text = text.strip()
     if not text:
@@ -67,11 +89,11 @@ def add_text(text, quelle="eingabe"):
         pfad = os.path.join(RAW, f"{datum}-{slug(text)}-{n}.md")
         n += 1
     with open(pfad, "w", encoding="utf-8") as f:
-        f.write(_kopf(slug(text), quelle, datum) + text + "\n")
+        f.write(_kopf(slug(text), quelle, datum, paperless_id, paperless_url) + text + "\n")
     return pfad
 
 
-def add_datei(pfad, quelle=None):
+def add_datei(pfad, quelle=None, paperless_id=None, paperless_url=None):
     """Eine Datei (md/txt/pdf) als Rohdatei ablegen. Liefert den Pfad."""
     if not os.path.isfile(pfad):
         raise FileNotFoundError(pfad)
@@ -86,7 +108,8 @@ def add_datei(pfad, quelle=None):
         ziel = os.path.join(RAW, f"{datum}-{slug(os.path.splitext(os.path.basename(pfad))[0])}-{n}.md")
         n += 1
     with open(ziel, "w", encoding="utf-8") as f:
-        f.write(_kopf(os.path.splitext(os.path.basename(pfad))[0], quelle, datum) + text + "\n")
+        f.write(_kopf(os.path.splitext(os.path.basename(pfad))[0], quelle, datum,
+                      paperless_id, paperless_url) + text + "\n")
     return ziel
 
 
@@ -112,12 +135,26 @@ def neu():
     return aus
 
 
+def _paperless_flagge(argv):
+    """--paperless-id / --paperless-url aus den Argumenten herauslösen."""
+    pid, purl, rest = None, None, []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--paperless-id" and i + 1 < len(argv):
+            pid = argv[i + 1]; i += 2; continue
+        if argv[i] == "--paperless-url" and i + 1 < len(argv):
+            purl = argv[i + 1]; i += 2; continue
+        rest.append(argv[i]); i += 1
+    return pid, purl, rest
+
+
 def main(argv):
+    pid, purl, argv = _paperless_flagge(argv)
     if len(argv) >= 3 and argv[0] in ("text", "datei", "pfad"):
         if argv[0] == "text":
-            print(add_text(" ".join(argv[2:])))
+            print(add_text(" ".join(argv[2:]), paperless_id=pid, paperless_url=purl))
         elif argv[0] == "datei":
-            print(add_datei(argv[2]))
+            print(add_datei(argv[2], paperless_id=pid, paperless_url=purl))
         else:
             for p in add_ordner(argv[2]):
                 print(p)
