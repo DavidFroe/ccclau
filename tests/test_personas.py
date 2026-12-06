@@ -17,7 +17,7 @@ class Personas(unittest.TestCase):
         return [n for n in sorted(os.listdir(P)) if n.endswith(".md") and n[0] not in "_R"]
 
     def test_vorhanden(self):
-        self.assertTrue({"archivar.md", "posteingang.md", "verwalter.md"} <= set(self.namen()))
+        self.assertTrue({"archivar.md", "posteingang.md", "verwalter.md", "tutor.md", "fristen.md", "tagesueberblick.md"} <= set(self.namen()))
 
     def test_haertung_wortgleich(self):
         h = lies(os.path.join(P, "_haertung.md")).strip()
@@ -35,6 +35,21 @@ class Personas(unittest.TestCase):
         for n in self.namen():
             t = lies(os.path.join(P, n))
             self.assertIsNone(re.search(r"\b(?:\d{1,3}\.){3}\d{1,3}\b|ghp_|sk-[A-Za-z0-9]{8}", t), n)
+
+
+class SubagentenHaertung(unittest.TestCase):
+    def test_klausel_in_jeder_vorlage(self):
+        h = lies(os.path.join(V, "_haertung_subagent.md")).strip()
+        skip = {"LICENSE", "NOTICE", "README.md", "LIZENZEN.md", "SHA256SUMS-UPSTREAM", "_haertung_subagent.md"}
+        n = 0
+        for d, _, fs in os.walk(V):
+            for f in fs:
+                if f.endswith(".md") and f not in skip:
+                    n += 1
+                    self.assertIn(h, lies(os.path.join(d, f)), os.path.join(d, f))
+        self.assertGreater(n, 10)
+        for a in ("triage", "datenschutz", "doku", "uebersetzung", "review"):
+            self.assertIn(h, lies(os.path.join(R, "subagenten", "subagent_%s.md" % a)), a)
 
 
 class Lizenzen(unittest.TestCase):

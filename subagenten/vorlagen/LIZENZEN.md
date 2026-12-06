@@ -13,3 +13,7 @@ Lizenzen am 2026-12-06 über die GitHub-API geprüft. Beim Weitergeben die jewei
 
 Nicht übernommen: oh-my-openagent („Sustainable Use License“), x1xhlol/system-prompts (GPL-3.0), BMAD (Markenschutz), Qwen-Code-Prompt (nur gelesen); `f/prompts.chat` (GitHub erkennt keine eindeutige Lizenz, erst die Lizenzdatei prüfen), Klotzkette/claude-fuer-deutsches-recht (nur juristisch; Apache-2.0 oder MIT, bei Bedarf später).
 Keine der Fremdvorlagen schützt vor Prompt-Injection: Die Sicherheitsregeln aus `personas/_haertung.md` müssen beim Einsatz ergänzt werden.
+
+## Änderungen an den Vorlagen
+
+An jede übernommene Vorlage ist am Ende der Abschnitt „Sicherheitsregeln für Subagenten“ (`_haertung_subagent.md`) angehängt. Der übrige Text bleibt wie in der Quelle bzw. wie in `voltagent/README.md` beschrieben angepasst.
