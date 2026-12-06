@@ -71,6 +71,14 @@ try:
     r = ov("agent", "status", "{}")
     d = json.loads(r.stdout)
     pruefe("agent status → ok + Felder", d.get("ok") and "clau" in d and "sessions" in d and "tmux" in d, r.stdout)
+    # command= in authorized_keys: OpenSSH verwirft die Client-Argumente, der Befehl kommt nur in SSH_ORIGINAL_COMMAND
+    forced = lambda orig: run([sys.executable, PY, "agent"], dict(env, SSH_ORIGINAL_COMMAND=orig))
+    d = json.loads(forced("clau --overlord-agent status '{}'").stdout)
+    pruefe("agent: Befehl aus SSH_ORIGINAL_COMMAND (command=-Zwang)", d.get("ok") and "sessions" in d, str(d))
+    r = forced("clau --overlord-agent bosh '{}'")
+    pruefe("agent: unerlaubter Befehl aus SSH_ORIGINAL_COMMAND abgelehnt", r.returncode != 0 and "nicht erlaubt" in r.stdout, r.stdout)
+    r = forced("rm -rf /")
+    pruefe("agent: fremder Befehl in SSH_ORIGINAL_COMMAND wird nicht ausgeführt", r.returncode != 0 and "Befehl fehlt" in r.stdout, r.stdout)
     r = ov("agent", "sessions", "{}")
     pruefe("agent sessions → ok", json.loads(r.stdout).get("ok") is True, r.stdout)
     pruefe("agent: unbekannter Befehl abgelehnt",

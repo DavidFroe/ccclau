@@ -1773,7 +1773,7 @@ print(json.dumps({"type":"stdio","command":py,"args":[sys.argv[1]]}))' "$CLAU_DI
 # Systemhinweis für die Overlord-Sitzung (Rechnerliste + Regeln) als claude-Argumente
 _overlord_claude_args() {
   [[ "${CLAU_OVERLORD:-0}" == "1" ]] || return 0
-  local f; f="$(mktemp -t overlord_hint.XXXXXX).md"
+  local f; f="${TMPDIR:-/tmp}/clau-overlord-hint-$(id -u).md"   # fester Name je Benutzer: bleibt nicht als Müll liegen
   python3 "$CLAU_DIR/overlord.py" hint > "$f" 2>/dev/null || { rm -f "$f"; return 0; }
   echo "--append-system-prompt-file"
   echo "$f"
@@ -3660,7 +3660,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
-  CLAU_SUDO="0"                      1 = sudo-Passwort einmal pro Session abfragen (gilt bis Session-Ende, nicht gespeichert)
+  CLAU_SUDO="0"                      1 = sudo-Passwort einmal pro Session abfragen (gilt bis Session-Ende, nicht gespeichert; nur Qode/nano)
   CLAU_BACKEND="claude"               Harness (CLI): claude (Standard) | nano | opencode | atomic | pi
   CLAU_TIMEOUT_DEFAULT="1800000"     Default Bash-Timeout in ms (30 Min = 1800000)
   CLAU_TIMEOUT_MAX="7200000"         Max Bash-Timeout in ms (120 Min = 7200000)
@@ -4362,7 +4362,7 @@ choose_bot_settings() {
     echo "  5) Timeout          — $(( CLAU_TIMEOUT_DEFAULT / 60000 )) Min / $(( CLAU_TIMEOUT_MAX / 60000 )) Min"
     echo "  6) Durcharbeiten    — $([[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]] && echo "AN  (Stream-Wächter 30 Min, API-Timeout 60 Min, 10 Wiederholungen; nur Claude Code)" || echo "AUS (Claude-Code-Standardwerte)")"
     echo "  7) owl-Sessions als root ohne Prüfung — $([[ "${CLAU_OWL_BYPASS:-1}" == "1" ]] && echo "AN  (bei Autonomie 0: das Modell darf alles, keine Prüfung im Auto-Modus)" || echo "AUS (Auto-Modus prüft jede Aktion, über das lokale Modell: langsam, blockiert bei Fehlern)")"
-    echo "  8) sudo-Passwort pro Session — $([[ "${CLAU_SUDO:-0}" == "1" ]] && echo "AN  (Passwort wird beim Start einer Session einmal abgefragt, gilt bis zum Ende der Session)" || echo "AUS")"
+    echo "  8) sudo-Passwort pro Session — $([[ "${CLAU_SUDO:-0}" == "1" ]] && echo "AN  (Passwort wird beim Start einer Qode-Session einmal abgefragt, gilt bis zum Ende der Session; nur Qode)" || echo "AUS")"
     echo "  0) Zurück"
     printf "Auswahl [0-8]: "
     read -r choice

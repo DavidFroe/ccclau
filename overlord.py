@@ -423,9 +423,20 @@ def main(argv):
         print(__doc__); return 1
     cmd = argv[0]
     if cmd == "agent":
-        if len(argv) < 2:
+        rest = argv[1:]
+        if not rest:
+            # Zwang per authorized_keys (command="…"): OpenSSH verwirft die Argumente des Clients und
+            # reicht den gesendeten Befehl nur in SSH_ORIGINAL_COMMAND weiter. Daraus nur Befehl + JSON nehmen;
+            # die Allowlist in cmd_agent entscheidet, was erlaubt ist.
+            try:
+                toks = shlex.split(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
+            except ValueError:
+                toks = []
+            if "--overlord-agent" in toks:
+                rest = toks[toks.index("--overlord-agent") + 1:]
+        if not rest:
             print(json.dumps({"ok": False, "fehler": "Befehl fehlt"})); return 1
-        return cmd_agent(argv[1], argv[2] if len(argv) > 2 else "{}")
+        return cmd_agent(rest[0], rest[1] if len(rest) > 1 else "{}")
     if cmd == "add":
         name, target = (argv[1] if len(argv) > 1 else ""), (argv[2] if len(argv) > 2 else "")
         beschreibung, copy, ja = "", False, False
