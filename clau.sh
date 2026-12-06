@@ -103,6 +103,18 @@ _plugins_server_eintraege() {
 }
 # Globale Einstellungen dieser Maschine (Adressen, Benutzer, Vorlieben): ~/.config/clau/clau.conf, nicht im Git.
 # Projektbezogenes (Modell, Session, Tools) bleibt in .clau.conf im Arbeitsordner. Rangfolge: Umgebung > .clau.conf > global.
+# Alte x86-CPU (ohne SSE4.2, z.B. Core 2): Claude Code, opencode, atomic und pi sind Bun-Programme und
+# brechen dort mit "Ungültiger Maschinenbefehl" ab. Nur Qode (Python, Harness "nano") läuft, mit owl-Modellen.
+_cpu_alt() {
+  [[ "$(uname -m)" == x86_64 || "$(uname -m)" == amd64 ]] || return 1
+  [[ -r "${CLAU_CPUINFO:-/proc/cpuinfo}" ]] || return 1
+  grep -q '^flags' "${CLAU_CPUINFO:-/proc/cpuinfo}" && ! grep -m1 '^flags' "${CLAU_CPUINFO:-/proc/cpuinfo}" | grep -qw sse4_2
+}
+_cpu_alt_hinweis() {
+  echo "  $1: übersprungen – dieser Prozessor (kein SSE4.2) kann das Programm nicht ausführen." >&2
+  echo "      Nutzbar ist Qode (Harness 'nano', nur owl-Modelle über QuiteQue): clau → h → 2" >&2
+}
+
 CLAU_GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/clau.conf}"
 CLAU_QQ_PLATZHALTER="http://quiteque.example:7077"
 CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_ROUTES CLAU_OWL_TOOLS
@@ -3003,6 +3015,10 @@ _endpoints_abfragen() {
   IFS= read -r u || return 0
   u="${u:-$cur}"; u="${u%/}"
   if [[ -z "$u" ]]; then echo "  Übersprungen – später: clau --setup-endpoints"; return 0; fi
+  if [[ -n "$u" && "$u" != *://* && "$u" =~ ^[A-Za-z0-9._-]+(:[0-9]+)?$ ]]; then
+    [[ "$u" == *:* ]] || u="$u:7077"
+    u="http://$u"; echo "  Verwende $u"
+  fi
   if ! [[ "$u" =~ ^https?://[^[:space:]]+$ ]]; then echo "  Das sieht nicht wie eine URL aus (http://… erwartet) – nichts gespeichert."; return 0; fi
   OWL_BASE_URL="$u"
   _global_conf_schreiben
@@ -3150,7 +3166,7 @@ load_config() {
   : "${CLAU_API_BIND:=127.0.0.1:7010}"
   : "${CLAU_API_TOKEN:=}"
   # CLI-Engine: "claude" (Claude Code, Standard), "nano", "opencode", "atomic" oder "pi".
-  : "${CLAU_BACKEND:=claude}"
+  : "${CLAU_BACKEND:=$(_cpu_alt && echo nano || echo claude)}"
   # Timeout: in ms, für Claude Code Bash-Tool + Modell-Inferenz
   : "${CLAU_TIMEOUT_DEFAULT:=1800000}"
   : "${CLAU_TIMEOUT_MAX:=7200000}"
@@ -4360,6 +4376,7 @@ _ensure_claude_code() {
     echo "  claude-code: bereits vorhanden ($(command -v claude))"
     return 0
   fi
+  if _cpu_alt; then _cpu_alt_hinweis claude-code; return 1; fi
   if [[ "${CLAU_OFFLINE:-0}" == "1" ]]; then
     echo "  WARN: claude-code fehlt, CLAU_OFFLINE=1 → keine Installation aus dem Netz." >&2
     return 1
@@ -4412,6 +4429,7 @@ _ensure_opencode() {
     echo "  opencode: bereits vorhanden ($(command -v opencode))"
     return 0
   fi
+  if _cpu_alt; then _cpu_alt_hinweis opencode; return 1; fi
   if [[ "${CLAU_OFFLINE:-0}" == "1" ]]; then
     echo "  opencode: fehlt, CLAU_OFFLINE=1 → übersprungen (nur für --backend opencode nötig)."
     return 1
@@ -4617,6 +4635,7 @@ _ensure_atomic() {
     echo "  atomic: bereits vorhanden ($(_atomic_bin))"
     return 0
   fi
+  if _cpu_alt; then _cpu_alt_hinweis atomic; return 1; fi
   if [[ "${CLAU_OFFLINE:-0}" == "1" ]]; then
     echo "  atomic: fehlt, CLAU_OFFLINE=1 → übersprungen (nur für --backend atomic nötig)."
     return 1
@@ -4696,6 +4715,7 @@ _ensure_pi() {
     echo "  pi: bereits vorhanden ($(_pi_bin))"
     return 0
   fi
+  if _cpu_alt; then _cpu_alt_hinweis pi; return 1; fi
   if [[ "${CLAU_OFFLINE:-0}" == "1" ]]; then
     echo "  pi: fehlt, CLAU_OFFLINE=1 → übersprungen (nur für --backend pi nötig)."
     return 1
@@ -4796,10 +4816,19 @@ install_self() {
       echo "${INSTALL_DIR} ist bereits im PATH."
       ;;
     *)
-      echo
-      echo "WICHTIG: ${INSTALL_DIR} ist noch nicht im PATH."
-      echo "Füge diese Zeile in ~/.bashrc ein und starte die Shell neu:"
-      echo 'export PATH="$HOME/.local/bin:$PATH"'
+      if _is_windows; then
+        echo "WICHTIG: ${INSTALL_DIR} ist noch nicht im PATH."
+      else
+        local rc added=""
+        for rc in "$HOME/.bashrc" "$HOME/.profile"; do
+          [[ -f "$rc" || "$rc" == "$HOME/.bashrc" ]] || continue
+          grep -qs 'clau: PATH' "$rc" && continue
+          printf '\n# clau: PATH\nexport PATH="%s:$PATH"\n' "$INSTALL_DIR" >> "$rc" && added="$added $rc"
+        done
+        echo
+        echo "$INSTALL_DIR in den PATH eingetragen:${added:- (stand schon drin)}"
+        echo "Jetzt einmal ausführen (oder neues Terminal öffnen):  export PATH=\"$INSTALL_DIR:\$PATH\""
+      fi
       ;;
   esac
 

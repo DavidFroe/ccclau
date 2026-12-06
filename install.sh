@@ -20,6 +20,27 @@ else
   TARGET_DIR="$HOME/ccclau"
 fi
 
+# git und curl muessen vorhanden sein: sonst per Paketverwaltung nachinstallieren (mit sudo, wenn nicht root)
+_paket_installieren() {
+  local p="$1" SUDO=""
+  [[ "$(id -u)" -eq 0 ]] || { command -v sudo >/dev/null 2>&1 && SUDO="sudo"; }
+  if   command -v apt-get >/dev/null 2>&1; then $SUDO apt-get install -y "$p"
+  elif command -v dnf     >/dev/null 2>&1; then $SUDO dnf install -y "$p"
+  elif command -v pacman  >/dev/null 2>&1; then $SUDO pacman -S --noconfirm "$p"
+  elif command -v zypper  >/dev/null 2>&1; then $SUDO zypper install -y "$p"
+  elif command -v apk     >/dev/null 2>&1; then $SUDO apk add "$p"
+  elif command -v brew    >/dev/null 2>&1; then brew install "$p"
+  else return 1; fi
+}
+if ! command -v git >/dev/null 2>&1; then
+  echo "==> git fehlt — installiere es ..."
+  if ! _paket_installieren git </dev/tty 2>/dev/null && ! _paket_installieren git; then
+    echo "Fehler: git konnte nicht installiert werden. Bitte von Hand:  sudo apt-get install git" >&2
+    exit 1
+  fi
+  command -v git >/dev/null 2>&1 || { echo "Fehler: git ist nach der Installation nicht im PATH." >&2; exit 1; }
+fi
+
 echo "==> Installiere clau nach: $TARGET_DIR"
 
 if [[ -d "$TARGET_DIR/.git" ]]; then
@@ -56,7 +77,9 @@ fi
 
 echo
 echo "==> Führe clau --install aus (Symlink + Abhängigkeiten) ..."
+[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] && PATH_OK=1 || PATH_OK=0
 bash "$TARGET_DIR/clau.sh" --install
+export PATH="$HOME/.local/bin:$PATH"
 
 # Anbieter/API-Keys abfragen -- nur mit Terminal (bei "curl | bash" ist stdin die Pipe, daher /dev/tty)
 PROV_CONF="${CLAU_PROVIDERS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/providers.json}"
@@ -80,3 +103,13 @@ fi
 
 echo
 echo "==> Fertig. 'clau' ist einsatzbereit (ggf. Shell neu starten wegen PATH)."
+
+echo
+if [[ "$PATH_OK" == 1 ]]; then
+  echo "==> Starten mit:  clau"
+else
+  echo "==> Starten mit:  $TARGET_DIR/clau.sh   (oder neues Terminal öffnen, dann:  clau)"
+fi
+if [[ "$PATH_OK" != 1 ]]; then
+  echo "    In dieser Shell sofort:  export PATH=\"\$HOME/.local/bin:\$PATH\""
+fi
