@@ -20,7 +20,7 @@ Ausgabe: Session-ID, tmux-Name, Anhängen-Befehl (`tmux attach -t clau-<id8>`). 
 6. **Mehrere gleichzeitig im selben Ordner**: `.clau-session-meta.json` und `.clau.conf` nicht gleichzeitig überschreiben (Sperre oder atomares Schreiben).
 
 ## Randbedingungen
-- Modell 141 (Sabi) bedient nur **eine** Sitzung gleichzeitig: die übrigen warten in der Queue. `--spawn` warnt, wenn mehr Sitzungen mit demselben Ein-Sitzungs-Modell gestartet werden (siehe `OWL_MODEL_SLOTS`/Kommentar „(1 Session)“ in `clau.sh`) und nennt Ausweichmodelle.
+- Modell 141 (Sabi) bedient mehrere Sitzungen gleichzeitig; `--spawn` gibt dazu keine Warnung mehr aus.
 - `clau` läuft als root im Bypass-Modus ohne Rückfragen: `--spawn` schreibt das ins Protokoll und gibt es in der Ausgabe an.
 - Gitea-Projekt-MCP scheitert als root (`mustNotRunAsRoot`): für Spawn-Sitzungen `CLAU_GITEA_PROJECT=0` setzen, wenn der Dienst nicht läuft.
 - Nicht aus tmux heraus verschachteln: `env -u TMUX tmux new-session -d …`.

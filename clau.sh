@@ -169,7 +169,7 @@ declare -gA OWL_CONTEXT_WINDOWS=(
   ["139"]="97000"   # Qwen3.8-Flash-Next: 76B MoE, Q3_K_XL 97k + MTP, 1 Session
   ["222"]="96000"   # Universal: irgendein geladenes Modell ab 96k, lädt nie um, Modell wechselt je nach Auslastung
   ["137"]="97000"   # Kolibri: Qwopus3.8 27B Coder-Flash, Tools+Reasoning, keine Vision (1 Session)
-  ["141"]="99328"   # Sabi Noema: Qwen3.8 27B, unzensiert, Vision+Tools+Reasoning (1 Session)
+  ["141"]="99328"   # Sabi Noema: Qwen3.8 27B, unzensiert, Vision+Tools+Reasoning
   ["129"]="32000"   # Qwen3.8-35B-A3B lokal (Such-Set, 3 Slots a 32k, Tools+Vision, ~110 tok/s)
   ["317"]="1048000" # OpenRouter Owl Alpha (1M ctx, Agentic, FREE)
   ["350"]="1048000" # DeepSeek V4 Pro (1M ctx, Reasoning)
@@ -6700,7 +6700,6 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
   [[ -z "$model" ]] || normalize_model_name "$model"
   local mdl="${CLI_MODEL_OVERRIDE:-}"
-  [[ "$mdl" == "owl:141" ]] && echo "Hinweis: Modell 141 bedient nur 1 Sitzung gleichzeitig — weitere Sitzungen warten in der Queue." >&2
   # Ordner-Vertrauensfrage von Claude Code vorab bestätigen (sonst wartet die Sitzung auf einen Tastendruck)
   python3 - "$dir" <<'PY' 2>/dev/null || true
 import json, os, sys
