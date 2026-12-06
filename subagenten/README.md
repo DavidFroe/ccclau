@@ -15,8 +15,18 @@ das macht die Hauptsitzung nach Durchsicht.
 | `subagent_triage.md` | Bugtracker: liest `tracker/INBOX.md`, ordnet in `TRACKER.md`, schreibt Aufträge für die anderen Agenten |
 | `subagent_clau.md` | clau selbst: Modellwahl, Routing (welches Modell wann/wo), Menüs, Konfiguration, Proxy |
 | `subagent_qode.md` | Qode als Coding-Werkzeug: Agent-Schleife, Werkzeuge, Befehle, Sitzungen, Modellanbindung |
+| `subagent_plugins.md` | Plugin-Gerüst für MCP-Werkzeuge, Migration von Paperless, MATLAB, SolidCraft, PicoGK, Gitea |
+| `subagent_witherag.md` | witheRAG/ClawRAG an QuiteQue anpassen (Header, Pfade, Doku) |
+| `subagent_secondbrain.md` | Second Brain: Wiki-Compiler, Ingest nach ClawRAG, `brain_mcp.py` |
+| `subagent_kicad.md` | KiCad-Plugin (Schaltpläne/Platinen prüfen, exportieren) |
+| `subagent_webui.md` | Open WebUI mit QuiteQue und Dokument-Abruf |
+| `subagent_portal.md` | Portal: nginx-Eintrag, Startseite, Anmeldung |
+| `subagent_windows.md` | Windows-Installation in Git Bash prüfen |
+| `subagent_datenschutz.md` | Repo-Hygiene: Geheimnisse, IPs, Adressen finden und melden |
 
 ## Bugtracker
 `tracker/INBOX.md` ← David schreibt frei rein · `tracker/TRACKER.md` ← geordnete Liste · `tracker/auftraege/` ← Aufträge je Agent.
 Ablauf: Triage-Agent sortiert → Aufträge → Subagenten arbeiten → Triage trägt Ergebnis ein → Hauptsitzung committet.
 | `subagent_admin_installer.md` | Webrecherche, Programme/Tools installieren, Daten für ccclau besorgen (dokumentiert in `docs/BESCHAFFT.md`) |
+
+Gesamtplan und Reihenfolge der Pakete: `DEVPLAN.md` im Wurzelordner.
