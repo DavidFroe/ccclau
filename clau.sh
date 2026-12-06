@@ -3434,6 +3434,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --tmux-pin <SID> <on|off>  Session in tmux fixieren / lösen
   clau --spawn --name N -m owl:141 --effort low -f DIR (-p TEXT|--prompt-file F|--agent A)
                                   Subagenten-Sitzung in tmux starten (angemeldet, mit Auftrag)
+  clau --fortschritt set <0-100> [Text] | lesen <id8>   Fortschritt einer Spawn-Sitzung melden / anzeigen
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
@@ -6395,6 +6396,7 @@ _tmux_wrap() {
     done
     [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
     [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
+    [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
     cat <<'TMUXLOOP'
@@ -6457,6 +6459,9 @@ _spawn_cmd() {
   fi
   [[ -n "$name" ]] || name="spawn"
   [[ -n "$prompt" ]] || { echo "--spawn: Auftrag fehlt (-p, --prompt-file oder --agent)" >&2; return 1; }
+  # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
+  local self; self="$(readlink -f "${BASH_SOURCE[0]}")"
+  prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
   [[ -z "$model" ]] || normalize_model_name "$model"
   local mdl="${CLI_MODEL_OVERRIDE:-}"
   [[ "$mdl" == "owl:141" ]] && echo "Hinweis: Modell 141 bedient nur 1 Sitzung gleichzeitig — weitere Sitzungen warten in der Queue." >&2
@@ -6504,7 +6509,7 @@ _spawn_list() {
   declare -A state=()
   while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
   for tn in "${sess[@]}"; do
-    printf '%-14s %-10s %s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")"
+    printf '%-14s %-10s %-22s %s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")" "$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
   done
 }
 
@@ -8047,6 +8052,10 @@ parse_args() {
         shift
         _spawn_cmd "$@"
         exit $?
+        ;;
+      --fortschritt)
+        shift
+        exec python3 "$CLAU_DIR/clau_fortschritt.py" "$@"
         ;;
       --spawn-list)
         _spawn_list

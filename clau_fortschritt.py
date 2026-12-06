@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""clau_fortschritt.py — Fortschritt einer Sitzung: Aufgabenliste (TodoWrite) oder Selbstmeldung des Modells.
+
+  clau_fortschritt.py set <0-100> [text]   Selbstmeldung (Sitzung aus $CLAU_SPAWN_SID)
+  clau_fortschritt.py lesen <id8|sid>      eine Zeile: "▓▓▓░░░░░ 3/8 (Text)" oder "▓▓░░░░░░ 25% (Text)" oder "-"
+  clau_fortschritt.py json <id8|sid>       {"erledigt":3,"gesamt":8,"prozent":38,"text":"...","quelle":"todo|meldung"}
+
+Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldung. Die Prozentzahl der Selbstmeldung ist eine Schätzung des Modells.
+"""
+import glob, json, os, sys, time
+
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "fortschritt")
+PROJ = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+
+def balken(p, breite=8):
+    n = max(0, min(breite, round(p * breite / 100)))
+    return "▓" * n + "░" * (breite - n)
+
+def todos_aus_verlauf(pfad):
+    """Letzte TodoWrite-Liste im Verlauf (jsonl) → (erledigt, gesamt, aktuell) oder None."""
+    letzte = None
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            for zeile in f:
+                if '"TodoWrite"' not in zeile:
+                    continue
+                try:
+                    d = json.loads(zeile)
+                except ValueError:
+                    continue
+                c = (d.get("message") or {}).get("content")
+                for b in c if isinstance(c, list) else []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "TodoWrite":
+                        t = (b.get("input") or {}).get("todos")
+                        if isinstance(t, list) and t:
+                            letzte = t
+    except OSError:
+        return None
+    if not letzte:
+        return None
+    erl = sum(1 for t in letzte if isinstance(t, dict) and t.get("status") == "completed")
+    akt = next((t.get("activeForm") or t.get("content") for t in letzte
+                if isinstance(t, dict) and t.get("status") == "in_progress"), "")
+    return erl, len(letzte), str(akt or "")
+
+def meldung(sid):
+    try:
+        return json.load(open(os.path.join(CACHE, sid + ".json")))
+    except (OSError, ValueError):
+        return None
+
+def finde(kennung):
+    """id8 oder volle ID → (volle sid, Verlaufsdatei oder '')."""
+    k = kennung.replace("clau-", "")
+    for pfad in glob.glob(os.path.join(PROJ, "*", k + "*.jsonl")):
+        return os.path.basename(pfad)[:-6], pfad
+    for pfad in glob.glob(os.path.join(CACHE, k + "*.json")):
+        return os.path.basename(pfad)[:-5], ""
+    return k, ""
+
+def ermitteln(kennung):
+    sid, pfad = finde(kennung)
+    t = todos_aus_verlauf(pfad) if pfad else None
+    if t:
+        erl, ges, akt = t
+        return {"erledigt": erl, "gesamt": ges, "prozent": round(100 * erl / ges), "text": akt, "quelle": "todo"}
+    m = meldung(sid)
+    if m:
+        return {"prozent": int(m.get("prozent", 0)), "text": str(m.get("text", "")), "quelle": "meldung", "t": m.get("t", 0)}
+    return None
+
+def main(a):
+    if len(a) >= 2 and a[0] == "set":
+        sid = os.environ.get("CLAU_SPAWN_SID", "")
+        if not sid:
+            print("clau --fortschritt set: nur in einer mit --spawn gestarteten Sitzung (CLAU_SPAWN_SID fehlt)", file=sys.stderr)
+            return 1
+        try:
+            p = max(0, min(100, int(float(a[1]))))
+        except ValueError:
+            print("Prozent 0-100 erwartet", file=sys.stderr)
+            return 1
+        os.makedirs(CACHE, exist_ok=True)
+        tmp = os.path.join(CACHE, sid + ".json.tmp")
+        json.dump({"prozent": p, "text": " ".join(a[2:])[:200], "t": int(time.time())}, open(tmp, "w"), ensure_ascii=False)
+        os.replace(tmp, os.path.join(CACHE, sid + ".json"))
+        print("ok %d%%" % p)
+        return 0
+    if len(a) == 2 and a[0] in ("lesen", "json"):
+        r = ermitteln(a[1])
+        if a[0] == "json":
+            print(json.dumps(r, ensure_ascii=False) if r else "null")
+        elif not r:
+            print("-")
+        else:
+            zahl = "%d/%d" % (r["erledigt"], r["gesamt"]) if r["quelle"] == "todo" else "%d%%" % r["prozent"]
+            print("%s %s%s" % (balken(r["prozent"]), zahl, (" (%s)" % r["text"][:40]) if r["text"] else ""))
+        return 0
+    print(__doc__)
+    return 2
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
