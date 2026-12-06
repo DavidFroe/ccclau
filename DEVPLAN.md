@@ -39,6 +39,7 @@ Embeddings: `bge-m3` (1024 Dim.) über QuiteQue `/v1/embeddings` (getestet, steh
 | T-024 | `clau --spawn` + MCP: Subagenten in tmux angemeldet starten | `spawn` | 1 | – |
 | T-025 | `clau --overlord`: mehrere Rechner per SSH verwalten | `overlord` | 2 | T-024 |
 | T-026 | nanobot als Frontend-Kern prüfen (Gedächtnis + Telegram, QuiteQue) | `nanobot` | 1 | Telegram-Token von David |
+| T-027 | Second Brain: Einordnung mit Embeddings (Dubletten vermeiden), Struktur, Lint | `secondbrain` | 2 | – (Backend `lokal`) |
 | T-022 | Windows-Installation prüfen und nachziehen | `windows` | 1 | Zugang zu einem Windows-Rechner |
 | T-017 | witheRAG/ClawRAG an QuiteQue anpassen und betreiben | `witherag` | 2 | Entscheidung 1 |
 | T-018 | Second Brain: Wiki-Compiler, Ingest, `brain_mcp.py` | `secondbrain` | 2 | T-017 (API), T-016 (Plugin) |

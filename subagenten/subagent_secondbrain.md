@@ -23,3 +23,22 @@ Brain.2 (`Subhadipjana95/Brain.2`) nur als Vorlage für die Oberfläche lesen; n
 
 ## Abgabe
 Dateien, Testausgabe, ein Beispiel (Rohdatei → Wiki-Seite). Auftrag: `tracker/auftraege/secondbrain-2026-12-06.md`.
+
+## Baustein 2b — Einordnung mit RAG (Ähnlichkeitssuche statt Themen erfinden)
+Problem: Der Compiler (`brain/compile.py`) sieht die vorhandenen Wiki-Seiten nicht und erfindet je Notiz ein Thema → Dubletten, chaotisches Wiki.
+Lösung: **Vor** der Modellfrage die ähnlichsten vorhandenen Seiten über Embeddings finden und dem Modell zur Auswahl geben.
+1. **`brain/index.py`**: Seite (Titel + Zusammenfassung + Anfang des Textes) per QuiteQue `POST /v1/embeddings` (Modell `bge-m3`, 1024 Dim., alle fünf Pflicht-Header über `brain/qq.py`) einbetten und speichern.
+   `aehnlich(text, k=5)` → `[(thema, titel, score)]`; `neu_aufbauen()`; Aktualisierung bei jeder geänderten Seite.
+   Zwei Backends, gewählt über `CLAU_BRAIN_INDEX=lokal|qdrant` (`~/.config/clau/clau.conf`):
+   `lokal` = SQLite-Datei im `brain/`-Ordner (Standard, Kosinus in reinem Python, kein neuer Dienst); `qdrant` = Sammlung `wiki_<projekt>` über die Qdrant-HTTP-API (`CLAU_QDRANT_URL`).
+   Hinweis: `witheRAG`-`/index` ist an Paperless-Dokument-IDs gebunden und passt für Wiki-Seiten nicht; gleiche Technik, eigene Sammlung.
+2. **`brain/compile.py`** erweitern: Treffer ab Mindestscore (`CLAU_BRAIN_SCHWELLE`, Start 0.55) mit Thema, Titel und Auszug in die Modellfrage geben. Neues Pflichtfeld `aktion`: `"ergaenzen"` (mit `thema` aus der Trefferliste)
+   oder `"neu"` (mit neuem `thema`). Prüfung im Code, nicht dem Modell glauben: `ergaenzen` nur mit einem Thema aus der Liste, sonst Wiederholung/`eingang`.
+   Liegt der beste Treffer über `CLAU_BRAIN_DUBLETTE` (Start 0.82) und das Modell sagt `neu`, wird zu `ergaenzen` auf den Treffer umgelenkt und im Protokoll vermerkt.
+3. **Feste Struktur** `brain/wiki/_struktur.md` (Bereiche, z. B. Personen, Projekte, Verträge, Technik, Haushalt; Vorlage liegt als `brain/struktur.beispiel.md` im Repo). Das Modell wählt `bereich` daraus;
+   unbekannter Bereich oder `"sicher": false` → Seite `eingang` zur Durchsicht durch David.
+4. **Quellen und Paperless:** `brain.ingang` nimmt optional `paperless_id` und `paperless_url` an (Kopfzeile der Rohdatei); die Wiki-Seite listet die Quelle mit Link auf das PDF.
+5. **Aufräumlauf** `python3 -m brain.lint`: Dubletten (Seitenpaare über `CLAU_BRAIN_DUBLETTE`), Seiten ohne eingehende Links, Seiten ohne Quelle, `eingang`-Rückstand. **Nur berichten**, nichts löschen oder verschieben.
+6. **Tests** (`tests/test_secondbrain.py` erweitern, bestehende 9 müssen grün bleiben): Attrappen-QuiteQue mit deterministischen Embeddings (Ähnlichkeit steuerbar).
+   Fälle: ähnliche Notiz ergänzt bestehende Seite statt Dublette; unähnliche erzeugt neue Seite; Modell sagt `neu` trotz sehr ähnlichem Treffer → Umlenkung; `ergaenzen` mit erfundenem Thema → abgelehnt; unbekannter Bereich → `eingang`; `lint` findet ein Dublettenpaar.
+Wartet nicht auf witheRAG (Backend `lokal` reicht); Qdrant-Backend darf als zweiter Schritt folgen. Meldung des Fortschritts wie üblich. Nicht committen.
