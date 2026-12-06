@@ -1,7 +1,7 @@
 # Tracker
 
 Status: `neu` → `zugewiesen` → `in Arbeit` → `erledigt (Commit)` | `abgelehnt` | `Rückfrage`.
-Agent: `clau` · `qode` · `tui` · `uebersetzung` · `tests` · `doku` · `review` · `maintainer` · `admin_installer` · `spawn` · `plugins` · `witherag` · `secondbrain` · `kicad` · `webui` · `portal` · `windows` · `datenschutz` · `haupt` (keine passende Anweisung: macht die Hauptsitzung).
+Agent: `clau` · `qode` · `tui` · `uebersetzung` · `tests` · `doku` · `review` · `maintainer` · `admin_installer` · `overlord` · `spawn` · `plugins` · `witherag` · `secondbrain` · `kicad` · `webui` · `portal` · `windows` · `datenschutz` · `haupt` (keine passende Anweisung: macht die Hauptsitzung).
 
 | ID | Typ | Titel | Bereich | Agent | Status | Notiz |
 |---|---|---|---|---|---|---|
@@ -29,3 +29,4 @@ Agent: `clau` · `qode` · `tui` · `uebersetzung` · `tests` · `doku` · `revi
 | T-022 | Pflege | Windows: `install.cmd`/`install.sh`/`clau` auf echtem Rechner prüfen | clau | windows | zugewiesen | Erste Versuche: winget Exitcode 5 per SSH, WSL-bash, Git nicht gefunden. Auftrag: auftraege/windows-2026-12-06.md |
 | T-023 | Pflege | Repo-Hygiene: Geheimnisse/IPs/Adressen in allen eigenen Repos finden | alle Repos | datenschutz | zugewiesen | ella-native (öffentlich): Passwort im Klartext in CLAUDE.md, Passwort ändern + Historie bereinigen (nach Freigabe). Auftrag: auftraege/datenschutz-2026-12-06.md |
 | T-024 | Wunsch | `clau --spawn` + MCP `spawn`: Subagenten-Sitzungen in tmux fertig angemeldet starten (Name, Fixierung, Modell, Auftrag) | clau | spawn | zugewiesen | Setzt T-011 um. Handstart zeigte ohne ⧉ und mit `owl:?`. Modell 141 = 1 Sitzung gleichzeitig. Auftrag: auftraege/spawn-2026-12-06.md |
+| T-025 | Wunsch | `clau --overlord`: mehrere clau-Systeme auf verschiedenen Rechnern per SSH aus einer Sitzung verwalten (Schlüssel, feste Gegenstelle, MCP) | clau | overlord | zugewiesen | Baut auf T-024 und `clau --api`. Nur Schlüssel, feste Befehlsmenge, Bestätigung bei Zerstörendem. Auftrag: auftraege/overlord-2026-12-06.md |

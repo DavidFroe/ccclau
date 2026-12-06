@@ -36,6 +36,8 @@ Embeddings: `bge-m3` (1024 Dim.) über QuiteQue `/v1/embeddings` (getestet, steh
 |---|---|---|---|---|
 | T-016 | Plugin-Gerüst + Migration der MCP-Server (Paperless zuerst) | `plugins` | 1 | – |
 | T-023 | Repo-Hygiene: Geheimnisse/IPs/Adressen in allen eigenen Repos | `datenschutz` | 1 | – |
+| T-024 | `clau --spawn` + MCP: Subagenten in tmux angemeldet starten | `spawn` | 1 | – |
+| T-025 | `clau --overlord`: mehrere Rechner per SSH verwalten | `overlord` | 2 | T-024 |
 | T-022 | Windows-Installation prüfen und nachziehen | `windows` | 1 | Zugang zu einem Windows-Rechner |
 | T-017 | witheRAG/ClawRAG an QuiteQue anpassen und betreiben | `witherag` | 2 | Entscheidung 1 |
 | T-018 | Second Brain: Wiki-Compiler, Ingest, `brain_mcp.py` | `secondbrain` | 2 | T-017 (API), T-016 (Plugin) |
