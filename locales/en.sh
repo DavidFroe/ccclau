@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: en
 declare -gA I18N_EN
+I18N_EN["clau.menu.main.daemon"]='   d) Restart daemon'
 I18N_EN["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, User: %s]'
 I18N_EN["clau.menu.main.import_md"]='   i) Import Markdown         (new session from file)'
 I18N_EN["clau.menu.main.invalid"]='Invalid choice.'
@@ -8,8 +9,10 @@ I18N_EN["clau.menu.main.last_sessions"]='  Recent sessions here:'
 I18N_EN["clau.menu.main.more_sessions"]='   m) Sessions …                   (%d here · tmux · all on system; filters, paging)'
 I18N_EN["clau.menu.main.more_sessions_menu"]='   s) More sessions …           (all here / all on system / running)'
 I18N_EN["clau.menu.main.new_session"]='   n) New session                 [Enter]'
+I18N_EN["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_EN["clau.menu.main.prompt"]='Choice [%s]: '
 I18N_EN["clau.menu.main.quit"]='   q) Quit'
+I18N_EN["clau.menu.main.reboot"]='   reboot) Reboot this machine       (immediately, no confirmation)'
 I18N_EN["clau.menu.main.remote_menu"]='   f) Remote control …              (Telegram/phone, API)'
 I18N_EN["clau.menu.main.settings"]='   e) Settings …              (harness, bot, team, update)'
 I18N_EN["clau.menu.main.switch_backend"]='   h) Switch harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
@@ -37,5 +40,7 @@ I18N_EN["clau.menu.settings.tmux"]='  6) New sessions in tmux     : %s   (surviv
 I18N_EN["clau.menu.settings.update"]='  5) Update from GitHub (self-update)'
 I18N_EN["clau.menu.settings.update_claude"]='  8) Update Claude Code (claude update)'
 I18N_EN["clau.menu.settings.user"]='  9) User (Quiteque)       : %s   (ccclau = normal, master = highest priority)'
-I18N_EN["clau.menu.main.daemon"]='   d) Restart daemon'
-I18N_EN["clau.menu.main.reboot"]='   reboot) Reboot this machine       (immediately, no confirmation)'
+I18N_EN["clau.panel.header"]='clau panel — running sessions (updated %s)'
+I18N_EN["clau.panel.keys"]='  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)'
+I18N_EN["clau.panel.none"]='No running clau tmux sessions.'
+I18N_EN["clau.panel.progress"]='Progress'

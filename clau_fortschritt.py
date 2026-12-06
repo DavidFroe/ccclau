@@ -3,6 +3,7 @@
 
   clau_fortschritt.py set <0-100> [text]   Selbstmeldung (Sitzung aus $CLAU_SPAWN_SID)
   clau_fortschritt.py lesen <id8|sid>      eine Zeile: "▓▓▓░░░░░ 3/8 (Text)" oder "▓▓░░░░░░ 25% (Text)" oder "-"
+  clau_fortschritt.py panel <id8>          "<Modell>|<Fortschritt>" (für clau --panel)
   clau_fortschritt.py json <id8|sid>       {"erledigt":3,"gesamt":8,"prozent":38,"text":"...","quelle":"todo|meldung"}
 
 Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldung. Die Prozentzahl der Selbstmeldung ist eine Schätzung des Modells.
@@ -69,7 +70,29 @@ def ermitteln(kennung):
         return {"prozent": int(m.get("prozent", 0)), "text": str(m.get("text", "")), "quelle": "meldung", "t": m.get("t", 0)}
     return None
 
+def modell(kennung):
+    """Gemerktes Modell der Sitzung aus .clau-session-meta.json (alle Projektordner)."""
+    k = kennung.replace("clau-", "")
+    for pfad in glob.glob(os.path.join(PROJ, "*", ".clau-session-meta.json")):
+        try:
+            d = json.load(open(pfad))
+        except (OSError, ValueError):
+            continue
+        for sid, e in d.items():
+            if sid.startswith(k) and isinstance(e, dict) and e.get("model"):
+                return str(e["model"])
+    return "?"
+
+def zeile(r):
+    if not r:
+        return "-"
+    zahl = "%d/%d" % (r["erledigt"], r["gesamt"]) if r["quelle"] == "todo" else "%d%%" % r["prozent"]
+    return "%s %s%s" % (balken(r["prozent"]), zahl, (" (%s)" % r["text"][:40]) if r["text"] else "")
+
 def main(a):
+    if len(a) == 2 and a[0] == "panel":          # "<modell>|<fortschritt>" für das Panel
+        print("%s|%s" % (modell(a[1]), zeile(ermitteln(a[1]))))
+        return 0
     if len(a) >= 2 and a[0] == "set":
         sid = os.environ.get("CLAU_SPAWN_SID", "")
         if not sid:
@@ -90,11 +113,8 @@ def main(a):
         r = ermitteln(a[1])
         if a[0] == "json":
             print(json.dumps(r, ensure_ascii=False) if r else "null")
-        elif not r:
-            print("-")
         else:
-            zahl = "%d/%d" % (r["erledigt"], r["gesamt"]) if r["quelle"] == "todo" else "%d%%" % r["prozent"]
-            print("%s %s%s" % (balken(r["prozent"]), zahl, (" (%s)" % r["text"][:40]) if r["text"] else ""))
+            print(zeile(r))
         return 0
     print(__doc__)
     return 2

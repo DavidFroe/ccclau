@@ -110,5 +110,10 @@
   "nano.ui.no_short": "nein",
   "nano.ui.yes": "Ja",
   "nano.ui.yes_always": "Ja, und in dieser Sitzung nicht mehr fragen",
-  "nano.ui.yes_short": "ja"
+  "nano.ui.yes_short": "ja",
+  "clau.menu.main.panel": "   p) Panel                        (laufende Sitzungen mit Fortschritt)",
+  "clau.panel.header": "clau Panel — laufende Sitzungen (Stand %s)",
+  "clau.panel.progress": "Fortschritt",
+  "clau.panel.none": "Keine laufenden clau-tmux-Sitzungen.",
+  "clau.panel.keys": "  1-9 Sitzung öffnen · r neu laden · q zurück   (andere Rechner: clau --overlord, geplant)"
 }

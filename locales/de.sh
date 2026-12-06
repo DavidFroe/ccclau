@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: de
 declare -gA I18N_DE
+I18N_DE["clau.menu.main.daemon"]='   d) Daemon neu starten'
 I18N_DE["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Benutzer: %s]'
 I18N_DE["clau.menu.main.import_md"]='   i) Markdown importieren         (neue Session aus Datei)'
 I18N_DE["clau.menu.main.invalid"]='Ungültige Auswahl.'
@@ -8,8 +9,10 @@ I18N_DE["clau.menu.main.last_sessions"]='  Letzte Sessions hier:'
 I18N_DE["clau.menu.main.more_sessions"]='   m) Sessions …                   (%d hier · tmux · alle auf dem System; Filter, Blättern)'
 I18N_DE["clau.menu.main.more_sessions_menu"]='   s) Weitere Sessions …           (alle hier / alle auf dem System / laufende)'
 I18N_DE["clau.menu.main.new_session"]='   n) Neue Session                 [Enter]'
+I18N_DE["clau.menu.main.panel"]='   p) Panel                        (laufende Sitzungen mit Fortschritt)'
 I18N_DE["clau.menu.main.prompt"]='Auswahl [%s]: '
 I18N_DE["clau.menu.main.quit"]='   q) Beenden'
+I18N_DE["clau.menu.main.reboot"]='   reboot) Rechner neu starten       (sofort, ohne Rückfrage)'
 I18N_DE["clau.menu.main.remote_menu"]='   f) Fernsteuerung …              (Telegram/Handy, API)'
 I18N_DE["clau.menu.main.settings"]='   e) Einstellungen …              (Harness, Bot, Team, Update)'
 I18N_DE["clau.menu.main.switch_backend"]='   h) Harness wechseln             (%s: Claude Code / {NANO} / opencode / atomic / pi)'
@@ -37,5 +40,7 @@ I18N_DE["clau.menu.settings.tmux"]='  6) Neue Sessions in tmux     : %s   (über
 I18N_DE["clau.menu.settings.update"]='  5) Update von GitHub (self-update)'
 I18N_DE["clau.menu.settings.update_claude"]='  8) Claude Code aktualisieren (claude update)'
 I18N_DE["clau.menu.settings.user"]='  9) Benutzer (Quiteque)       : %s   (ccclau = normal, master = höchste Priorität)'
-I18N_DE["clau.menu.main.daemon"]='   d) Daemon neu starten'
-I18N_DE["clau.menu.main.reboot"]='   reboot) Rechner neu starten       (sofort, ohne Rückfrage)'
+I18N_DE["clau.panel.header"]='clau Panel — laufende Sitzungen (Stand %s)'
+I18N_DE["clau.panel.keys"]='  1-9 Sitzung öffnen · r neu laden · q zurück   (andere Rechner: clau --overlord, geplant)'
+I18N_DE["clau.panel.none"]='Keine laufenden clau-tmux-Sitzungen.'
+I18N_DE["clau.panel.progress"]='Fortschritt'

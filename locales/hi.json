@@ -108,5 +108,10 @@
   "nano.ui.no_short": "नहीं",
   "nano.ui.yes": "हाँ",
   "nano.ui.yes_always": "हाँ, और इस सत्र में फिर न पूछें",
-  "nano.ui.yes_short": "हाँ"
+  "nano.ui.yes_short": "हाँ",
+  "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
+  "clau.panel.header": "clau panel — running sessions (updated %s)",
+  "clau.panel.progress": "Progress",
+  "clau.panel.none": "No running clau tmux sessions.",
+  "clau.panel.keys": "  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)"
 }

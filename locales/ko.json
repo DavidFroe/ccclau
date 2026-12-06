@@ -108,5 +108,10 @@
   "nano.ui.no_short": "아니요",
   "nano.ui.yes": "예",
   "nano.ui.yes_always": "예, 이 세션에서는 다시 묻지 마세요",
-  "nano.ui.yes_short": "예"
+  "nano.ui.yes_short": "예",
+  "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
+  "clau.panel.header": "clau panel — running sessions (updated %s)",
+  "clau.panel.progress": "Progress",
+  "clau.panel.none": "No running clau tmux sessions.",
+  "clau.panel.keys": "  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)"
 }

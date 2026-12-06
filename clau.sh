@@ -3435,6 +3435,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn --name N -m owl:141 --effort low -f DIR (-p TEXT|--prompt-file F|--agent A)
                                   Subagenten-Sitzung in tmux starten (angemeldet, mit Auftrag)
   clau --fortschritt set <0-100> [Text] | lesen <id8>   Fortschritt einer Spawn-Sitzung melden / anzeigen
+  clau --panel                    Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
@@ -6501,6 +6502,41 @@ PY
   echo "  tmux:    clau-${sid:0:8}   →  tmux attach -t clau-${sid:0:8}"
 }
 
+# Panel: laufende clau-Sitzungen (alle Ordner) mit Status, Modell, Ordner und Fortschritt, alle 3 s neu.
+# 1-9 = Sitzung öffnen (in tmux: umschalten, sonst anhängen; Loslösen Strg-b d), r = neu laden, q = zurück.
+choose_panel() {
+  _have tmux || { echo "Panel: tmux fehlt."; return 0; }
+  local -a sess=(); local tn st d k i row mdl fort nm
+  while true; do
+    mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
+    local -A state=() dirs=()
+    while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
+    while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
+    printf '\033[H\033[2J'
+    echo "$(t clau.panel.header "$(date +%H:%M:%S)")"
+    printf '  %-3s %-9s %-20s %-10s %-26s %s\n' Nr Status Name Modell Ordner "$(t clau.panel.progress)"
+    i=0
+    for tn in "${sess[@]}"; do
+      i=$((i+1))
+      row="$(python3 "$CLAU_DIR/clau_fortschritt.py" panel "$tn" 2>/dev/null || echo "?|-")"
+      mdl="${row%%|*}"; fort="${row#*|}"
+      d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
+      nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
+      printf '  %-3s %-9s %-20.20s %-10.10s %-26s %s\n' "$i" "${state[$tn]:-?}" "$nm" "$mdl" "$d" "$fort"
+    done
+    [[ "$i" -gt 0 ]] || echo "  $(t clau.panel.none)"
+    echo; echo "$(t clau.panel.keys)"
+    k=""; read -r -s -n1 -t 3 k || true
+    case "$k" in
+      [1-9]) if [[ -n "${sess[$((k-1))]:-}" ]]; then
+               if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=${sess[$((k-1))]}"; return 0
+               else tmux attach -t "=${sess[$((k-1))]}"; fi
+             fi ;;
+      q|Q|0) return 0 ;;
+    esac
+  done
+}
+
 _spawn_list() {
   local -a sess=()
   mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
@@ -7560,12 +7596,13 @@ interactive_start() {
   echo "$(t clau.menu.main.tools_menu)"
   echo "$(t clau.menu.main.switch_backend "$(effective_backend)")"
   echo "$(t clau.menu.main.import_md)"
+  echo "$(t clau.menu.main.panel)"
   echo "$(t clau.menu.main.remote_menu)"
   echo "$(t clau.menu.main.settings)"
   echo "$(t clau.menu.main.daemon)"
   echo "$(t clau.menu.main.reboot)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i f e d q reboot, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p f e d q reboot, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -7579,6 +7616,8 @@ interactive_start() {
     u|U) choose_user_interactive; interactive_start ;;
     x|X) choose_tools_menu; interactive_start ;;
     h|H) choose_backend_interactive; interactive_start ;;
+    p|P) choose_panel; interactive_start ;;
+    p|P) choose_panel; interactive_start ;;
     i|I) _menu_run choose_import_md_interactive; interactive_start ;;
     t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
     f|F) choose_remote_menu; interactive_start ;;
@@ -8056,6 +8095,10 @@ parse_args() {
       --fortschritt)
         shift
         exec python3 "$CLAU_DIR/clau_fortschritt.py" "$@"
+        ;;
+      --panel)
+        choose_panel
+        exit 0
         ;;
       --spawn-list)
         _spawn_list
