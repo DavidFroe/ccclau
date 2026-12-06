@@ -2202,7 +2202,7 @@ _ensure_nano() {
     python3 -m venv --without-pip "$venv" 2>/dev/null || \
       python3 -m venv "$venv" 2>/dev/null || { echo "⚠️  venv-Anlage fehlgeschlagen — Rückfall auf Claude Code." >&2; return 1; }
   fi
-  local pip_cmd
+  local pip_cmd=()
   if command -v pip3 >/dev/null 2>&1; then
     pip_cmd=(pip3 --python "$venv/bin/python")
   elif "$venv/bin/python" -m pip --version >/dev/null 2>&1; then
@@ -2211,13 +2211,29 @@ _ensure_nano() {
     # uv ersetzt pip, wenn weder pip3 noch ensurepip da sind
     pip_cmd=(env UV_PYTHON="$venv/bin/python" uv pip)
   else
-    echo "⚠️  kein pip für die venv (pip3, ensurepip und uv fehlen) — Rückfall auf Claude Code. Abhilfe: sudo apt install python3-pip python3-venv" >&2
+    # Kein pip (Debian ohne python3-pip/venv): über die Paketverwaltung nachinstallieren (signierte Pakete, sudo nach Rückfrage)
+    local _su=""; [[ "$(id -u)" -eq 0 ]] || _su="sudo"
+    if _have apt-get && { [[ -z "$_su" ]] || _have sudo; } && [[ -t 0 ]] \
+       && _frage_jn "pip/venv fehlen. Jetzt per apt installieren (python3-pip python3-venv, $([[ -n "$_su" ]] && echo "sudo-Passwort nötig" || echo root))?" j; then
+      $_su apt-get install -y python3-pip python3-venv >&2 || true
+      rm -rf "$venv"; mkdir -p "$venv"
+      python3 -m venv "$venv" 2>/dev/null || python3 -m venv --without-pip "$venv" 2>/dev/null || true
+      if command -v pip3 >/dev/null 2>&1; then pip_cmd=(pip3 --python "$venv/bin/python")
+      elif "$venv/bin/python" -m pip --version >/dev/null 2>&1; then pip_cmd=("$venv/bin/python" -m pip)
+      fi
+    fi
+    if [[ -z "${pip_cmd[*]:-}" ]]; then
+      echo "⚠️  kein pip für die venv. Abhilfe: sudo apt install python3-pip python3-venv, danach clau neu starten." >&2
+      return 1
+    fi
+  fi
+  local _plog; _plog="$(mktemp)"
+  if ! "${pip_cmd[@]}" install -q "$CLAU_DIR/vendor/nano" 2>"$_plog"; then
+    echo "⚠️  ${CLAU_NANO_NAME}-Installation fehlgeschlagen (pip): $(tail -n 3 "$_plog" | tr '\n' ' ')" >&2
+    rm -f "$_plog"
     return 1
   fi
-  if ! "${pip_cmd[@]}" install -q "$CLAU_DIR/vendor/nano" 2>/dev/null; then
-    echo "⚠️  ${CLAU_NANO_NAME}-Installation fehlgeschlagen (pip) — Rückfall auf Claude Code." >&2
-    return 1
-  fi
+  rm -f "$_plog"
   # Die Paketversion bleibt bei Patches gleich (0.2.0): pip/uv würden "bereits installiert" überspringen.
   # Deshalb das nano-Paket selbst (ohne Abhängigkeiten) erzwungen neu einspielen.
   local _force=(--force-reinstall --no-deps)
@@ -2900,6 +2916,9 @@ _nano_or_claude() {
     run_owl_via_claude "$owl_id" "$@"
   elif _ensure_nano && [[ -n "$NANO_BIN" ]]; then
     run_nano_session "$owl_id" "$@"
+  elif _cpu_alt; then
+    echo "Kein Rückfall auf Claude Code möglich: dieser Prozessor (kein SSE4.2) kann es nicht starten. Qode muss sich installieren lassen (siehe Meldung oben)." >&2
+    exit 1
   else
     run_owl_via_claude "$owl_id" "$@"
   fi
