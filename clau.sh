@@ -6512,17 +6512,22 @@ choose_panel() {
   local on=$'\033[?1049h\033[?25l' off=$'\033[?25h\033[?1049l'
   printf '%s' "$on"
   trap 'printf "%s" "$off"; trap - INT; return 0' INT
+  local t0 wait
   while true; do
+    t0="${EPOCHREALTIME/./}"
     mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
-    local -A state=() dirs=()
+    local -A state=() dirs=() prow=()
     while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
+    # Modell + Fortschritt aller Sitzungen in EINEM Python-Aufruf (statt einer je Zeile) → schnell genug für Sekundentakt
+    while IFS=$'\t' read -r tn row; do [[ -n "$tn" ]] && prow[$tn]="$row"; done \
+      < <([[ "${#sess[@]}" -gt 0 ]] && python3 "$CLAU_DIR/clau_fortschritt.py" panels "${sess[@]}" 2>/dev/null || true)
     while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
     frame+="$(printf '  %-3s %-9s %-20s %-10s %-26s %s' Nr Status Name Modell Ordner "$(t clau.panel.progress)")${el}${nl}"
     i=0
     for tn in "${sess[@]}"; do
       i=$((i+1))
-      row="$(python3 "$CLAU_DIR/clau_fortschritt.py" panel "$tn" 2>/dev/null || echo "?|-")"
+      row="${prow[$tn]:-?|-}"
       mdl="${row%%|*}"; fort="${row#*|}"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
@@ -6531,7 +6536,10 @@ choose_panel() {
     [[ "$i" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
     frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
     printf '\033[H%s\033[J' "$frame"            # Cursor oben links, Bild zeichnen, Rest darunter löschen
-    k=""; read -r -s -n1 -t 3 k || true
+    # Takt: 1 s ab Beginn des Bildes (Rechenzeit abziehen), mindestens 0,1 s auf eine Taste warten
+    wait=$(( 1000000 - (${EPOCHREALTIME/./} - t0) )); (( wait < 100000 )) && wait=100000
+    printf -v wait '%d.%06d' $(( wait / 1000000 )) $(( wait % 1000000 ))
+    k=""; read -r -s -n1 -t "$wait" k || true
     case "$k" in
       [1-9]) if [[ -n "${sess[$((k-1))]:-}" ]]; then
                printf '%s' "$off"

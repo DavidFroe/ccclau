@@ -96,6 +96,10 @@ def kurz(r):
     return "%s %s" % (balken(r["prozent"], 5), zahl)
 
 def main(a):
+    if len(a) >= 2 and a[0] == "panels":          # "<id>\t<modell>|<fortschritt>" je Sitzung, ein Prozess für alle (Panel)
+        for k in a[1:]:
+            print("%s\t%s|%s" % (k, modell(k), zeile(ermitteln(k))))
+        return 0
     if len(a) >= 2 and a[0] == "kurz":           # "<id>\t<kurz>" je Sitzung mit Fortschritt (für die Sitzungsliste)
         for k in a[1:]:
             r = ermitteln(k)
