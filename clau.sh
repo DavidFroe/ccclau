@@ -6529,6 +6529,8 @@ choose_panel() {
       i=$((i+1))
       row="${prow[$tn]:-?|-}"
       mdl="${row%%|*}"; fort="${row#*|}"
+      # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
+      [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
       frame+="$(printf '  %-3s %-9s %-20.20s %-10.10s %-26s %s' "$i" "${state[$tn]:-?}" "$nm" "$mdl" "$d" "$fort")${el}${nl}"
