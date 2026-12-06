@@ -6651,10 +6651,12 @@ _spawn_cmd() {
   fi
   if [[ -n "$agent" ]]; then
     [[ "$agent" =~ ^[a-z0-9_]+$ ]] || { echo "--spawn: ungültiger Agentenname: $agent" >&2; return 1; }
-    [[ -f "$dir/subagenten/subagent_$agent.md" ]] || { echo "--spawn: $dir/subagenten/subagent_$agent.md fehlt" >&2; return 1; }
+    local afile="subagenten/subagent_$agent.md"
+    [[ -f "$dir/$afile" ]] || afile="subagenten/kurz/$agent.md"   # Kurzfassungen für kleine Modelle
+    [[ -f "$dir/$afile" ]] || { echo "--spawn: $dir/subagenten/subagent_$agent.md fehlt" >&2; return 1; }
     local auf; auf="$(ls -1 "$dir"/tracker/auftraege/"$agent"-*.md 2>/dev/null | sort | tail -n 1 || true)"
-    prompt="Lies subagenten/subagent_$agent.md und führe ${auf:+tracker/auftraege/$(basename "$auf") }aus. Nicht committen. Antworte auf Deutsch."
-    [[ -n "$auf" ]] || prompt="Lies subagenten/subagent_$agent.md und führe die Aufgabe aus. Nicht committen. Antworte auf Deutsch."
+    prompt="Lies $afile und führe ${auf:+tracker/auftraege/$(basename "$auf") }aus. Nicht committen. Antworte auf Deutsch."
+    [[ -n "$auf" ]] || prompt="Lies $afile und führe die Aufgabe aus. Nicht committen. Antworte auf Deutsch."
     [[ -n "$name" ]] || name="$agent"
     # Frontmatter-Standardwerte: nur anwenden, wenn die Option nicht explizit gesetzt wurde
     local fm_line fm_modell="" fm_effort="" fm_ordner="" fm_mcp="" fm_rechte=""
@@ -6669,7 +6671,7 @@ if m:
             k, v = line.split(":", 1)
             d[k.strip()] = v.strip()
 print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.get("mcp",""), d.get("rechte","")]))
-' "$dir/subagenten/subagent_$agent.md" 2>/dev/null)"
+' "$dir/$afile" 2>/dev/null)"
     IFS='|' read -r fm_modell fm_effort fm_ordner fm_mcp fm_rechte <<< "$fm_line"
     [[ -z "$model" && -n "$fm_modell" ]] && model="$fm_modell"
     [[ -z "$effort" && -n "$fm_effort" ]] && effort="$fm_effort"

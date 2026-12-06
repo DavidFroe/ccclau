@@ -75,6 +75,7 @@ def agenten_liste():
     out = []
     for herkunft, glob, strip in (
             ("subagenten", os.path.join(proj, "subagenten", "subagent_*.md"), "subagent_"),
+            ("subagenten/kurz", os.path.join(proj, "subagenten", "kurz", "*_kurz.md"), ""),
             ("team/agents", os.path.join(proj, "team", "agents", "*.md"), "")):
         import glob as g
         for f in sorted(g.glob(glob)):

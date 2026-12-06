@@ -17,3 +17,5 @@ Keine der Fremdvorlagen schützt vor Prompt-Injection: Die Sicherheitsregeln aus
 ## Änderungen an den Vorlagen
 
 An jede übernommene Vorlage ist am Ende der Abschnitt „Sicherheitsregeln für Subagenten“ (`_haertung_subagent.md`) angehängt. Der übrige Text bleibt wie in der Quelle bzw. wie in `voltagent/README.md` beschrieben angepasst.
+
+Die deutschen Kurzfassungen in `subagenten/kurz/` sind neu formulierte, gekürzte Fassungen der VoltAgent-Vorlagen (MIT, Lizenztext in `voltagent/LICENSE`).

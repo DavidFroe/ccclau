@@ -52,6 +52,20 @@ class SubagentenHaertung(unittest.TestCase):
             self.assertIn(h, lies(os.path.join(R, "subagenten", "subagent_%s.md" % a)), a)
 
 
+class Kurzfassungen(unittest.TestCase):
+    def test_kurz_und_gehaertet(self):
+        h = lies(os.path.join(V, "_haertung_subagent.md")).strip()
+        K = os.path.join(R, "subagenten", "kurz")
+        namen = [n for n in sorted(os.listdir(K)) if n.endswith("_kurz.md")]
+        self.assertEqual(len(namen), 7)
+        for n in namen:
+            t = lies(os.path.join(K, n))
+            self.assertLess(len(t.split()), 400, n)
+            self.assertIn(h, t, n)
+            for k in ("## Beispiel", "## Wenn nichts zu finden ist", "## Abgabe", "rechte:"):
+                self.assertIn(k, t, n)
+
+
 class Lizenzen(unittest.TestCase):
     def test_jeder_ordner_hat_lizenz_und_eintrag(self):
         tabelle = lies(os.path.join(V, "LIZENZEN.md"))
