@@ -34,3 +34,16 @@ Ausgabe: Session-ID, tmux-Name, Anhängen-Befehl (`tmux attach -t clau-<id8>`). 
 
 ## Abgabe
 Geänderte Dateien, Testausgabe, ein Beispielaufruf mit Ausgabe, offene Punkte. Auftrag: `tracker/auftraege/spawn-2026-12-06.md`.
+
+## Vorlagen-Katalog im MCP `spawn` (T-024, Teil 2)
+Bestehende Vorlagen: alle `subagenten/subagent_*.md` (Übersetzung, Tests, Doku, Review, Maintainer, TUI, Triage, clau, Qode, Admin-Installer und die neuen)
+und die Team-Vorlagen `team/agents/{planer,ausfuehrer,tester}.md`. Sie sollen über das MCP und `clau --spawn --agent` auffindbar und mit Standardwerten startbar sein.
+1. **`agenten_liste()`**: Name (Dateiname ohne `subagent_`), Titel (erste Überschrift), Kurzbeschreibung (erster Satz unter „Ziel“), Herkunft (`subagenten/` oder `team/agents/`), Standardwerte aus der Kopfzeile (siehe 2), ob ein Auftrag `tracker/auftraege/<name>-*.md` vorliegt.
+2. **Optionale Kopfzeile (Frontmatter)** in den Vorlagen: `modell`, `effort`, `ordner`, `mcp` (Liste, z. B. `paperless`), `rechte` (`lesen` | `schreiben` | `bypass`, vorerst als Hinweis in den Auftrag), `beschreibung`.
+   `clau --spawn --agent X` nimmt diese Werte als Standard, ausdrücklich angegebene Optionen (`-m`, `--effort`, `-f`) gehen vor. Fehlt die Kopfzeile, gilt wie bisher alles aus der Befehlszeile. Kopfzeilen mit sinnvollen Standards in die vorhandenen Vorlagen eintragen
+   (lesende Agenten wie datenschutz/review/triage → `rechte: lesen`; Übersetzung/Doku/Tests → `schreiben`); Werte als Vorschlag in der Abgabe nennen.
+3. **`mcp:` pro Sitzung**: Werkzeuge der Vorlage nur für diese eine Sitzung einschalten über den vorhandenen Mechanismus „Tools/MCP nur für EINE Session“ (`SESSION_TOOL_VARS`, `_session_tools_apply`, Eintrag `tools` in `.clau-session-meta.json`), nicht über die Verzeichnis-Einstellung.
+4. **`starten(agent, auftrag="", modell="", effort="", ordner="")`**: Mit vorhandenem Auftragsdatei-Namen wie bisher; ohne Auftragsdatei und mit `auftrag`-Text: „Lies subagenten/subagent_<name>.md und führe diese Aufgabe aus: <auftrag>“.
+5. **`vorlage_anlegen(name, ziel, regeln, pruefung, abgabe)`** (T-002): schreibt `subagenten/subagent_<name>.md` nach dem Standardgerüst (Ziel, Regeln, Prüfung, Abgabe; Namen nur `[a-z0-9_]`, keine Überschreibung vorhandener Vorlagen ohne Bestätigung).
+6. Von David später recherchierte Standard-Prompts (T-005) landen als normale `subagent_<name>.md` in `subagenten/` und werden dadurch automatisch gefunden.
+Tests: Liste (Titel/Kurzbeschreibung/Kopfzeile), Standardwerte gegen Befehlszeile, Vorlage ohne Kopfzeile, `vorlage_anlegen` (neu, vorhanden, ungültiger Name), `mcp:` setzt nur Sitzungswerkzeuge.
