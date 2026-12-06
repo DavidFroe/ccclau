@@ -22,7 +22,10 @@ import tempfile
 import time
 from pathlib import Path
 
-ROOT = Path(os.environ.get("CLAU_PICOGK_ROOT", "~/3ddruck"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clau_conf  # noqa: E402
+
+ROOT = Path(clau_conf.get("CLAU_PICOGK_ROOT", os.path.expanduser("~/3ddruck")))
 PICOGK = ROOT / "picogk"
 MODELLE = ROOT / "modelle"
 RUN_SH = PICOGK / "run.sh"

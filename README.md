@@ -138,6 +138,26 @@ git clone git@github.com:DavidFroe/ccclau.git ~/ccclau
 ~/ccclau/clau.sh --install
 ```
 
+### Konfiguration: global und pro Ordner
+
+Zwei Ebenen, beide nur lokal und nie im Git:
+
+| Datei | gilt für | Inhalt |
+|---|---|---|
+| `~/.config/clau/clau.conf` (Rechte 600) | die ganze Maschine | **QuiteQue-Adresse** (`OWL_BASE_URL`), Paperless-Adresse, QuiteQue-Benutzer, Favoriten, API-Bind/Token, Auto-Compact, Eskalation, `CLAU_OFFLINE`, `CLAU_TMUX`, MATLAB/PicoGK-Pfade u. a. |
+| `.clau.conf` im Arbeitsordner | dieses Projekt | Modell, Session-ID und -Name, Denktiefe, abgeschaltete Tools, Websuche, Team-/Pi-Einstellungen, Harness, Timeouts |
+
+Rangfolge: Umgebungsvariable > `.clau.conf` > `clau.conf`. Steht ein globaler Schlüssel in der Ordner-Datei, gilt er nur dort
+(Ausnahme-Einstellung für diesen Ordner); beim Speichern bleibt er nur erhalten, wenn er vom globalen Wert abweicht.
+`providers.json` (API-Keys), `backends.json` und `telegram.conf` bleiben eigene Dateien im selben Ordner.
+
+**Adresse einrichten:** `clau --setup-endpoints` (fragt am Terminal; Headless-Sessions fragen nie). `install.sh` fragt bei der
+Installation danach, oder man gibt sie vor: `OWL_BASE_URL=http://rechner:7077 curl -fsSL …/install.sh | bash`.
+
+**Update bestehender Installationen:** `clau --self-update` (bzw. die Update-Nachfrage) holt den neuen Stand; die globalen
+Werte wandern beim ersten Start automatisch aus der `.clau.conf` in `~/.config/clau/clau.conf`. Die QuiteQue-Adresse
+stand nie in der `.clau.conf` und wird deshalb beim ersten interaktiven Start einmal abgefragt.
+
 ### Anbieter und API-Keys
 
 `install.sh` fragt beim ersten Mal die Anbieter ab; später jederzeit mit `clau --setup-providers`
@@ -694,7 +714,7 @@ CLAU_OWL_ROUTES="120=http://host:8292/v1,121=http://host:8293/v1#qwen3.8-flash-n
 `clau --install` funktioniert mit vorinstalliertem `claude` (Symlink; fehlende Tools werden mit
 `CLAU_OFFLINE=1` nur gemeldet). Telegram ist ohnehin nur aktiv, wenn es eingerichtet ist.
 Die Team- und API-Einstellungen sowie `CLAU_OFFLINE`, `CLAU_UPDATE_CHECK`, `CLAU_WEBSEARCH` und
-`CLAU_OWL_ROUTES` dürfen als Umgebungsvariablen kommen und schlagen dann die `.clau.conf`.
+`CLAU_OWL_ROUTES` dürfen als Umgebungsvariablen kommen und schlagen dann die `.clau.conf` (siehe „Konfiguration: global und pro Ordner“).
 
 ## Timeout-Konfiguration
 

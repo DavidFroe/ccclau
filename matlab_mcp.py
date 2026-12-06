@@ -18,17 +18,20 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-SSH_ZIEL = os.environ.get("CLAU_MATLAB_SSH", "user@127.0.0.1")
-SSH_PORT = os.environ.get("CLAU_MATLAB_PORT", "2210")
-SSH_KEY = os.environ.get("CLAU_MATLAB_KEY", "~/.ssh/id_ed25519_win10")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clau_conf  # noqa: E402
+
+SSH_ZIEL = clau_conf.get("CLAU_MATLAB_SSH", "user@127.0.0.1")
+SSH_PORT = clau_conf.get("CLAU_MATLAB_PORT", "2210")
+SSH_KEY = clau_conf.get("CLAU_MATLAB_KEY", os.path.expanduser("~/.ssh/id_ed25519"))
 MATLAB_EXE = os.environ.get("CLAU_MATLAB_EXE", r"C:\matlab\bin\matlab.exe")
 WURZEL = os.environ.get("CLAU_MATLAB_ROOT", r"C:\arbeit")
 VM_DIENST = os.environ.get("CLAU_MATLAB_SERVICE", "win10-matlab.service")
 ZEIT_DEFAULT = int(os.environ.get("CLAU_MATLAB_TIMEOUT", "420"))
 START_ZEIT = 300
 MAX_MB = 300
-PROTOKOLL = os.environ.get("CLAU_MATLAB_LOG", "~/matlab-tuning/fehlerlog/zugriffe.jsonl")
-SPICK = Path(os.environ.get("CLAU_MATLAB_SPICK", "~/matlab-toolboxen/spick"))
+PROTOKOLL = clau_conf.get("CLAU_MATLAB_LOG", os.path.expanduser("~/.local/share/clau/matlab-zugriffe.jsonl"))
+SPICK = Path(clau_conf.get("CLAU_MATLAB_SPICK", os.path.expanduser("~/matlab-toolboxen/spick")))
 
 HIN = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".gif", ".webp", ".mp4", ".avi", ".mov", ".mkv",
        ".wav", ".mp3", ".flac", ".ogg", ".m4a", ".stl", ".obj", ".ply", ".off", ".3mf", ".step", ".stp", ".pcd",

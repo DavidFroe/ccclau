@@ -21,10 +21,11 @@ import backends  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from clau_header import aktivitaets_header, header_wert
+import clau_conf
 
 AGENT_DIR = os.environ.get("CLAU_ATOMIC_AGENT_DIR") or os.path.join(
     os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "clau", "atomic", "agent")
-OWL_BASE = os.environ.get("OWL_BASE_URL", "http://192.0.2.13:7077").rstrip("/")
+OWL_BASE = clau_conf.qq_url()
 COMPAT = {"supportsDeveloperRole": False, "supportsReasoningEffort": False}  # llama.cpp & Co. kennen beides nicht
 
 

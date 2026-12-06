@@ -16,7 +16,7 @@ stdio-Transport, JSON-RPC 2.0. Nur stdlib. Logs gehen nach stderr,
 stdout gehört dem Protokoll.
 
 Env:
-  QUITEQUE_URL       Basis-URL (Default http://192.0.2.13:7077)
+  QUITEQUE_URL       Basis-URL (Default: OWL_BASE_URL aus ~/.config/clau/clau.conf)
   OWL_PROXY_USER     Username für X-OwlTrail-User (Default ccclau)
   WEBSEARCH_DEPTH    Default-Tiefe (speed|balanced|quality, Default speed)
   WEBSEARCH_TIMEOUT  Sekunden (Default 300)
@@ -30,8 +30,9 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clau_header
+import clau_conf
 
-QUITEQUE_URL = os.environ.get("QUITEQUE_URL", "http://192.0.2.13:7077").rstrip("/")
+QUITEQUE_URL = clau_conf.qq_url()
 USER = os.environ.get("OWL_PROXY_USER", "ccclau")
 DEFAULT_DEPTH = os.environ.get("WEBSEARCH_DEPTH", "speed")
 TIMEOUT = int(os.environ.get("WEBSEARCH_TIMEOUT", "300"))

@@ -19,6 +19,7 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clau_header
+import clau_conf
 
 
 def log(msg):
@@ -98,7 +99,7 @@ def _estimate_input_tokens(payload):
         return 0
 
 
-OWL_BASE = os.environ.get("OWL_BASE_URL", "http://192.0.2.13:7077/v1")
+OWL_BASE = os.environ.get("OWL_BASE_URL") or (clau_conf.qq_url() + "/v1")
 OWL_MODEL = os.environ.get("OWL_MODEL", "120")
 # Geduld bei Überlast/Serverneustart (429/503/502 "alle Kandidaten"/"Stream-Fehler"): Wartezeit 5, 10, 15 … max. 60 s je Versuch
 UEBERLAST_VERSUCHE = int(os.environ.get("OWL_UEBERLAST_RETRIES") or 10)      # ~6 min insgesamt

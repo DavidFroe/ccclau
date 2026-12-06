@@ -7,7 +7,10 @@ import os
 import argparse
 import requests
 
-OWL_BASE_URL = "http://192.0.2.1:4040/v1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clau_conf
+
+OWL_BASE_URL = clau_conf.get("CLAU_LOCAL_CHAT_URL", "http://localhost:4040/v1")
 TIMEOUT = 120
 
 # Kuratierte Modell-Gruppen für das Menü

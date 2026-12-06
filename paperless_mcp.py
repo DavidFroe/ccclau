@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MCP-Server (stdio) für Paperless-ngx: Dokumente suchen, lesen, Tags auflisten.
 
-Env: PAPERLESS_URL (z.B. http://192.0.2.12:8010), PAPERLESS_TOKEN
+Env: PAPERLESS_URL (z.B. http://paperless.example:8010), PAPERLESS_TOKEN
      oder PAPERLESS_TOKEN_FILE (Standard ~/.config/clau/paperless.token).
 Protokoll: newline-delimited JSON-RPC, wie websearch_mcp.py.
 """
@@ -12,7 +12,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-URL = os.environ.get("PAPERLESS_URL", "http://192.0.2.12:8010").rstrip("/")
+import clau_conf  # noqa: E402
+
+URL = clau_conf.get("CLAU_PAPERLESS_URL", "http://paperless.example:8010", "PAPERLESS_URL").rstrip("/")
 TOKEN_FILE = os.environ.get("PAPERLESS_TOKEN_FILE") or os.path.expanduser("~/.config/clau/paperless.token")
 PROTOCOL_FALLBACK = "2024-11-05"
 

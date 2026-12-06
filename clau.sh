@@ -29,7 +29,7 @@ toggle_sudo() {
 }
 
 # owlAPI-Proxy: claude CLI spricht Anthropic-Format, Proxy übersetzt → QuiteQue
-# QuiteQue hier auf 192.0.2.13 (diese Stack) — User "ccclau" für vLLM/Claude-Backends
+# QuiteQue-Adresse steht in ~/.config/clau/clau.conf (OWL_BASE_URL) — User "ccclau" für vLLM/Claude-Backends
 CLAU_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 # Windows (Git Bash): Python suchen und als "python3" bereitstellen, Pfad-Eigenheiten. Unter Linux wirkungslos.
 # shellcheck source=plattform.sh
@@ -68,7 +68,30 @@ GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mcp.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
 PAPERLESS_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/paperless_mcp.py"
 CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
-OWL_BASE_URL="${OWL_BASE_URL:-http://192.0.2.13:7077}"
+# Globale Einstellungen dieser Maschine (Adressen, Benutzer, Vorlieben): ~/.config/clau/clau.conf, nicht im Git.
+# Projektbezogenes (Modell, Session, Tools) bleibt in .clau.conf im Arbeitsordner. Rangfolge: Umgebung > .clau.conf > global.
+CLAU_GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/clau.conf}"
+CLAU_QQ_PLATZHALTER="http://quiteque.example:7077"
+CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_ROUTES CLAU_OWL_TOOLS
+  CLAU_API CLAU_API_BIND CLAU_API_TOKEN CLAU_OFFLINE CLAU_LIST_MAX CLAU_TEAM_STATUS_URL CLAU_TEAM_SLOTS_121
+  CLAU_TMUX CLAU_OWL_BYPASS CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
+  CLAU_COMPACT_LLM CLAU_COMPACT_MODEL CLAU_COMPACT_MODE CLAU_PAPERLESS CLAU_TRACE CLAU_ESC CLAU_ESC_TARGET
+  CLAU_MATLAB_SSH CLAU_MATLAB_PORT CLAU_MATLAB_KEY CLAU_MATLAB_LOG CLAU_MATLAB_SPICK CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
+declare -gA _GSNAP=()   # Stand der globalen Werte beim Laden: nur Geändertes wird später zurückgeschrieben
+
+# $1 = 1: was die Umgebung schon gesetzt hat, behält Vorrang (beim ersten Laden am Skriptanfang)
+_global_conf_laden() {
+  [[ -r "$CLAU_GLOBAL_CONF" ]] || return 0
+  local _k _sv=()
+  if [[ "${1:-0}" == "1" ]]; then
+    for _k in "${CLAU_GLOBAL_KEYS[@]}"; do [[ -n "${!_k+x}" ]] && _sv+=("$_k=${!_k}"); done
+  fi
+  # shellcheck disable=SC1090
+  source "$CLAU_GLOBAL_CONF" 2>/dev/null || true
+  for _k in "${_sv[@]}"; do printf -v "${_k%%=*}" '%s' "${_k#*=}"; done
+}
+_global_conf_laden 1
+OWL_BASE_URL="${OWL_BASE_URL:-$CLAU_QQ_PLATZHALTER}"
 QQ_USER="${CLAU_QQ_USER:-ccclau}"   # per Session überschreibbar, z.B. CLAU_QQ_USER=master (höchste Priorität)
 
 # Telegram-Integration (lokale Config außerhalb des Repos)
@@ -1606,7 +1629,7 @@ CLAU_OWL_TOOLS_DEFAULT="Read,Write,Edit,Bash"
 # nicht, ein lokales Modell hätte sonst gar keinen Weg ins Netz.
 _paperless_server_json() {
   [[ "${CLAU_PAPERLESS:-0}" == "1" && -f "$PAPERLESS_MCP_SCRIPT" ]] || return 0
-  python3 - "$PAPERLESS_MCP_SCRIPT" "${CLAU_PAPERLESS_URL:-http://192.0.2.12:8010}" <<'PY_PL'
+  python3 - "$PAPERLESS_MCP_SCRIPT" "${CLAU_PAPERLESS_URL:-http://paperless.example:8010}" <<'PY_PL'
 import json, sys
 print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": {"PAPERLESS_URL": sys.argv[2]}}))
 PY_PL
@@ -2540,7 +2563,7 @@ choose_mcp_menu() {
     echo "MCP-Server für dieses Verzeichnis ($(basename "$PWD")) — Claude Code und ${CLAU_NANO_NAME}"
     echo "Jeder aktive Server fügt seine Tool-Schemas zu jeder Anfrage hinzu."
     echo "   1) [$([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo x || echo " ")] Websuche (QuiteQue, lokal)"
-    echo "   2) [$([[ "${CLAU_PAPERLESS:-0}" == "1" ]] && echo x || echo " ")] Paperless (Dokumente suchen/lesen: ${CLAU_PAPERLESS_URL:-http://192.0.2.12:8010}, Token $tok)"
+    echo "   2) [$([[ "${CLAU_PAPERLESS:-0}" == "1" ]] && echo x || echo " ")] Paperless (Dokumente suchen/lesen: ${CLAU_PAPERLESS_URL:-http://paperless.example:8010}, Token $tok)"
     echo "   3) [$([[ "${CLAU_MATLAB:-0}" == "1" ]] && echo x || echo " ")] MATLAB (Windows-VM, nur owl-Modelle)"
     echo "   4) [$([[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]] && echo x || echo " ")] SolidCraft-CAD (Brücke :8311, nur owl-Modelle)"
     echo "   5) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
@@ -2575,7 +2598,7 @@ choose_mcp_menu() {
       n|N) local v; printf "Gleichzeitige Subagenten (1-16) [%s]: " "${CLAU_PI_SUB_MAX:-2}"; read -r v
            if [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 && "$v" -le 16 ]]; then CLAU_PI_SUB_MAX="$v"; save_config; elif [[ -n "$v" ]]; then echo "Bitte 1 bis 16."; fi ;;
       t|T) local u t
-           printf "Paperless-URL [%s]: " "${CLAU_PAPERLESS_URL:-http://192.0.2.12:8010}"; read -r u
+           printf "Paperless-URL [%s]: " "${CLAU_PAPERLESS_URL:-http://paperless.example:8010}"; read -r u
            [[ -n "$u" ]] && CLAU_PAPERLESS_URL="$u"
            printf "API-Token (Paperless → Profil, leer = unverändert): "; read -rs t; echo
            if [[ -n "$t" ]]; then
@@ -2882,15 +2905,104 @@ _conf_fallback_file() {
 # Diese Einstellungen dürfen aus der Umgebung kommen und schlagen dann die
 # .clau.conf (devport/VM, Fernsteuerung: CLAU_TEAM=1 clau ..., offline ohne
 # Update-Check/Websuche).
-CLAU_ENV_OVERRIDES=(CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
+CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
   CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_LIST_MAX CLAU_OWL_BYPASS)
+
+# Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
+# Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
+_endpoints_abfragen() {
+  local force="${1:-0}"
+  if [[ "$force" != "1" ]]; then
+    [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || return 0
+    [[ "${CLAU_OFFLINE:-0}" == "1" ]] && return 0
+  fi
+  if ! [[ -t 0 && -t 1 ]]; then
+    [[ "$force" == "1" ]] || echo "ℹ️  clau: keine QuiteQue-Adresse hinterlegt – einmal 'clau --setup-endpoints' im Terminal ausführen." >&2
+    return 0
+  fi
+  local u cur=""; [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || cur="$OWL_BASE_URL"
+  echo
+  echo "QuiteQue/owlAPI-Adresse (Basis-URL, z.B. http://rechner:7077) – gespeichert in $CLAU_GLOBAL_CONF"
+  printf "Adresse%s: " "${cur:+ [$cur]}"
+  IFS= read -r u || return 0
+  u="${u:-$cur}"; u="${u%/}"
+  if [[ -z "$u" ]]; then echo "  Übersprungen – später: clau --setup-endpoints"; return 0; fi
+  if ! [[ "$u" =~ ^https?://[^[:space:]]+$ ]]; then echo "  Das sieht nicht wie eine URL aus (http://… erwartet) – nichts gespeichert."; return 0; fi
+  OWL_BASE_URL="$u"
+  _global_conf_schreiben
+  if curl -sf -m 3 -o /dev/null "$u/v1/models" 2>/dev/null; then echo "  ✓ gespeichert, QuiteQue antwortet."
+  else echo "  Gespeichert (QuiteQue antwortet unter dieser Adresse gerade nicht)."; fi
+}
+
+# Merkt sich den geladenen Stand der globalen Werte
+_global_snapshot() {
+  local _k
+  for _k in "${CLAU_GLOBAL_KEYS[@]}"; do
+    if [[ -n "${!_k+x}" ]]; then _GSNAP[$_k]="${!_k}"; else unset "_GSNAP[$_k]"; fi
+  done
+}
+
+# Gibt die globalen Schlüssel einer Config-Datei als KEY\0WERT\0 aus (Datei wird in einer Unter-Shell geladen)
+_conf_werte() {
+  ( set +eu
+    for k in "${CLAU_GLOBAL_KEYS[@]}"; do unset "$k"; done      # nur das, was wirklich in der Datei steht
+    source "$1" 2>/dev/null
+    for k in "${CLAU_GLOBAL_KEYS[@]}"; do [[ -n "${!k+x}" ]] && printf '%s\0%s\0' "$k" "${!k}"; done ) || true
+}
+
+# Globale Schlüssel, die in der Ordner-Config $1 bewusst anders stehen als in der globalen Datei (echte Ordner-Überschreibung).
+# Alles, was dort nur eine Kopie des globalen Werts ist, fliegt beim Speichern raus.
+_dir_ueberschreibungen() {
+  local k v; local -A d=() g=()
+  while IFS= read -r -d '' k && IFS= read -r -d '' v; do d[$k]="$v"; done < <(_conf_werte "$1")
+  if [[ -r "$CLAU_GLOBAL_CONF" ]]; then
+    while IFS= read -r -d '' k && IFS= read -r -d '' v; do g[$k]="$v"; done < <(_conf_werte "$CLAU_GLOBAL_CONF")
+  fi
+  for k in "${!d[@]}"; do
+    [[ -n "${g[$k]+x}" && "${g[$k]}" == "${d[$k]}" ]] || printf '%s\n' "$k"
+  done
+}
+
+# Schreibt die globale Datei. Bestehende Datei: nur Werte ändern, die sich seit dem Laden geändert haben
+# (so überschreibt eine zweite, parallele Sitzung nichts mit ihrem veralteten Stand). Neue Datei: alle gesetzten Werte.
+_global_conf_schreiben() {
+  local d; d="$(dirname "$CLAU_GLOBAL_CONF")"
+  mkdir -p "$d" 2>/dev/null || return 0
+  local k v; local -A cur=()
+  local neu=1
+  if [[ -r "$CLAU_GLOBAL_CONF" ]]; then
+    neu=0
+    while IFS= read -r -d '' k && IFS= read -r -d '' v; do cur[$k]="$v"; done < <(_conf_werte "$CLAU_GLOBAL_CONF")
+  fi
+  local tmp; tmp="$(mktemp "$d/.clau.conf.XXXXXX" 2>/dev/null)" || return 0
+  {
+    echo "# clau: globale Einstellungen dieser Maschine (liegt nicht im Git, enthält ggf. Tokens)."
+    echo "# Projektbezogenes (Modell, Session, Tools) steht in .clau.conf im Arbeitsordner."
+    for k in "${CLAU_GLOBAL_KEYS[@]}"; do
+      if [[ "$neu" -eq 0 && -n "${cur[$k]+x}" ]]; then
+        # geändert seit dem Laden? dann der aktuelle Wert, sonst der in der Datei
+        if [[ -n "${!k+x}" && "${!k}" != "${_GSNAP[$k]-}" ]]; then v="${!k}"; else v="${cur[$k]}"; fi
+      elif [[ -n "${!k+x}" ]]; then
+        [[ "$neu" -eq 0 && "${!k}" == "${_GSNAP[$k]-}" ]] && continue
+        [[ "$k" == "OWL_BASE_URL" && "${!k}" == "$CLAU_QQ_PLATZHALTER" ]] && continue
+        v="${!k}"
+      else
+        continue
+      fi
+      printf '%s="%s"\n' "$k" "$(_conf_q "$v")"
+    done
+  } > "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$CLAU_GLOBAL_CONF" || rm -f "$tmp"
+  _global_snapshot
+}
 
 load_config() {
   local _ov _envsave=()
   for _ov in "${CLAU_ENV_OVERRIDES[@]}"; do
     [[ -n "${!_ov+x}" ]] && _envsave+=("$_ov=${!_ov}")
   done
+  local _gneu=0; [[ -f "$CLAU_GLOBAL_CONF" ]] || _gneu=1
+  _global_conf_laden
   if [[ -f "$CONFIG_FILE" ]]; then
     # ./-Präfix: sonst durchsucht `source` erst $PATH (sourcepath) und lädt evtl.
     # eine fremde .clau.conf aus einem PATH-Verzeichnis statt der im aktuellen Ordner.
@@ -2902,6 +3014,8 @@ load_config() {
     # shellcheck disable=SC1090
     [[ -f "$fb" ]] && source "$fb"
   fi
+  # Erster Start mit der globalen Datei: globale Werte aus der Ordner-Config übernehmen (Umbau aus alten Versionen)
+  [[ "$_gneu" -eq 1 ]] && _global_conf_schreiben
   for _ov in "${_envsave[@]}"; do
     printf -v "${_ov%%=*}" '%s' "${_ov#*=}"
   done
@@ -2969,6 +3083,7 @@ load_config() {
   : "${CLAU_AGENT_TOOL:=ccclau-$(whoami)}"
   : "${CLAU_USER_TAG:=$(whoami)}"
   INTERACTION_LEVEL="$CLAU_INTERACTION_LEVEL"
+  _global_snapshot
 }
 
 # Setzt die 4 freiwilligen Aktivitäts-Header (X-Agent-Tool, X-Request-Context,
@@ -3040,6 +3155,8 @@ save_config() {
     mkdir -p "$(dirname "$target")" 2>/dev/null || { _warn_config_readonly; return 0; }
     _note_config_fallback "$target"
   fi
+  local _ueb=() _k
+  [[ -f "$target" ]] && while IFS= read -r _k; do [[ -n "$_k" ]] && _ueb+=("$_k"); done < <(_dir_ueberschreibungen "$target")
   cat > "$target" <<CONF_EOF
 CLAU_MODEL="$(_conf_q "${CLAU_MODEL}")"
 CLAU_SESSION_ID="$(_conf_q "${CLAU_SESSION_ID}")"
@@ -3047,12 +3164,6 @@ CLAU_INTERACTION_LEVEL="${CLAU_INTERACTION_LEVEL}"
 CLAU_DURCHARBEITEN="${CLAU_DURCHARBEITEN:-1}"
 CLAU_EFFORT="${CLAU_EFFORT:-}"
 CLAU_SESSION_NAME="$(_conf_q "${CLAU_SESSION_NAME:-}")"
-CLAU_AUTO_COMPACT_ENABLED="${CLAU_AUTO_COMPACT_ENABLED:-1}"
-CLAU_AUTO_COMPACT_WINDOW="${CLAU_AUTO_COMPACT_WINDOW:-}"
-CLAU_AUTO_COMPACT_PCT="${CLAU_AUTO_COMPACT_PCT:-80}"
-CLAU_COMPACT_LLM="${CLAU_COMPACT_LLM:-1}"
-CLAU_COMPACT_MODEL="${CLAU_COMPACT_MODEL:-}"
-CLAU_COMPACT_MODE="${CLAU_COMPACT_MODE:-harness}"
 CLAU_DISABLE_TOOLS="${CLAU_DISABLE_TOOLS:-}"
 CLAU_DISABLE_ARTIFACT="${CLAU_DISABLE_ARTIFACT:-0}"
 CLAU_DISABLE_AGENT_VIEW="${CLAU_DISABLE_AGENT_VIEW:-0}"
@@ -3061,38 +3172,25 @@ CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-2}"
-CLAU_LIST_MAX="${CLAU_LIST_MAX:-50}"
-CLAU_OWL_BYPASS="${CLAU_OWL_BYPASS:-1}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
 CLAU_SOLIDCRAFT="${CLAU_SOLIDCRAFT:-0}"
 CLAU_PICOGK="${CLAU_PICOGK:-0}"
-CLAU_TRACE="${CLAU_TRACE:-0}"
-CLAU_ESC="${CLAU_ESC:-0}"; CLAU_ESC_TARGET="${CLAU_ESC_TARGET:-}"   # Laufzeit-Eskalation auf größeres Modell, Default aus
 CLAU_TEAM="${CLAU_TEAM:-0}"
 CLAU_TEAM_LEAD_MODEL="${CLAU_TEAM_LEAD_MODEL:-122}"
 CLAU_TEAM_EXEC_MODEL="${CLAU_TEAM_EXEC_MODEL:-121}"
 CLAU_TEAM_MAX_AGENTS="${CLAU_TEAM_MAX_AGENTS:-5}"
-CLAU_TEAM_SLOTS_121="${CLAU_TEAM_SLOTS_121:-2}"
-CLAU_TEAM_STATUS_URL="$(_conf_q "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}")"
 CLAU_TEAM_SUBAGENTS="${CLAU_TEAM_SUBAGENTS:-pi}"
 CLAU_TEAM_SET="${CLAU_TEAM_SET:-lokal}"
-CLAU_TMUX="${CLAU_TMUX:-0}"
 CLAU_TEAM_CLAUDE_LEAD="${CLAU_TEAM_CLAUDE_LEAD:-opus}"
 CLAU_TEAM_CLAUDE_EXEC="${CLAU_TEAM_CLAUDE_EXEC:-sonnet}"
-CLAU_API="${CLAU_API:-0}"
-CLAU_API_BIND="$(_conf_q "${CLAU_API_BIND:-127.0.0.1:7010}")"
-CLAU_API_TOKEN="$(_conf_q "${CLAU_API_TOKEN:-}")"
-CLAU_OFFLINE="${CLAU_OFFLINE:-0}"
-CLAU_OWL_ROUTES="${CLAU_OWL_ROUTES:-}"   # leer: owl_proxy liest ~/.config/clau/backends.json selbst
-CLAU_QQ_USER="${CLAU_QQ_USER:-ccclau}"
-CLAU_MODEL_FAVS="${CLAU_MODEL_FAVS:-120 350 351 41 42 46 382 399 45 513}"
-CLAU_OWL_TOOLS="${CLAU_OWL_TOOLS:-}"
-CLAU_PAPERLESS="${CLAU_PAPERLESS:-0}"
-CLAU_PAPERLESS_URL="${CLAU_PAPERLESS_URL:-http://192.0.2.12:8010}"
 CLAU_BACKEND="${CLAU_BACKEND:-claude}"
 CLAU_TIMEOUT_DEFAULT="${CLAU_TIMEOUT_DEFAULT:-1800000}"
 CLAU_TIMEOUT_MAX="${CLAU_TIMEOUT_MAX:-7200000}"
 CONF_EOF
+  for _k in "${_ueb[@]}"; do
+    [[ -n "${!_k+x}" ]] && printf '%s="%s"\n' "$_k" "$(_conf_q "${!_k}")" >> "$target"
+  done
+  _global_conf_schreiben
 }
 
 # ── Auto-Compact-Logik (konfigurierbar) ──────────────────────────────────────
@@ -3323,6 +3421,7 @@ Verwendung (interaktiv):
   clau --install                  Installiert "clau" + claude-code + opencode nach ~/.local/bin
   clau --uninstall                Entfernt "clau" aus ~/.local/bin
   clau --self-update              Aktualisiert clau auf die neueste Version aus dem Git-Repo
+  clau --setup-endpoints          QuiteQue-Adresse einrichten (gespeichert in ~/.config/clau/clau.conf)
   clau --doctor                   Claude Code prüfen (claude doctor)
   clau --claude-update            Claude Code aktualisieren (claude update)
 
@@ -7717,6 +7816,10 @@ parse_args() {
         self_update
         exit 0
         ;;
+      --setup-endpoints)
+        _endpoints_abfragen 1
+        exit 0
+        ;;
       --setup-providers)
         local _prc=0; python3 "$CLAU_DIR/providers.py" setup || _prc=$?
         exit "$_prc"
@@ -8085,6 +8188,9 @@ case "${ACTION}" in
   tg-token|tg-setup|tg-test|tg-whoami|tg-bot|tg-hooks-off|mirror|tg-pump|api|api-stop|gui|sessions-json) : ;;
   *) [[ "${HEADLESS:-0}" -eq 1 ]] || check_for_updates ;;
 esac
+
+# Noch keine QuiteQue-Adresse hinterlegt (frische Installation oder Umstieg auf die globale Datei): einmal fragen
+[[ "${ACTION}" == "interactive" && "${HEADLESS:-0}" -ne 1 ]] && _endpoints_abfragen
 
 # Fernsteuerung im Hintergrund (nur mit CLAU_API=1, nicht für Hilfsaufrufe)
 case "${ACTION}" in

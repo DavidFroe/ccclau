@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import clau_header
+import clau_conf
 
 
 # -------------------------------------------------------------------
@@ -37,7 +38,7 @@ import clau_header
 # -------------------------------------------------------------------
 
 DEFAULTS = {
-    "qq_url": "http://192.0.2.13:7077",
+    "qq_url": clau_conf.qq_url(),
     "qq_user": "opencode",
     "summary_model": "120",  # QuiteQue nutzt numerische IDs (nicht "owl:120")
     "chunk_input_tokens": 70_000,
