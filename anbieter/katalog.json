@@ -1,0 +1,1721 @@
+{
+ "_meta": {
+  "titel": "Anbieter-Katalog (aus OpenClaw-Quellen extrahiert)",
+  "quelle": "/root/openclaw-src/ (docs/providers/*.md, extensions/<anbieter>/openclaw.plugin.json, docs/auth-credential-semantics.md)",
+  "erstellt": "2026-12-07",
+  "api_stil": "openai | anthropic | google | eigen",
+  "faehigkeiten_vokabular": [
+   "text",
+   "stream",
+   "tools",
+   "bild",
+   "tts",
+   "stt",
+   "video",
+   "embeddings",
+   "rerank"
+  ],
+  "hinweise": [
+   "Nur Fakten aus OpenClaw-Quellen; Unklares als null. Keine Schlüssel/Secrets.",
+   "OpenClaw-Fähigkeiten 'decision' (Decision-Modelle) und 'media-understanding' sind nicht im ccclau-Vokabular und daher nicht abgebildet.",
+   "Music-Generation ist nicht im ccclau-Vokabular und daher nicht abgebildet.",
+   "modelle_endpunkt '/models' nur dort angegeben, wo ein OpenAI-kompatibler /models-Endpunkt aus den Quellen klar ist; sonst null."
+  ],
+  "anzahl": 78
+ },
+ "anbieter": [
+  {
+   "id": "abliteration",
+   "name": "Abliteration",
+   "api_stil": "openai",
+   "base_url": "https://api.abliteration.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "ABLITERATION_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/abliteration.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "alibaba",
+   "name": "Alibaba Model Studio (Wan)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "MODELSTUDIO_API_KEY / DASHSCOPE_API_KEY / QWEN_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/alibaba.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "anthropic",
+   "name": "Anthropic",
+   "api_stil": "anthropic",
+   "base_url": "https://api.anthropic.com",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "ANTHROPIC_API_KEY",
+     "header": "x-api-key"
+    },
+    {
+     "art": "abo_cli",
+     "programm": "claude",
+     "hinweis": "Claude CLI / setup-token; nutzt das lokale Claude-CLI-Anmeldetoken (ANTHROPIC_OAUTH_TOKEN)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/anthropic.md",
+   "agb_hinweis": "Claude-CLI-Anbindung nutzt ein bestehendes Claude-Abonnement-Token; kein eigener API-Pfad."
+  },
+  {
+   "id": "arcee",
+   "name": "Arcee AI",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "ARCEEAI_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/arcee.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "baseten",
+   "name": "Baseten",
+   "api_stil": "openai",
+   "base_url": "https://inference.baseten.co/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "BASETEN_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/baseten.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "bifrost",
+   "name": "Bifrost",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "BIFROST_VIRTUAL_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/bifrost.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "byteplus",
+   "name": "BytePlus",
+   "api_stil": "openai",
+   "base_url": "https://ark.ap-southeast.bytepluses.com/api/v3",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "BYTEPLUS_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "video"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/byteplus.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "celeris",
+   "name": "Celeris",
+   "api_stil": "eigen",
+   "base_url": "https://inference.celeris.ai/celeris-1-decision/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "CELERIS_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/celeris.md",
+   "agb_hinweis": "Nur Decision-Modell (nicht im ccclau-Vokabular)."
+  },
+  {
+   "id": "cerebras",
+   "name": "Cerebras",
+   "api_stil": "openai",
+   "base_url": "https://api.cerebras.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "CEREBRAS_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/cerebras.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "chutes",
+   "name": "Chutes",
+   "api_stil": "openai",
+   "base_url": "https://llm.chutes.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "CHUTES_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "Chutes OAuth (CHUTES_OAUTH_TOKEN)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/chutes.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "clawrouter",
+   "name": "ClawRouter",
+   "api_stil": "openai",
+   "base_url": "https://clawrouter.openclaw.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "CLAWROUTER_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "bild",
+    "tts",
+    "embeddings"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/clawrouter.md",
+   "agb_hinweis": "OpenClaw-eigener Proxy (Router über viele Upstreams)."
+  },
+  {
+   "id": "cloudflare-ai-gateway",
+   "name": "Cloudflare AI Gateway",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "CLOUDFLARE_AI_GATEWAY_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/cloudflare-ai-gateway.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "cohere",
+   "name": "Cohere",
+   "api_stil": "openai",
+   "base_url": "https://api.cohere.ai/compatibility/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "COHERE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/cohere.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "comfy",
+   "name": "ComfyUI (Comfy Cloud)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "COMFY_API_KEY / COMFY_CLOUD_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "bild",
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/comfy.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "copilot-proxy",
+   "name": "Copilot Proxy (VS Code)",
+   "api_stil": "eigen",
+   "base_url": "http://localhost:3000/v1",
+   "auth": [],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/github-copilot.md",
+   "agb_hinweis": "Lokale Bridge zu VS Code/Copilot; kein eigener Key."
+  },
+  {
+   "id": "deepgram",
+   "name": "Deepgram",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "DEEPGRAM_API_KEY",
+     "header": "Authorization"
+    }
+   ],
+   "faehigkeiten": [
+    "stt"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/deepgram.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "deepinfra",
+   "name": "DeepInfra",
+   "api_stil": "openai",
+   "base_url": "https://api.deepinfra.com/v1/openai",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "DEEPINFRA_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "bild",
+    "tts",
+    "video",
+    "embeddings"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/deepinfra.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "deepseek",
+   "name": "DeepSeek",
+   "api_stil": "openai",
+   "base_url": "https://api.deepseek.com",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "DEEPSEEK_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/deepseek.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "elevenlabs",
+   "name": "ElevenLabs",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "ELEVENLABS_API_KEY / XI_API_KEY",
+     "header": "xi-api-key"
+    }
+   ],
+   "faehigkeiten": [
+    "tts",
+    "stt"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/elevenlabs.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "fal",
+   "name": "fal.ai",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "FAL_KEY / FAL_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "bild",
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/fal.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "fastino",
+   "name": "Fastino",
+   "api_stil": "eigen",
+   "base_url": "https://api.fastino.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "FASTINO_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/fastino.md",
+   "agb_hinweis": "Nur Decision-Modell."
+  },
+  {
+   "id": "featherless",
+   "name": "Featherless AI",
+   "api_stil": "openai",
+   "base_url": "https://api.featherless.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "FEATHERLESS_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/featherless.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "fireworks",
+   "name": "Fireworks",
+   "api_stil": "openai",
+   "base_url": "https://api.fireworks.ai/inference/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "FIREWORKS_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/fireworks.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "fish-audio",
+   "name": "Fish Audio",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "FISH_API_KEY / FISH_AUDIO_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "tts"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/fish-audio.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "github-copilot",
+   "name": "GitHub Copilot",
+   "api_stil": "openai",
+   "base_url": "https://api.individual.githubcopilot.com",
+   "auth": [
+    {
+     "art": "abo_oauth",
+     "ablauf": "device_code",
+     "hinweis": "Device-Login; Enterprise/Data-Residency via device-enterprise. Env: COPILOT_GITHUB_TOKEN"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "embeddings"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/github-copilot.md",
+   "agb_hinweis": "Token nur im geschützten lokalen Secret Store (nicht verschlüsselt), im Profil nur tokenRef. Modellverfügbarkeit abhängig vom GitHub-Plan."
+  },
+  {
+   "id": "gmi",
+   "name": "GMI Cloud",
+   "api_stil": "openai",
+   "base_url": "https://api.gmi-serving.com/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "GMI_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/gmi.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "google",
+   "name": "Google (Gemini / AI Studio)",
+   "api_stil": "google",
+   "base_url": "https://generativelanguage.googleapis.com/v1beta",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "GEMINI_API_KEY / GOOGLE_API_KEY",
+     "header": "x-goog-api-key"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "Sign in with Google (AI Ultra). Vertex AI nutzt ADC (getrennter Provider google-vertex)."
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "bild",
+    "tts",
+    "video",
+    "embeddings"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/google.md",
+   "agb_hinweis": "Consumer-Gemini-CLI-Login mit Google wurde 2026-06-18 eingestellt; Antigravity-OAuth ist für Drittanbieter untersagt. Für Abo-Kontext API-Key oder Vertex verwenden."
+  },
+  {
+   "id": "groq",
+   "name": "Groq",
+   "api_stil": "openai",
+   "base_url": "https://api.groq.com/openai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "GROQ_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/groq.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "huggingface",
+   "name": "Hugging Face",
+   "api_stil": "openai",
+   "base_url": "https://router.huggingface.co/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "HUGGINGFACE_HUB_TOKEN / HF_TOKEN",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/huggingface.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "inworld",
+   "name": "InWorld",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "INWORLD_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "tts"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/inworld.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "kie",
+   "name": "Kie AI",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "KIE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/kie.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "kilocode",
+   "name": "Kilo Gateway",
+   "api_stil": "openai",
+   "base_url": "https://api.kilo.ai/api/gateway/",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "KILOCODE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/kilocode.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "kimi",
+   "name": "Kimi Code (Moonshot)",
+   "api_stil": "anthropic",
+   "base_url": "https://api.kimi.com/coding/",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "KIMI_API_KEY / KIMICODE_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "Abo/Coding-Plan-Key"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/kimi-coding.md",
+   "agb_hinweis": "Anthropic-kompatibler Coding-Plan-Endpunkt."
+  },
+  {
+   "id": "levanto",
+   "name": "Levanto Sage",
+   "api_stil": "eigen",
+   "base_url": "https://sage.levanto.ai",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LEVANTO_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/levanto.md",
+   "agb_hinweis": "Nur Decision-Modell."
+  },
+  {
+   "id": "liquid-ai",
+   "name": "Liquid AI",
+   "api_stil": "eigen",
+   "base_url": "https://api.liquid.ai/decisions/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LIQUIDAI_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/liquid-ai.md",
+   "agb_hinweis": "Nur Decision-Modell."
+  },
+  {
+   "id": "litellm",
+   "name": "LiteLLM",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LITELLM_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "bild"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/litellm.md",
+   "agb_hinweis": "Lokaler/Proxy Gateway."
+  },
+  {
+   "id": "llama-cpp",
+   "name": "llama.cpp (lokal)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LLAMA_SERVER_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "optional für lokalen llama-server"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "embeddings"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/llama.md",
+   "agb_hinweis": "Lokale Inferenz."
+  },
+  {
+   "id": "llmman",
+   "name": "llmman",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LLMMAN_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/llmman.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "lmstudio",
+   "name": "LM Studio (lokal)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LM_API_TOKEN",
+     "header": "Authorization: Bearer",
+     "hinweis": "optional"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "embeddings"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/lmstudio.md",
+   "agb_hinweis": "Lokale Inferenz."
+  },
+  {
+   "id": "longcat",
+   "name": "LongCat",
+   "api_stil": "openai",
+   "base_url": "https://api.longcat.chat/openai",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "LONGCAT_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/longcat.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "meta",
+   "name": "Meta",
+   "api_stil": "openai",
+   "base_url": "https://api.meta.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "MODEL_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "device_code",
+     "hinweis": "Muse Code (Device-Code)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/meta.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "microsoft-foundry",
+   "name": "Microsoft Foundry (Azure)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "AZURE_OPENAI_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "Entra ID / az login"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "bild"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/microsoft-foundry.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "minimax",
+   "name": "MiniMax",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "MINIMAX_API_KEY / MINIMAX_CODING_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "device_code",
+     "hinweis": "MiniMax OAuth Global/CN (Coding Plan); MINIMAX_OAUTH_TOKEN"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "bild",
+    "tts",
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/minimax.md",
+   "agb_hinweis": "Coding-Plan-Abo via OAuth oder API-Key."
+  },
+  {
+   "id": "mistral",
+   "name": "Mistral",
+   "api_stil": "openai",
+   "base_url": "https://api.mistral.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "MISTRAL_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "embeddings",
+    "stt"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/mistral.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "moonshot",
+   "name": "Moonshot AI",
+   "api_stil": "openai",
+   "base_url": "https://api.moonshot.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "MOONSHOT_API_KEY / KIMI_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/moonshot.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "nace",
+   "name": "Nace",
+   "api_stil": "eigen",
+   "base_url": "https://console.nace.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "NACE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/nace.md",
+   "agb_hinweis": "Nur Decision-Modell."
+  },
+  {
+   "id": "novita",
+   "name": "NovitaAI",
+   "api_stil": "openai",
+   "base_url": "https://api.novita.ai/openai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "NOVITA_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "video"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/novita.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "nvidia",
+   "name": "NVIDIA",
+   "api_stil": "openai",
+   "base_url": "https://integrate.api.nvidia.com/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "NVIDIA_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/nvidia.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama (lokal/Cloud)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "OLLAMA_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "nur für Ollama Cloud; lokal ohne Key"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "embeddings"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/ollama.md",
+   "agb_hinweis": "Lokale Inferenz oder Ollama Cloud."
+  },
+  {
+   "id": "omlx",
+   "name": "oMLX (lokal)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "OMLX_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "optional"
+    }
+   ],
+   "faehigkeiten": [
+    "embeddings"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/omlx.md",
+   "agb_hinweis": "Lokale Inferenz."
+  },
+  {
+   "id": "openai",
+   "name": "OpenAI",
+   "api_stil": "openai",
+   "base_url": "https://api.openai.com/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "OPENAI_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "device_code",
+     "hinweis": "Codex-Login (chatgpt.com/backend-api/codex/responses)"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "Sign in with ChatGPT (SIWC)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "bild",
+    "tts",
+    "stt",
+    "embeddings"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/openai.md",
+   "agb_hinweis": "OpenAI unterstützt Abo-OAuth (Codex/SIWC) explizit für externe Tools/Workflows wie OpenClaw."
+  },
+  {
+   "id": "opencode",
+   "name": "OpenCode Zen",
+   "api_stil": "openai",
+   "base_url": "https://opencode.ai/zen/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "OPENCODE_API_KEY / OPENCODE_ZEN_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "OpenCode Console (Browser-Sign-in)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/opencode.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "opencode-go",
+   "name": "OpenCode Go",
+   "api_stil": "openai",
+   "base_url": "https://opencode.ai/inference/go/openai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "OPENCODE_API_KEY / OPENCODE_ZEN_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "OpenCode Go (Browser-Sign-in)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/opencode-go.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "openrouter",
+   "name": "OpenRouter",
+   "api_stil": "openai",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "OPENROUTER_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "OpenRouter OAuth"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "bild",
+    "tts",
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/openrouter.md",
+   "agb_hinweis": "Router über viele Upstream-Modelle."
+  },
+  {
+   "id": "parallel",
+   "name": "Parallel",
+   "api_stil": "eigen",
+   "base_url": "https://api.parallel.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "PARALLEL_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/parallel.md",
+   "agb_hinweis": "Nur Web-Suche/Decision (nicht im ccclau-Vokabular)."
+  },
+  {
+   "id": "particle",
+   "name": "Particle",
+   "api_stil": "openai",
+   "base_url": "https://api.particle.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "PARTICLE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/particle.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "perplexity",
+   "name": "Perplexity",
+   "api_stil": "eigen",
+   "base_url": "https://api.perplexity.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "PERPLEXITY_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/perplexity-provider.md",
+   "agb_hinweis": "Nur Web-Suche/Decision."
+  },
+  {
+   "id": "pixverse",
+   "name": "PixVerse",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "PIXVERSE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/pixverse.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "qianfan",
+   "name": "Qianfan (Baidu)",
+   "api_stil": "openai",
+   "base_url": "https://qianfan.baidubce.com/v2",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "QIANFAN_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "embeddings"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/qianfan.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "qwen",
+   "name": "Qwen Cloud (Alibaba DashScope)",
+   "api_stil": "openai",
+   "base_url": "https://coding-intl.dashscope.aliyuncs.com/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "QWEN_API_KEY / MODELSTUDIO_API_KEY / DASHSCOPE_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "mehrere Pläne: Coding/Standard/Token Plan, CN/Global; QWEN_TOKEN_PLAN_API_KEY für Token Plan"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "video"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/qwen.md",
+   "agb_hinweis": "Token Plan nur für interaktive Sessions; nicht-interaktive Nutzung (Cron/Backend) kann das Abo sperren oder den Key widerrufen."
+  },
+  {
+   "id": "radius",
+   "name": "Radius",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "RADIUS_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "pkce",
+     "hinweis": "Radius (Browser-Sign-in)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/radius.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "requesty",
+   "name": "Requesty",
+   "api_stil": "openai",
+   "base_url": "https://router.requesty.ai/v1/",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "REQUESTY_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/requesty.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "runway",
+   "name": "Runway",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "RUNWAY_API_KEY / RUNWAYML_API_SECRET",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/runway.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "senseaudio",
+   "name": "SenseAudio",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "SENSEAUDIO_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/senseaudio.md",
+   "agb_hinweis": "Nur Media-Understanding (nicht im ccclau-Vokabular)."
+  },
+  {
+   "id": "sglang",
+   "name": "SGLang (lokal)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "SGLANG_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "optional"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/sglang.md",
+   "agb_hinweis": "Lokale Inferenz."
+  },
+  {
+   "id": "stepfun",
+   "name": "StepFun",
+   "api_stil": "openai",
+   "base_url": "https://api.stepfun.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "STEPFUN_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "Standard/Step Plan, CN/Intl"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/stepfun.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "synthetic",
+   "name": "Synthetic",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "SYNTHETIC_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/synthetic.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "tencent",
+   "name": "Tencent (TokenHub/TokenPlan)",
+   "api_stil": "openai",
+   "base_url": "https://tokenhub.tencentmaas.com/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "TOKENHUB_API_KEY / TOKENPLAN_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/tencent.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "together",
+   "name": "Together AI",
+   "api_stil": "openai",
+   "base_url": "https://api.together.xyz/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "TOGETHER_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "video"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/together.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "venice",
+   "name": "Venice",
+   "api_stil": "openai",
+   "base_url": "https://api.venice.ai/api/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "VENICE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/venice.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "vercel-ai-gateway",
+   "name": "Vercel AI Gateway",
+   "api_stil": "anthropic",
+   "base_url": "https://ai-gateway.vercel.sh",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "AI_GATEWAY_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/vercel-ai-gateway.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "vllm",
+   "name": "vLLM (lokal)",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "VLLM_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "optional"
+    }
+   ],
+   "faehigkeiten": [
+    "text"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/vllm.md",
+   "agb_hinweis": "Lokale Inferenz."
+  },
+  {
+   "id": "volcengine",
+   "name": "Volcano Engine (Doubao)",
+   "api_stil": "openai",
+   "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "VOLCANO_ENGINE_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "TTS: VOLCENGINE_TTS_API_KEY + AppID/Token"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "tts"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/volcengine.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "voyage",
+   "name": "Voyage",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "VOYAGE_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "embeddings"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/rerank.md",
+   "agb_hinweis": "Embedding-Provider."
+  },
+  {
+   "id": "vydra",
+   "name": "Vydra",
+   "api_stil": "eigen",
+   "base_url": null,
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "VYDRA_API_KEY",
+     "header": "Authorization: Bearer"
+    }
+   ],
+   "faehigkeiten": [
+    "bild",
+    "tts",
+    "video"
+   ],
+   "modelle_endpunkt": null,
+   "doku": "docs/providers/vydra.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "xai",
+   "name": "xAI",
+   "api_stil": "openai",
+   "base_url": "https://api.x.ai/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "XAI_API_KEY",
+     "header": "Authorization: Bearer"
+    },
+    {
+     "art": "abo_oauth",
+     "ablauf": "device_code",
+     "hinweis": "xAI OAuth (Grok)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "bild",
+    "tts",
+    "stt",
+    "video"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/xai.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "xiaomi",
+   "name": "Xiaomi MiMo",
+   "api_stil": "openai",
+   "base_url": "https://api.xiaomimimo.com/v1",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "XIAOMI_API_KEY / XIAOMI_TOKEN_PLAN_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "Pay-as-you-go + Token Plan (EU/CN/SG)"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "tts"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/xiaomi.md",
+   "agb_hinweis": null
+  },
+  {
+   "id": "zai",
+   "name": "Z.AI",
+   "api_stil": "openai",
+   "base_url": "https://api.z.ai/api/paas/v4",
+   "auth": [
+    {
+     "art": "api_key",
+     "env": "ZAI_API_KEY / Z_AI_API_KEY",
+     "header": "Authorization: Bearer",
+     "hinweis": "Coding-Plan Global/CN + Standard"
+    }
+   ],
+   "faehigkeiten": [
+    "text",
+    "stream",
+    "tools",
+    "video"
+   ],
+   "modelle_endpunkt": "/models",
+   "doku": "docs/providers/zai.md",
+   "agb_hinweis": null
+  }
+ ]
+}
