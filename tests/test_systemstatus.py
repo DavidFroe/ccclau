@@ -166,6 +166,79 @@ class FehlenderBefehl(unittest.TestCase):
         self.assertFalse(SS._befehl_da("python3"))
 
 
+class WgVerbindung(unittest.TestCase):
+    """wg_privat/wg_gast: Schnittstelle (CLAU_SYSNET) + Handshake (wg-Attrappe)."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp(prefix="ss_wg_")
+        self.addCleanup(_rmrf, self.d)
+        self.sysnet = self.d + "/sysnet"
+        os.makedirs(self.sysnet)
+        self.bins = self.d + "/bin"
+        os.makedirs(self.bins)
+        self._wg_attrappe()
+        self.old = {k: os.environ.get(k) for k in
+                    ("PATH", "CLAU_SYSNET", "CLAU_WG_PRIVAT", "CLAU_WG_GAST")}
+        os.environ["PATH"] = self.bins + ":" + (self.old["PATH"] or "")
+        os.environ["CLAU_SYSNET"] = self.sysnet
+
+    def tearDown(self):
+        for k, v in self.old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def _wg_attrappe(self):
+        p = os.path.join(self.bins, "wg")
+        with open(p, "w") as f:
+            f.write('#!/usr/bin/env bash\n'
+                    'if [ "$3" = "latest-handshakes" ]; then echo "${WG_HS:-}"; fi\n')
+        os.chmod(p, 0o755)
+        s = os.path.join(self.bins, "sudo")
+        with open(s, "w") as f:
+            f.write('#!/usr/bin/env bash\n[ "$1" = -n ] && shift\nexec "$@"\n')
+        os.chmod(s, 0o755)
+
+    def _mk_if(self, name):
+        os.makedirs(os.path.join(self.sysnet, name))
+
+    def _epoch(self, vor_s):
+        return str(int((time.time() - vor_s) * 1000))
+
+    def test_verbinden(self):
+        self._mk_if("wg0")
+        os.environ["WG_HS"] = self._epoch(30)
+        self.assertTrue(SS._wg_ok("wg0"))
+
+    def test_handshake_zu_alt(self):
+        self._mk_if("wg0")
+        os.environ["WG_HS"] = self._epoch(400)
+        self.assertFalse(SS._wg_ok("wg0"))
+
+    def test_keine_schnittstelle(self):
+        # wg0 existiert nicht -> False, unabhängig vom Handshake
+        os.environ["WG_HS"] = self._epoch(30)
+        self.assertFalse(SS._wg_ok("wg0"))
+
+    def test_unbekannt_ohne_befehl(self):
+        # Schnittstelle da, aber wg/sudo nicht auffindbar -> None (unbekannt)
+        self._mk_if("wg0")
+        os.environ["PATH"] = self.d + "/leer"
+        os.makedirs(os.path.join(self.d, "leer"), exist_ok=True)
+        self.assertIsNone(SS._wg_ok("wg0"))
+
+    def test_messen_nimmt_merkmale_auf(self):
+        self._mk_if("wg0")
+        self._mk_if("wg1")
+        os.environ["WG_HS"] = self._epoch(10)
+        os.environ["CLAU_WG_PRIVAT"] = "wg0"
+        os.environ["CLAU_WG_GAST"] = "wg1"
+        m = SS.messen()
+        self.assertIs(m["wg_privat"], True)
+        self.assertIs(m["wg_gast"], True)
+
+
 def _restore(key, val):
     if val is None:
         os.environ.pop(key, None)

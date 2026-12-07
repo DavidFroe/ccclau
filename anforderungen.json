@@ -5,5 +5,6 @@
   "kicad": [],
   "picogk": ["docker"],
   "matlab": [],
-  "solidcraft": []
+  "solidcraft": [],
+  "admin": ["wireguard"]
 }

@@ -24,6 +24,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 import hashlib
 import urllib.request
 
@@ -45,12 +46,15 @@ MERKMALE = [
     ("docker", "docker (Daemon)"),
     ("kvm", "KVM (/dev/kvm)"),
     ("wireguard", "WireGuard"),
+    ("wg_privat", "WG privat verbunden"),
+    ("wg_gast", "WG Gast verbunden"),
     ("tmux", "tmux"),
     ("sudo", "sudo"),
     ("quiteque", "QuiteQue erreichbar"),
 ]
 
 _ZEIT_QQ = 3.0
+_WG_HANDSHAKE_MAX = 300.0  # Sekunden
 
 
 def _zeit_docker():
@@ -116,16 +120,63 @@ def _docker():
         return False
 
 
+def _sysnet():
+    """Basispfad für Netz-Schnittstellen (per CLAU_SYSNET überschreibbar, Tests)."""
+    return os.environ.get("CLAU_SYSNET", "/sys/class/net")
+
+
 def _wireguard():
     if shutil.which("wg"):
         return True
     try:
-        for n in os.listdir("/sys/class/net"):
+        for n in os.listdir(_sysnet()):
             if n.startswith("wg"):
                 return True
     except OSError:
         pass
     return False
+
+
+def _wg_schnittstelle(ifname):
+    """True wenn die Schnittstelle existiert (ohne root, über /sys)."""
+    return os.path.exists(os.path.join(_sysnet(), ifname))
+
+
+def _wg_handshake_alt(ifname, zeit=5.0):
+    """Neuester Handshake-Alter in Sekunden.
+
+    None  = nicht ohne Passwort messbar (sudo -n schlägt fehl / Befehl fehlt).
+    float = messbar; großer Wert, wenn kein Handshake vorliegt.
+    """
+    if not (shutil.which("sudo") and shutil.which("wg")):
+        return None
+    cmd = ["sudo", "-n", "wg", "show", ifname, "latest-handshakes"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=zeit)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if r.returncode != 0:
+        return None
+    neu = None
+    for line in (r.stdout or "").splitlines():
+        p = line.split()
+        if p and p[0].isdigit():
+            v = int(p[0])
+            if neu is None or v > neu:
+                neu = v
+    if neu is None:
+        return 1e9  # messbar, aber kein Handshake
+    return max(0.0, (time.time() * 1000.0 - neu) / 1000.0)
+
+
+def _wg_ok(ifname):
+    """True/False/None: Schnittstelle existiert UND letzter Handshake < 300 s."""
+    if not _wg_schnittstelle(ifname):
+        return False
+    alt = _wg_handshake_alt(ifname)
+    if alt is None:
+        return None
+    return alt < _WG_HANDSHAKE_MAX
 
 
 def _qq_adresse():
@@ -188,6 +239,8 @@ def messen():
     m["docker"] = _docker()
     m["kvm"] = os.path.exists("/dev/kvm")
     m["wireguard"] = _wireguard()
+    m["wg_privat"] = _wg_ok(os.environ.get("CLAU_WG_PRIVAT", "wg0"))
+    m["wg_gast"] = _wg_ok(os.environ.get("CLAU_WG_GAST", "wg1"))
     m["tmux"] = _befehl_da("tmux")
     m["sudo"] = _befehl_da("sudo")
     m["quiteque"] = _quiteque()

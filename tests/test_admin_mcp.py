@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -157,17 +158,17 @@ class Protokoll(Basis):
         self.assertEqual(res[1]["serverInfo"]["name"], "admin")
         self.assertIn("tools", res[1]["capabilities"])
 
-    def test_tools_list_max_6(self):
+    def test_tools_list_max_7(self):
         res, _ = self.rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         tools = res[2]["tools"]
-        self.assertLessEqual(len(tools), 6)
-        self.assertEqual(len(tools), 6)
+        self.assertLessEqual(len(tools), 7)
+        self.assertEqual(len(tools), 7)
         for t in tools:
             self.assertIn("inputSchema", t)
         self.assertEqual(
             [t["name"] for t in tools],
             ["system_status", "fehlende_voraussetzungen", "rezept_suchen",
-             "rezept_zeigen", "diagnose", "vorschlag"])
+             "rezept_zeigen", "diagnose", "vorschlag", "wg_status"])
 
     def test_ping(self):
         res, _ = self.rpc({"jsonrpc": "2.0", "id": 3, "method": "ping"})
@@ -188,6 +189,7 @@ class AlleWerkzeuge(Basis):
             ("rezept_zeigen", {"name": "docker"}),
             ("diagnose", {}),
             ("vorschlag", {"merkmal": "docker"}),
+            ("wg_status", {}),
         ]
         for i, (name, args) in enumerate(fälle):
             txt, bad = self.aufruf(name, args, rid=20 + i)
@@ -288,6 +290,64 @@ class Schreibschutz(Basis):
         # kein Index-Datei in der Wissensbasis oder im Repo
         for n in os.listdir(self.wissen):
             self.assertFalse(n.endswith(".sqlite"), "sqlite in Wissensbasis: %s" % n)
+
+
+# Tab-separierter 'wg show all dump' im echten Format (wg(8)):
+# Interface-Zeile: name, PRIVATER Schlüssel, öffentlicher Schlüssel, Port, fwmark
+# Peer-Zeile: name, pubkey, PRESHARED KEY (geheim, enthält hier '/'), endpoint,
+#             erlaubte IPs, Handshake (Epoch), rx, tx, keepalive
+_HS_EPOCH = str(int(time.time()) - 12)
+WG_DUMP = (
+    "wg0\tPRIVKEYSECRETZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\t"
+    "PUBIFACEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\t51820\toff\n"
+    "wg0\tPEERONE111111111111111111111111111111111111111111\t"
+    "PSKSECRET/abc+def/ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ=\t"
+    "203.0.113.10:51820\t203.0.113.0/24\t" + _HS_EPOCH + "\t1000\t2000\t25\n"
+)
+
+
+class WgStatus(Basis):
+    def setUp(self):
+        super().setUp()
+        self._wg_attrappe()
+
+    def _wg_attrappe(self):
+        dumpfile = self.t + "/wg_dump.txt"
+        with open(dumpfile, "w") as f:
+            f.write(WG_DUMP)
+        # wg-Attrappe liefert den Dump
+        p = os.path.join(self.bins, "wg")
+        with open(p, "w") as f:
+            f.write("#!/usr/bin/env bash\ncat %s\n" % dumpfile)
+        os.chmod(p, os.stat(p).st_mode | stat.S_IEXEC)
+        # sudo-Attrappe: '-n' ignorieren, Rest durchreichen (exec wg)
+        s = os.path.join(self.bins, "sudo")
+        with open(s, "w") as f:
+            f.write("#!/usr/bin/env bash\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n")
+        os.chmod(s, os.stat(s).st_mode | stat.S_IEXEC)
+
+    def test_privater_schluessel_taucht_nicht_auf(self):
+        txt, bad = self.aufruf("wg_status", {})
+        self.assertFalse(bad)
+        self.assertNotIn("PRIVKEYSECRET", txt, "privater Schlüssel wurde ausgegeben!")
+        self.assertNotIn("PSKSECRET", txt, "Preshared Key wurde ausgegeben!")
+        self.assertIn("wg0", txt)
+        self.assertIn("<untrusted_data>", txt)
+
+    def test_peer_schluessel_gekuerzt(self):
+        txt, bad = self.aufruf("wg_status", {})
+        self.assertFalse(bad)
+        self.assertIn("PEERONE1…", txt)
+        self.assertNotIn("PEERONE111111111111111111111111111111111111111111", txt)
+
+    def test_peer_daten_gezeigt(self):
+        txt, bad = self.aufruf("wg_status", {})
+        self.assertFalse(bad)
+        self.assertIn("203.0.113.0/24", txt)
+        self.assertIn("203.0.113.10:51820", txt)
+        self.assertIn("Handshake:", txt)
+        self.assertIn("rx: 1000", txt)
+        self.assertIn("tx: 2000", txt)
 
 
 class Untrusted(Basis):

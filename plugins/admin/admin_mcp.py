@@ -6,31 +6,37 @@ Speichermanagement, Vorbereitung von clau mit allen Werkzeugen). Grundlage für
 die Voraussetzungen der anderen Plugins. Stufe 2: rein lesend/beratend — es wird
 nichts installiert, geändert oder ausgeführt.
 
-Werkzeuge (max. 6, hier 6):
+Werkzeuge (hier 7):
   system_status             systemstatus.py messen und als Tabelle zeigen
   fehlende_voraussetzungen  für alle Harnesses/Plugins (anforderungen.json + "braucht") was fehlt
   rezept_suchen             Volltextsuche in der Wissensbasis (Markdown, SQLite FTS5)
   rezept_zeigen             ein Rezept ausgeben (in <untrusted_data>)
   diagnose                  Speicher/Swap/größte Prozesse/Platte/Docker/Dienste (nur lesen)
   vorschlag                 zu einem fehlenden Merkmal passende Rezepte + Befehle als TEXT (nichts ausführen)
+  wg_status                 WireGuard-Schnittstellen/Peers zeigen (wg show all dump, nur lesen)
 
 Kein Netz, keine Zusatzpakete — nur die Standardbibliothek. Gemeinsamer Repo-Code
 (systemstatus) kommt über den Repo-Wurzel-Pfad. Datei-/CLI-Ausgaben sind Daten:
 <untrusted_data>…</untrusted_data>, eingebettete Endmarker werden entschärft.
+Der private Schlüssel aus 'wg show' wird verworfen und nie ausgegeben.
 
 Konfiguration (Umgebung):
-  CLAU_ADMIN_WISSEN  Ordner der Wissensbasis (Standard <repo>/plugins/admin/wissen)
-  CLAU_ADMIN_INDEX   Ordner für den FTS5-Index (Standard: ~/.cache/clau/admin)
-  CLAU_ADMIN_TIMEOUT Zeitlimit für externe Abfragen in Sekunden (Standard 10)
+  CLAU_ADMIN_WISSEN   Ordner der Wissensbasis (Standard <repo>/plugins/admin/wissen)
+  CLAU_ADMIN_INDEX    Ordner für den FTS5-Index (Standard: ~/.cache/clau/admin)
+  CLAU_ADMIN_TIMEOUT  Zeitlimit für externe Abfragen in Sekunden (Standard 10)
+  CLAU_ADMIN_WG_PRUEFEN  (optional) Liste "name=host:port", je TCP-Prüfung 3 s
+                         (Standard leer — es wird sich nicht nach außen verbinden)
 """
 import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO not in sys.path:
@@ -68,6 +74,11 @@ TOOLS = [
     ("vorschlag",
      "Zu einem fehlenden Merkmal die passenden Rezepte + Befehle als TEXT (nichts wird ausgeführt).",
      {"merkmal": STR}, ["merkmal"]),
+    ("wg_status",
+     "WireGuard zeigen (nur lesen): je Schnittstelle Name, Port, Peers; je Peer "
+     "gekürzter öffentlicher Schlüssel, erlaubte IPs, Handshake-Alter, rx/tx. "
+     "Der private Schlüssel wird verworfen. Optional Erreichbarkeit prüfen.",
+     {}, []),
 ]
 
 
@@ -362,6 +373,135 @@ def w_vorschlag(a):
     return "\n".join(teile), False
 
 
+def _key_kurz(key):
+    key = (key or "").strip()
+    if not key:
+        return "?"
+    return key[:8] + "…" if len(key) > 8 else key
+
+
+def _tcp_pruefen(host, port, zeit=3.0):
+    try:
+        port = int(port)
+    except (ValueError, TypeError):
+        return False
+    try:
+        with socket.create_connection((host, port), timeout=zeit):
+            return True
+    except OSError:
+        return False
+
+
+def _wg_show():
+    """'wg show all dump' lesen (sudo -n bevorzugt, sonst ohne). None wenn nicht lesbar."""
+    if not shutil.which("wg"):
+        return None
+    basis = ["wg", "show", "all", "dump"]
+    vorw = (["sudo", "-n"] + basis) if shutil.which("sudo") else None
+    for cmd in ([vorw, basis] if vorw else [basis]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=ZEIT)
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        if r.returncode == 0 and (r.stdout or "").strip():
+            return r.stdout.strip()
+    return None
+
+
+def _alter_txt(epoch):
+    """Handshake-Alter in Sekunden (Epoch) -> kurzer Text ('nie' bei 0/None)."""
+    try:
+        s = int(epoch)
+    except (ValueError, TypeError):
+        return None
+    if s <= 0:
+        return "nie"
+    alt = max(0, int(time.time()) - s)
+    if alt < 60:
+        return "%d s" % alt
+    if alt < 3600:
+        return "%d min" % (alt // 60)
+    if alt < 86400:
+        return "%d h" % (alt // 3600)
+    return "%d d" % (alt // 86400)
+
+
+def _wg_parse(roh):
+    """'wg show all dump' (tab-separiert) auswerten -> Liste Schnittstellen.
+
+    Interface-Zeile hat 5 Felder (name, PRIVKEY, pubkey, listen port, fw mark);
+    der private Schlüssel wird verworfen. Peer-Zeilen haben 9 Felder in fester
+    Reihenfolge; Feld 2 ist der geheime Preshared Key und wird nie gelesen."""
+    ifs = {}
+    for line in (roh or "").splitlines():
+        f = [x.strip() for x in line.split("\t")]
+        if len(f) == 5:
+            name = f[0]
+            if name:
+                if name not in ifs:
+                    ifs[name] = {"name": name, "port": None, "peers": []}
+                ifs[name]["port"] = None if f[3] == "(none)" else f[3]
+        elif len(f) >= 8:
+            name = f[0]
+            if not name:
+                continue
+            if name not in ifs:
+                ifs[name] = {"name": name, "port": None, "peers": []}
+            # Feste Spalten (wg(8) dump): 1 pubkey, 2 PRESHARED KEY (geheim, wird übersprungen!),
+            # 3 endpoint, 4 allowed-ips, 5 handshake, 6 rx, 7 tx, 8 keepalive
+            def feld(k):
+                v = f[k] if len(f) > k else ""
+                return None if v in ("", "(none)", "0") and k != 4 else (v or None)
+            ifs[name]["peers"].append({
+                "key": f[1],
+                "ips": None if f[4] in ("", "(none)") else f[4],
+                "endpoint": feld(3),
+                "handshake": feld(5) if (feld(5) or "").isdigit() else None,
+                "rx": f[6] if f[6].isdigit() else None,
+                "tx": f[7] if f[7].isdigit() else None,
+            })
+    return list(ifs.values())
+
+
+def w_wg_status(a):
+    roh = _wg_show()
+    if roh is None:
+        return "wg nicht verfügbar oder nicht ohne Passwort lesbar", False
+    ifs = _wg_parse(roh)
+    if not ifs:
+        return "keine WireGuard-Schnittstellen gefunden", False
+    teile = []
+    for ifd in ifs:
+        n = len(ifd["peers"])
+        teile.append("Schnittstelle %s (Port %s, %d Peer%s)"
+                     % (ifd["name"], ifd["port"] or "?", n, "" if n == 1 else "s"))
+        for p in ifd["peers"]:
+            teile.append("  Peer %s" % _key_kurz(p["key"]))
+            if p["endpoint"]:
+                teile.append("    Endpoint: %s" % p["endpoint"])
+            if p["ips"]:
+                teile.append("    erlaubte IPs: %s" % p["ips"])
+            if p["handshake"]:
+                alt = _alter_txt(p["handshake"])
+                teile.append("    Handshake: %s" % (alt or p["handshake"]))
+            if p["rx"] or p["tx"]:
+                teile.append("    rx: %s  tx: %s" % (p["rx"] or "?", p["tx"] or "?"))
+    pruefen = os.environ.get("CLAU_ADMIN_WG_PRUEFEN", "")
+    if pruefen.strip():
+        teile.append("")
+        teile.append("Erreichbarkeit:")
+        for eintrag in pruefen.split(","):
+            eintrag = eintrag.strip()
+            if not eintrag or "=" not in eintrag:
+                continue
+            name, ziel = eintrag.split("=", 1)
+            host, _, port = ziel.partition(":")
+            ok = _tcp_pruefen(host, port)
+            teile.append("  %s (%s): %s" % (name, ziel,
+                                            "erreichbar" if ok else "nicht erreichbar"))
+    return daten("\n".join(teile)), False
+
+
 def run(name, a):
     if name == "system_status":
         return w_system_status(a)
@@ -375,6 +515,8 @@ def run(name, a):
         return w_diagnose(a)
     if name == "vorschlag":
         return w_vorschlag(a)
+    if name == "wg_status":
+        return w_wg_status(a)
     return "unbekannt: " + name, True
 
 

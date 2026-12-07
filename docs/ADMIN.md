@@ -73,3 +73,33 @@ erst in Stufe 3 — und dann nur so:
 4. **Nachprüfung** per `clau --systemstatus`, ob das Merkmal jetzt erfüllt ist.
 
 Bis dahin gilt: Änderungen nur von Hand, nach Lektüre des passenden Rezepts.
+
+## Stufe 3a WireGuard (umgesetzt)
+
+Erster, bewusst **nur lesender** Schritt von Stufe 3: WireGuard als Voraussetzung
+erkennen und anzeigen. Der Client-Aufbau selbst bleibt beim externen Werkzeug
+`wg-connect` (nicht Teil von ccclau); hier wird nur gemessen und gezeigt.
+
+- **Systemstatus:** neue Merkmale `wg_privat` und `wg_gast` (ja/nein/`?`).
+  Bedingung: die Schnittstelle existiert **und** der letzte Handshake eines Peers
+  ist < 300 s alt. Schnittstellennamen per `CLAU_WG_PRIVAT` (Std. `wg0`) und
+  `CLAU_WG_GAST` (Std. `wg1`). „Existiert" wird ohne root über `/sys/class/net`
+  geprüft; der Handshake nur, wenn `sudo -n wg show … latest-handshakes` ohne
+  Passwort durchläuft (Zeitlimit 5 s), sonst `?` (= unbekannt, nicht „nein").
+  Das alte Merkmal `wireguard` (Programm/Schnittstelle vorhanden) bleibt.
+  `anforderungen.json` führt `"admin": ["wireguard"]`.
+- **Werkzeug `wg_status`** (7. Werkzeug des Admin-Plugins): zeigt je
+  Schnittstelle Name, Port, Anzahl Peers und je Peer den gekürzten öffentlichen
+  Schlüssel (8 Zeichen + …), erlaubte IPs, Handshake-Alter und rx/tx. Quelle ist
+  `wg show all dump` (über `sudo -n`, Zeitlimit). **Die Interface-Zeile enthält
+  den privaten Schlüssel und wird verworfen — nie ausgegeben.** Optional:
+  Erreichbarkeit über `CLAU_ADMIN_WG_PRUEFEN` (Liste `name=host:port`, je TCP-
+  Versuch 3 s). Ausgabe in `<untrusted_data>`.
+- **Wissen:** Rezept `plugins/admin/wissen/wg-beitreten.md` — Beitritt über
+  `wg-connect` (Privat vs. Gast, Port-Knocking übernimmt das Werkzeug), Prüfen
+  mit `wg show`, typische Fehler (kein Handshake → Uhrzeit/Firewall/Endpoint).
+  Keine echten Domains/IPs/Ports, nur Platzhalter `<vps>`.
+
+Bewusst NICHT umgesetzt (bleibt offen): sich automatisch verbinden, Änderungen
+ausführen, eigene Adressen/Repo. Dafür gelten die Regeln oben (Vorschlag →
+Bestätigung → sudo-Sitzung → Nachprüfung).
