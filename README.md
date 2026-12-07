@@ -747,7 +747,7 @@ Vorlage, per `--agent <name>` und über `agenten_liste` (z.B. `review_kurz`, `de
 Geheimnisse, Rückfrage vor Änderungen.
 
 **Personas** (`personas/`) sind `SOUL.md`-Texte für nanobot-Instanzen (Stimme/Stil/Grenzen, keine
-Rechte): `archivar`, `posteingang`, `verwalter`, `tutor`, `fristen`, `tagesueberblick`. Sie enthalten dieselbe
+Rechte): `archivar`, `posteingang`, `verwalter`, `tutor`, `fristen`, `tagesueberblick`, `recherche`, `sparring`, `haushalt`. Sie enthalten dieselbe
 Härtungsklausel (`personas/_haertung.md`) und sind noch nicht per `--agent` startbar.
 
 ## Optionale Werkzeuge: MATLAB, SolidCraft und PicoGK (Default aus)

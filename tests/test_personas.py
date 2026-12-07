@@ -17,7 +17,7 @@ class Personas(unittest.TestCase):
         return [n for n in sorted(os.listdir(P)) if n.endswith(".md") and n[0] not in "_R"]
 
     def test_vorhanden(self):
-        self.assertTrue({"archivar.md", "posteingang.md", "verwalter.md", "tutor.md", "fristen.md", "tagesueberblick.md"} <= set(self.namen()))
+        self.assertTrue({"archivar.md", "posteingang.md", "verwalter.md", "tutor.md", "fristen.md", "tagesueberblick.md", "recherche.md", "sparring.md", "haushalt.md"} <= set(self.namen()))
 
     def test_haertung_wortgleich(self):
         h = lies(os.path.join(P, "_haertung.md")).strip()
