@@ -6781,6 +6781,15 @@ PY
   echo "  tmux:    clau-${sid:0:8}   →  tmux attach -t clau-${sid:0:8}"
 }
 
+# Sekunden → "45s", "12m", "3h05m", "2d04h" (Panel-Spalte Zeit)
+_panel_dauer() {
+  local s="${1:-0}"
+  if (( s < 60 )); then printf '%ds' "$s"
+  elif (( s < 3600 )); then printf '%dm' $(( s / 60 ))
+  elif (( s < 86400 )); then printf '%dh%02dm' $(( s / 3600 )) $(( s % 3600 / 60 ))
+  else printf '%dd%02dh' $(( s / 86400 )) $(( s % 86400 / 3600 )); fi
+}
+
 # Panel: laufende clau-Sitzungen (alle Ordner) mit Status, Modell, Ordner und Fortschritt, alle 3 s neu.
 # 1-9 = Sitzung öffnen (in tmux: umschalten, sonst anhängen; Loslösen Strg-b d), r = neu laden, q = zurück.
 choose_panel() {
@@ -6801,6 +6810,10 @@ choose_panel() {
     while IFS=$'\t' read -r tn row; do [[ -n "$tn" ]] && prow[$tn]="$row"; done \
       < <([[ "${#sess[@]}" -gt 0 ]] && python3 "$CLAU_DIR/clau_fortschritt.py" panels "${sess[@]}" 2>/dev/null || true)
     while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
+    # Laufzeit je Sitzung: seit Start; bei beendeten bis zur letzten Aktivität (tmux session_created/session_activity)
+    local -A dauer=(); local _c _a _now="${EPOCHSECONDS:-$(date +%s)}"
+    while IFS='|' read -r tn _c _a; do [[ -n "$tn" ]] && dauer[$tn]="$_c|$_a"; done \
+      < <(tmux list-sessions -F '#{session_name}|#{session_created}|#{session_activity}' 2>/dev/null | grep '^clau-' || true)
     # Speicher je Sitzung (Claude-Prozess + Kinder) und Systemzeile (CPU, RAM, Swap)
     local -A ram=(); local pz_s pz_o pz_m pz_z pz_n sys=""
     while IFS=$'\t' read -r pz_s pz_o pz_m pz_z pz_n; do [[ -n "$pz_s" ]] && ram["clau-$pz_s"]="$pz_m"; done \
@@ -6808,8 +6821,8 @@ choose_panel() {
     sys="$(python3 "$CLAU_DIR/clau_proz.py" zeile 2>/dev/null || true)"
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
     [[ -n "$sys" ]] && frame+="  ${sys}${el}${nl}"
-    frame+="$(printf '  %-3s %-9s %-12s %-20s %-10s %-6s %-26s %s' Nr Status Phase Name Modell RAM Ordner "$(t clau.panel.progress)")${el}${nl}"
-    i=0
+    frame+="$(printf '  %-3s %-9s %-12s %-20s %-10s %-6s %-7s %-26s %s' Nr Status Phase Name Modell RAM Zeit Ordner "$(t clau.panel.progress)")${el}${nl}"
+    i=0; local _sum=0 _sek _zeit
     for tn in "${sess[@]}"; do
       i=$((i+1))
       row="${prow[$tn]:-?|-}"
@@ -6818,9 +6831,16 @@ choose_panel() {
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
-      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-10.10s %-6.6s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$d" "$fort")${el}${nl}"
+      _zeit="-"; _c="${dauer[$tn]%%|*}"; _a="${dauer[$tn]#*|}"
+      if [[ "$_c" =~ ^[0-9]+$ ]]; then
+        if [[ "${state[$tn]:-}" == "fertig" && "$_a" =~ ^[0-9]+$ ]]; then _sek=$(( _a - _c )); else _sek=$(( _now - _c )); fi
+        (( _sek < 0 )) && _sek=0
+        _sum=$(( _sum + _sek )); _zeit="$(_panel_dauer "$_sek")"
+      fi
+      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-10.10s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
     done
     [[ "$i" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
+    [[ "$i" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
     frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
     printf '\033[H%s\033[J' "$frame"            # Cursor oben links, Bild zeichnen, Rest darunter löschen
     # Takt: 1 s ab Beginn des Bildes (Rechenzeit abziehen), mindestens 0,1 s auf eine Taste warten
