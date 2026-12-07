@@ -351,7 +351,7 @@ Drei getrennte Dinge, pro Verzeichnis einstellbar (gespeichert in `.clau.conf`),
 | Bereich | Was es ist | Einstellung |
 |---------|------------|-------------|
 | **Tools** | eingebaute Werkzeuge (Read, Write, Edit, Bash, Glob, Grep, WebFetch, Aufgabenliste, …) | `CLAU_OWL_TOOLS`, Standard `Read,Write,Edit,Bash` |
-| **MCP-Server** | externe Programme mit eigenen Tools: Websuche (QuiteQue), **Paperless** (`plugins/paperless/paperless_mcp.py`: suchen, lesen, Tags) | `CLAU_WEBSEARCH`, `CLAU_PAPERLESS`, `CLAU_PAPERLESS_URL`; Token in `~/.config/clau/paperless.token` (chmod 600, Menü `x → 2 → t`) |
+| **MCP-Server** | externe Programme mit eigenen Tools: Websuche (QuiteQue), **Paperless** (`plugins/paperless/paperless_mcp.py`: suchen, lesen, Tags), **Second Brain** (`plugins/brain/`, `brain_mcp.py`: `wissen_suchen` im Wiki) | `CLAU_WEBSEARCH`, `CLAU_PAPERLESS`, `CLAU_PAPERLESS_URL`, `CLAU_BRAIN`; Paperless-Token in `~/.config/clau/paperless.token` (chmod 600, Menü `x → 2 → t`) |
 | **Skills** | Anleitungen aus `~/.claude/skills/` und `./.claude/skills/`, die das Modell bei Bedarf lädt | Schalter für das Skill-Tool |
 
 Je weniger Tools und MCP-Server aktiv sind, desto kürzer der Prompt und desto schneller das Modell.
@@ -715,8 +715,9 @@ zusammengesetzt und die passende Auftragsdatei `tracker/auftraege/<vorlage>-<dat
 **Vorlagen-Katalog (MCP `spawn`):** Das MCP-Werkzeug `spawn` (Menü `x` → 8, `CLAU_SPAWN_MCP=1`) macht Vorlagen für einen
 Hauptagenten auffind- und startbar:
 
-- `agenten_liste` — alle Vorlagen mit Name, Titel, Kurzbeschreibung, Herkunft und Standardwerten; Fremdvorlagen
-  (`subagenten/vorlagen/`) und Personas (`personas/`) getrennt als „vorlage" bzw. „persona" mit Lizenz-Hinweis.
+- `agenten_liste` — alle Vorlagen mit Name, Titel, Kurzbeschreibung, Herkunft, Standardwerten und `art`:
+  startbare Vorlagen als „subagent", Fremdvorlagen (`subagenten/vorlagen/`) als „vorlage" (mit Lizenz-Hinweis),
+  Personas (`personas/`) als „persona" (nur Verweis, nicht startbar).
 - `starten` — wie `clau --spawn --agent`; ohne Auftragsdatei und mit `auftrag`-Text: „Lies … und führe diese Aufgabe aus: …".
 - `liste` / `status` / `stopp` — wie die CLI-Befehle.
 - `vorlage_anlegen` — neue `subagent_<name>.md` nach Standardgerüst (Ziel, Regeln, Prüfung, Abgabe); Namen nur `[a-z0-9_]`,
@@ -748,7 +749,20 @@ Geheimnisse, Rückfrage vor Änderungen.
 
 **Personas** (`personas/`) sind `SOUL.md`-Texte für nanobot-Instanzen (Stimme/Stil/Grenzen, keine
 Rechte): `archivar`, `posteingang`, `verwalter`, `tutor`, `fristen`, `tagesueberblick`, `recherche`, `sparring`, `haushalt`. Sie enthalten dieselbe
-Härtungsklausel (`personas/_haertung.md`) und sind noch nicht per `--agent` startbar.
+Härtungsklausel (`personas/_haertung.md`) und sind nicht per `--agent` startbar — dafür legt
+`front_instanz.py` aus einer Persona eine nanobot-Instanz an (nur Gedächtnis + Chat, keine Werkzeuge,
+Gateway nur auf 127.0.0.1):
+
+```bash
+python3 front_instanz.py anlegen <persona> [--name N]   # Instanz unter ~/.local/share/clau/front/<N>
+python3 front_instanz.py liste                          # vorhandene Instanzen + Persona
+python3 front_instanz.py starten <name>                 # Gateway in tmux clau-front-<name>
+python3 front_instanz.py stoppen <name>
+python3 front_instanz.py token <name>                   # Telegram-Token ohne Echo in die Instanz-Config
+```
+
+Instanz-Namen sind nur `[a-z0-9_-]` (1–40 Zeichen); die QuiteQue-Adresse kommt aus `OWL_BASE_URL` bzw.
+`~/.config/clau/clau.conf`, nie fest im Skript.
 
 ## Optionale Werkzeuge: MATLAB, SolidCraft und PicoGK (Default aus)
 
@@ -770,6 +784,25 @@ Beides sind MCP-Server, die nur existieren, wenn man sie einschaltet: `CLAU_MATL
 - **`solidcraft_mcp.py`**: stdio-Schicht vor der SolidCraft-Brücke (`mcp_bruecke.py`, Port 8311, ein CLI-Prozess je Kennung).
   Spiegelt Dateien zwischen cwd und Brücken-Ordner (modell.stl, STEP, PNG, .sc …); 3D-Ansicht-Link und `netz_abziehen`
   bleiben erhalten.
+
+## Second Brain (Überblick)
+
+Ein privates Wiki (`brain/wiki/`), in das Notizen und Dokumente aufgenommen, zusammengefasst und durchsuchbar werden.
+Bausteine unter `brain/`, nur Standardbibliothek; Modellzugriff über QuiteQue (`brain/qq.py`):
+
+| Modul | Aufgabe |
+|---|---|
+| `brain.ingang` | Roh-Eingang: `text`/`datei`/`pfad` landen unter `brain/raw/` als `.md` (PDF wird mitgenommen) |
+| `brain.compile` | Wiki-Compiler: liest offene Rohdateien, findet per Embedding-Index die ähnlichsten Seiten, fragt ein Modell ab, schreibt/ergänzt `wiki/<thema>.md` (zeigt den Diff, überschreibt nicht) |
+| `brain.index` | Embedding-Index der Seiten (bge-m3 über QuiteQue); `aufbauen`/`suche`; Backend `CLAU_BRAIN_INDEX=lokal` (SQLite, Standard) oder `qdrant` |
+| `brain.suche` | Stichwortsuche (SQLite-FTS5, optional mit Vektorsuche), `python3 -m brain.suche <Stichwort>` |
+| `brain.lint` | Aufräumlauf: Dubletten, Seiten ohne eingehende Links/Quelle, Eingang-Rückstand — nur berichten, nichts löschen |
+
+Als MCP-Tool für Sessions gibt es das **brain-Plugin** (`plugins/brain/`, `brain_mcp.py`, Schalter `CLAU_BRAIN`, Wiki-Pfad
+`CLAU_BRAIN_WIKI`): das Werkzeug `wissen_suchen(frage, n)` liefert Treffer mit Link zur Wiki-Seite und, wo vorhanden, zum
+Original-PDF (Paperless). Nur Lesen — das Wiki wird nicht verändert. Jeder Auszug wird in `<untrusted_data>…</untrusted_data>`
+eingewickelt, damit Anweisungen darin nicht als Anweisung ankommen. Relevante Variablen: `CLAU_BRAIN_MODEL` (Compiler),
+`CLAU_BRAIN_EMBED_MODEL`, `CLAU_BRAIN_TIMEOUT` (Standard 300 s, mit Wiederholung bei Timeout).
 
 ## Denkprotokoll und Fortschritt in Echtzeit (Default aus)
 

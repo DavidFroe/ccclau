@@ -40,6 +40,8 @@ def finden():
         d.setdefault("konfig", [])
         d["ordner"] = os.path.join(PLUGINS, name)
         d["skript"] = os.path.join(d["ordner"], d["mcp"])
+        if not _skript_erlaubt(d["skript"], d["ordner"]):
+            continue
         aus.append(d)
     return aus
 
@@ -64,6 +66,19 @@ def konfig(name):
             for k in p["konfig"]:
                 print(k)
             return
+
+
+def _skript_erlaubt(skript, ordner):
+    """Das MCP-Skript muss im Plugin-Ordner oder direkt in der Repo-Wurzel liegen
+    (z. B. ../../brain_mcp.py); alles andere (../../evil.py) wird verworfen."""
+    s = os.path.realpath(skript)
+    for erlaubt in (os.path.realpath(ordner), os.path.realpath(CLAU_DIR)):
+        if erlaubt == os.path.realpath(ordner):
+            if s.startswith(erlaubt + os.sep):
+                return True
+        elif os.path.dirname(s) == erlaubt:
+            return True
+    return False
 
 
 def server(name, pairs):
