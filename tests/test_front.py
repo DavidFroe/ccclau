@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""front_instanz.py: legt nanobot-Frontend-Instanzen je Persona an (nur Gedächtnis + Chat).
+
+Läuft in einem Wegwerf-HOME, ohne Netz und ohne echtes nanobot (kein Start, kein Telegram).
+Aufruf: python3 tests/test_front.py
+"""
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKRIPT = os.path.join(REPO, "front_instanz.py")
+PERSONAS = os.path.join(REPO, "personas")
+QQ = "http://qq.test:7077"          # Test-Adresse, wird nie verbunden
+PFlicht = ("X-OwlTrail-User", "X-User", "X-Agent-Tool", "X-Request-Context", "X-Project")
+
+
+class Basis(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="clau-front.")
+        self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+        self.env = {
+            "HOME": self.t,
+            "XDG_CONFIG_HOME": self.t + "/cfg",
+            "OWL_BASE_URL": QQ,
+            "PATH": os.environ["PATH"],
+            "LANG": "C.UTF-8",
+        }
+
+    def fi(self, *args):
+        """front_instanz.py im Wegwerf-HOME aufrufen (kein Netz, kein nanobot)."""
+        return subprocess.run([sys.executable, SKRIPT, *args], env=self.env,
+                              capture_output=True, text=True, timeout=60)
+
+    def config_pfad(self, name):
+        return os.path.join(self.t, ".local", "share", "clau", "front", name, "config.json")
+
+    def config(self, name):
+        with open(self.config_pfad(name), encoding="utf-8") as f:
+            return json.load(f)
+
+
+class Anlegen(Basis):
+    def test_instanz_wird_angelegt(self):
+        r = self.fi("anlegen", "archivar")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        home = os.path.join(self.t, ".local", "share", "clau", "front", "archivar")
+        for pfad in ("config.json", "workspace/SOUL.md", "workspace/USER.md",
+                     "workspace/memory/MEMORY.md"):
+            self.assertTrue(os.path.isfile(os.path.join(home, pfad)), pfad)
+
+    def test_soul_gleich_persona(self):
+        self.fi("anlegen", "archivar")
+        with open(os.path.join(PERSONAS, "archivar.md"), encoding="utf-8") as f:
+            persona = f.read()
+        with open(self.config_pfad("archivar").replace("config.json", "workspace/SOUL.md"),
+                  encoding="utf-8") as f:
+            soul = f.read()
+        self.assertEqual(soul, persona)
+
+    def test_config_ohne_token_und_telegram_aus(self):
+        self.fi("anlegen", "archivar")
+        c = self.config("archivar")
+        self.assertEqual(c["channels"]["telegram"]["token"], "")
+        self.assertFalse(c["channels"]["telegram"]["enabled"])
+        self.assertEqual(c["channels"]["telegram"]["allowFrom"], [])
+
+    def test_rechte_600(self):
+        self.fi("anlegen", "archivar")
+        self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)
+
+    def test_pflicht_header_vorhanden(self):
+        self.fi("anlegen", "archivar")
+        h = self.config("archivar")["providers"]["custom"]["extra_headers"]
+        for k in PFlicht:
+            self.assertIn(k, h, k)
+        self.assertEqual(h["X-Request-Context"], "front-archivar")
+        self.assertEqual(self.config("archivar")["providers"]["custom"]["api_base"], QQ + "/v1")
+
+    def test_werkzeuge_aus(self):
+        c = self.config("archivar") if os.path.isfile(self.config_pfad("archivar")) else None
+        if c is None:
+            self.fi("anlegen", "archivar")
+            c = self.config("archivar")
+        t = c["tools"]
+        for k in ("exec", "file", "web", "cli_apps", "my"):
+            self.assertFalse(t[k]["enable"], k)
+        self.assertFalse(t["image_generation"]["enabled"])
+        self.assertTrue(t["restrict_to_workspace"])
+
+    def test_gateway_nur_localhost(self):
+        self.fi("anlegen", "archivar")
+        c = self.config("archivar")
+        self.assertEqual(c["gateway"]["host"], "127.0.0.1")
+        self.assertEqual(c["channels"]["websocket"]["host"], "127.0.0.1")
+
+    def test_name_wird_uebernommen(self):
+        r = self.fi("anlegen", "archivar", "--name", "mein-bot")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(self.config_pfad("mein-bot")))
+
+
+class Ablehnung(Basis):
+    def test_unbekannte_persona(self):
+        r = self.fi("anlegen", "gibtsnicht")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unbekannte Persona", r.stderr)
+
+    def test_haertung_und_readme_keine_persona(self):
+        for p in ("_haertung", "README"):
+            self.assertNotEqual(self.fi("anlegen", p).returncode, 0, p)
+
+    def test_ungueltiger_name(self):
+        for name in ("Archiv", "a.b", "../../etc", "a b"):
+            r = self.fi("anlegen", "archivar", "--name", name)
+            self.assertNotEqual(r.returncode, 0, name)
+
+    def test_doppelte_instanz(self):
+        self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)
+        r = self.fi("anlegen", "archivar")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("existiert bereits", r.stderr)
+
+
+class Liste(Basis):
+    def test_liste_zeigt_instanz_und_persona(self):
+        self.fi("anlegen", "archivar")
+        aus = self.fi("liste").stdout
+        self.assertIn("archivar", aus)
+        zeile = next(z for z in aus.splitlines() if z.startswith("archivar"))
+        self.assertIn("archivar", zeile.split()[1:])
+
+
+class Skript(Basis):
+    def test_keine_ip_im_skript(self):
+        """Kein fester externer Endpunkt: jede IPv4 im Quelltext muss Loopback sein."""
+        with open(SKRIPT, encoding="utf-8") as f:
+            src = f.read()
+        ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", src)
+        for ip in ips:
+            self.assertEqual(ip, "127.0.0.1", "nicht-Loopback-IP hartkodiert: " + ip)
+
+    def test_adresse_kommt_aus_umgebung(self):
+        """Ohne OWL_BASE_URL und ohne clau.conf wird keine Adresse erfunden."""
+        env = dict(self.env)
+        env.pop("OWL_BASE_URL")
+        env["XDG_CONFIG_HOME"] = self.t + "/leer"
+        r = subprocess.run([sys.executable, SKRIPT, "anlegen", "archivar"], env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("keine QuiteQue-Adresse", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
