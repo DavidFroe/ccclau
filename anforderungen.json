@@ -1,0 +1,9 @@
+{
+  "claude": ["sse4_2", "node"],
+  "opencode": ["sse4_2"],
+  "nano": ["python3", "venv"],
+  "kicad": [],
+  "picogk": ["docker"],
+  "matlab": [],
+  "solidcraft": []
+}

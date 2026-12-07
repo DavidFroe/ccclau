@@ -3601,6 +3601,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                   Subagenten-Sitzung in tmux starten (angemeldet, mit Auftrag)
   clau --fortschritt set <0-100> [Text] | lesen <id8>   Fortschritt einer Spawn-Sitzung melden / anzeigen
   clau --panel                    Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
+  clau --systemstatus             Systemspezifikation messen & speichern (system.json)
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
@@ -3647,6 +3648,15 @@ Headless-Optionen:
                                   1 = halbautomatisch (fragt nur bei Shellbefehlen)
                                   2 = Standard (fragt bei Planung & Architektur)
                                   Wird per-Verzeichnis in .clau.conf gespeichert.
+
+Plugins (eigene Repos, siehe plugins/README.md):
+  clau --plugin-add <url|Pfad> [name] [--yes]
+                                  Plugin-Repo klonen, Vertrag prüfen, installieren
+                                  (Bestätigung j/N; ohne Terminal nur mit --yes)
+  clau --plugin-list              Alle Plugins: Ort (eingebaut/benutzer), Schalter, an/aus, Herkunft+Commit
+  clau --plugin-update [name]     Benutzer-Repo-Plugins per git pull --ff-only aktualisieren
+  clau --plugin-remove <name> [--yes]
+                                  Benutzer-Plugin entfernen (nur Benutzer-Plugins)
 
 Git-Helfer (aktuelles Repo):
   clau --git-up                   Lokale Änderungen committen & pushen
@@ -8421,6 +8431,9 @@ parse_args() {
         choose_panel
         exit 0
         ;;
+      --systemstatus)
+        exec python3 "$CLAU_DIR/systemstatus.py" pruefen
+        ;;
       --spawn-list)
         _spawn_list
         exit 0
@@ -8428,6 +8441,24 @@ parse_args() {
       --spawn-stop)
         _spawn_stop "${2:-}"
         exit $?
+        ;;
+      --plugin-add)
+        # clau --plugin-add <git-url oder Pfad> [name] [--yes] → plugins.py add
+        shift
+        exec python3 "$PLUGINS_SCRIPT" add "$@"
+        ;;
+      --plugin-list)
+        exec python3 "$PLUGINS_SCRIPT" repo-list
+        ;;
+      --plugin-update)
+        # clau --plugin-update [name] → plugins.py update
+        shift
+        exec python3 "$PLUGINS_SCRIPT" update "$@"
+        ;;
+      --plugin-remove)
+        # clau --plugin-remove <name> [--yes] → plugins.py remove
+        shift
+        exec python3 "$PLUGINS_SCRIPT" remove "$@"
         ;;
       --tmux-pin)
         if [[ -z "${2:-}" || -z "${3:-}" ]]; then
