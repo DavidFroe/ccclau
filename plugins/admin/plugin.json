@@ -1,0 +1,11 @@
+{
+  "name": "admin",
+  "titel": "Admin (Diagnose + Wissensbasis, nur lesen/beraten)",
+  "schalter": "CLAU_ADMIN",
+  "standard": "0",
+  "mcp": "admin_mcp.py",
+  "konfig": [
+    "CLAU_ADMIN_WISSEN"
+  ],
+  "dienst": null
+}
