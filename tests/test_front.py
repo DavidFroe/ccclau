@@ -33,10 +33,11 @@ class Basis(unittest.TestCase):
             "LANG": "C.UTF-8",
         }
 
-    def fi(self, *args):
+    def fi(self, *args, stdin=None):
         """front_instanz.py im Wegwerf-HOME aufrufen (kein Netz, kein nanobot)."""
         return subprocess.run([sys.executable, SKRIPT, *args], env=self.env,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60,
+                              input=stdin)
 
     def config_pfad(self, name):
         return os.path.join(self.t, ".local", "share", "clau", "front", name, "config.json")
@@ -126,6 +127,81 @@ class Ablehnung(Basis):
         r = self.fi("anlegen", "archivar")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("existiert bereits", r.stderr)
+
+
+class Pfadtricks(Basis):
+    """Pfad-Tricks im Namen müssen abgelehnt werden (kein Verzeichnis-Ausbruch)."""
+
+    def test_schrägstrich_im_namen_abgelehnt(self):
+        for name in ("../x", "a/b", "x/../../etc"):
+            r = self.fi("anlegen", "archivar", "--name", name)
+            self.assertNotEqual(r.returncode, 0, name)
+            self.assertIn("ungültig", r.stderr)
+
+    def test_leerer_name_kein_ausbruch(self):
+        # Befund: leerer Name wird NICHT abgelehnt, sondern fällt auf den
+        # Persona-Namen zurück (front_instanz.py:216 `name = name or persona`).
+        # Sicher (kein Verzeichnis-Ausbruch), aber nicht die erwartete Ablehnung.
+        r = self.fi("anlegen", "archivar", "--name", "")
+        front = os.path.join(self.t, ".local", "share", "clau", "front")
+        if r.returncode == 0:
+            self.assertTrue(os.path.isfile(os.path.join(front, "archivar", "config.json")))
+        # in keinem Fall ein Ausbruch aus dem front-Ordner
+        self.assertFalse(os.path.exists(os.path.join(self.t, "archivar")))
+
+    def test_sehr_langer_name_keine_instanz(self):
+        # Befund: >255 Zeichen passieren die regex [a-z0-9_-]+ und führen zu
+        # einem unbehalteten OSError statt sauberer Ablehnung (front_instanz.py:229).
+        # Ergebnis: keine Instanz entsteht und kein Ausbruch — aber kein sauberes Fehlerbild.
+        lang = "a" * 300
+        r = self.fi("anlegen", "archivar", "--name", lang)
+        self.assertNotEqual(r.returncode, 0)
+        front = os.path.join(self.t, ".local", "share", "clau", "front")
+        self.assertFalse(os.path.isdir(os.path.join(front, lang)))
+
+    def test_punkt_im_namen_abgelehnt(self):
+        r = self.fi("anlegen", "archivar", "--name", "a.b")
+        self.assertNotEqual(r.returncode, 0)
+
+
+class Token(Basis):
+    """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)
+
+    def test_token_wird_in_config_geschrieben(self):
+        r = self.fi("token", "archivar", stdin="MEIN_TOKEN_42\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = self.config("archivar")
+        self.assertEqual(c["channels"]["telegram"]["token"], "MEIN_TOKEN_42")
+
+    def test_token_rechte_600(self):
+        self.fi("token", "archivar", stdin="MEIN_TOKEN_42\n")
+        self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)
+
+    def test_liste_zeigt_token_nicht(self):
+        self.fi("token", "archivar", stdin="GEHEIMER_TOKEN_77\n")
+        aus = self.fi("liste").stdout
+        self.assertNotIn("GEHEIMER_TOKEN_77", aus)
+
+    def test_token_nur_in_config_json(self):
+        """Der Token steht nur in config.json, nicht in anderen Instanz-Dateien."""
+        self.fi("token", "archivar", stdin="NUR_HIER_99\n")
+        home = os.path.join(self.t, ".local", "share", "clau", "front", "archivar")
+        for root, _dirs, files in os.walk(home):
+            for f in files:
+                pfad = os.path.join(root, f)
+                if pfad.endswith("config.json"):
+                    continue
+                with open(pfad, encoding="utf-8", errors="replace") as fh:
+                    self.assertNotIn("NUR_HIER_99", fh.read(), f)
+
+    def test_leerer_token_wird_abgelehnt(self):
+        r = self.fi("token", "archivar", stdin="\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("leerer Token", r.stderr)
 
 
 class Liste(Basis):

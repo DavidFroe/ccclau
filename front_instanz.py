@@ -25,7 +25,7 @@ PERSONAS = os.path.join(REPO, "personas")
 FRONT = os.path.join(os.path.expanduser("~"), ".local", "share", "clau", "front")
 VENV_NANOBOT = os.path.join(FRONT, "venv", "bin", "nanobot")
 
-NAMEN_RE = re.compile(r"^[a-z0-9_-]+$")
+NAMEN_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 GW_BASIS = 18790
 WS_BASIS = 8765
 
@@ -213,9 +213,9 @@ def config_bauen(name, persona, home, addr, gw_port, ws_port):
 def anlegen(persona, name=None):
     if persona not in personas():
         fehler("unbekannte Persona '%s' (verfügbar: %s)" % (persona, ", ".join(personas()) or "keine"))
-    name = name or persona
+    name = persona if name is None else name
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig (nur [a-z0-9_-])" % name)
+        fehler("Name '%s' ungültig (nur [a-z0-9_-], 1 bis 40 Zeichen)" % name)
     home = instanz_ordner(name)
     if os.path.exists(os.path.join(home, "config.json")):
         fehler("Instanz '%s' existiert bereits" % name)

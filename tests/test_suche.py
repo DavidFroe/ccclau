@@ -5,6 +5,7 @@ Prüft: Umlaute, Mehrwort-Suche, „nichts gefunden", Auszug in <untrusted_data>
 Inkrement (geänderte Seite wird neu gefunden) und die Paperless-Link-Übergabe.
 MCP wird wie test_spawn_mcp.py per Subprozess angesprochen (stdio, JSON-RPC).
 """
+import hashlib
 import json
 import os
 import shutil
@@ -118,6 +119,56 @@ class Suchen(Basis):
                             "# Miete\n\nDer Mietvertrag läuft bis 2027.\n")
         treffer = suche.suchen("Miete", wiki=self.wiki)
         self.assertEqual(treffer[0]["paperless"], "http://paperless.test/99")
+
+
+class Sonderzeichen(Basis):
+    """Sonderzeichen in der Frage dürfen keinen SQL-/FTS-Fehler auslösen."""
+
+    def setUp(self):
+        super().setUp()
+        self.seite("kaffee", "# Kaffee\n\nKaffee ist gut und warm.\n")
+
+    def test_sonderzeichen_loesen_keinen_fehler_aus(self):
+        for frage in ('Kaffee "', 'Kaffee *', 'Kaffee NEAR Tee',
+                      'Kaffee -', '*** ""', '"*NEAR-'):
+            v = suche.Volltext(wiki=self.wiki)
+            self.addCleanup(v.schliessen)
+            v.neu_aufbauen()
+            treffer = v.fts(frage)  # darf nicht werfen
+            self.assertIsInstance(treffer, list)
+
+    def test_suchen_mit_sonderzeichen_kein_fehler(self):
+        for frage in ('Kaffee "', 'Kaffee * NEAR -', '"""'):
+            treffer = suche.suchen(frage, wiki=self.wiki)  # darf nicht werfen
+            self.assertIsInstance(treffer, list)
+
+    def test_gross_klein_ist_gleichgueltig(self):
+        v = suche.Volltext(wiki=self.wiki)
+        self.addCleanup(v.schliessen)
+        v.neu_aufbauen()
+        self.assertEqual([t for t, *_ in v.fts("KAFFEE")], ["kaffee"])
+        self.assertEqual([t for t, *_ in v.fts("kaffee")], ["kaffee"])
+        self.assertEqual([t for t, *_ in v.fts("KaffeE")], ["kaffee"])
+
+
+class WikiUnveraendert(Basis):
+    """Die Suche darf das Wiki nie verändern (nur lesen/indexieren daneben)."""
+
+    def _hashes(self):
+        aus = {}
+        for n in sorted(os.listdir(self.wiki)):
+            with open(os.path.join(self.wiki, n), "rb") as f:
+                aus[n] = hashlib.sha256(f.read()).hexdigest()
+        return aus
+
+    def test_wiki_wird_von_suche_nicht_veraendert(self):
+        self.seite("kaffee", "# Kaffee\n\nKaffee ist gut und warm.\n")
+        self.seite("tee", "# Tee\n\nTee ist auch gut.\n")
+        vorher = self._hashes()
+        suche.suchen("Kaffee", wiki=self.wiki)
+        suche.suchen("xyzquux", wiki=self.wiki)
+        nachher = self._hashes()
+        self.assertEqual(vorher, nachher)
 
 
 class Mcp(Basis):
