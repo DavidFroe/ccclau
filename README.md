@@ -839,7 +839,7 @@ eingewickelt, damit Anweisungen darin nicht als Anweisung ankommen. Relevante Va
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`
 (`name`, `titel`, `schalter` `CLAU_*`, `mcp`, `konfig`, `dienst`) und einem MCP-Skript;
-ein/aus pro Schalter, Standard aus. Eingebaut: `admin`, `brain`, `kicad`, `matlab`,
+ein/aus pro Schalter, Standard aus. Eingebaut: `admin`, `brain`, `matlab`,
 `paperless`, `picogk`, `solidcraft` (plus `gitea` ohne `plugin.json`).
 
 Seit Kurzem können Plugins auch **eigene Repos** sein und werden dann **pro Benutzer**

@@ -2,7 +2,7 @@
 """Plugins aus eigenen Git-Repos: add/list/update/remove, Vertrag, Dedup.   Aufruf: python3 tests/test_plugin_repos.py
 
 Ohne Netz, Wegwerf-HOME, CLAU_PLUGINS_USER im Wegwerf-Ordner. Ein lokales Git-Repo wird
-aus einer Kopie von plugins/kicad gebaut und per Pfad bzw. file:// installiert.
+aus einem kleinen Test-Plugin gebaut und per Pfad bzw. file:// installiert.
 """
 import json
 import os
@@ -14,7 +14,10 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGINS = os.path.join(REPO, "plugins.py")
-KICAD = os.path.join(REPO, "plugins", "kicad")
+# Das KiCad-Plugin lebt im eigenen Repo (clau-plugin-kicad); für die Tests reicht ein
+# kleines Plugin mit demselben Namen/Schalter.
+KICAD_JSON = {"name": "kicad", "titel": "KiCad (Test)", "schalter": "CLAU_KICAD", "standard": "0",
+              "mcp": "kicad_mcp.py", "konfig": ["CLAU_KICAD_DIR"]}
 
 
 def git(*arg, cwd):
@@ -45,9 +48,13 @@ class Basis(unittest.TestCase):
         return git("rev-parse", "HEAD", cwd=ordner).stdout.strip()
 
     def kicad_repo(self, sub):
-        """Lokales Git-Repo aus einer Kopie von plugins/kicad (einer Commit)."""
+        """Lokales Git-Repo mit einem kleinen kicad-Plugin (ein Commit)."""
         src = self.t + "/src/" + sub
-        shutil.copytree(KICAD, src)
+        os.makedirs(src)
+        with open(os.path.join(src, "plugin.json"), "w") as f:
+            json.dump(KICAD_JSON, f)
+        with open(os.path.join(src, "kicad_mcp.py"), "w") as f:
+            f.write("# Test-Attrappe\n")
         git("init", "-q", cwd=src)
         git("add", "-A", cwd=src)
         git("commit", "-qm", "v1", cwd=src)
@@ -187,7 +194,6 @@ class VertragAblehnen(Basis):
         r = subprocess.run([sys.executable, PLUGINS, "repo-list"], env=env, capture_output=True, text=True, timeout=60)
         zeile = [z for z in r.stdout.splitlines() if z.startswith("picogk")][0]
         self.assertIn("fehlt: docker", zeile)
-        self.assertNotIn("fehlt", [z for z in r.stdout.splitlines() if z.startswith("kicad")][0])
 
     def test_quelle_als_git_option_wird_nicht_ausgefuehrt(self):
         marker = self.t + "/angriff"

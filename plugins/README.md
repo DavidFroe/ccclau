@@ -17,7 +17,6 @@ Jedes Plugin ist ein Ordner `plugins/<name>/` und **in sich geschlossen**, damit
 |---|---|---|
 | `admin` | Admin (Diagnose + Wissensbasis, nur lesen/beraten) | `CLAU_ADMIN` |
 | `brain` | Second Brain (Wiki-Stichwortsuche) | `CLAU_BRAIN` |
-| `kicad` | KiCad (nur lesen: Projekte, ERC/DRC, Stückliste, Export) | `CLAU_KICAD` |
 | `matlab` | MATLAB (Windows-VM, nur owl-Modelle) | `CLAU_MATLAB` |
 | `paperless` | Paperless (Dokumente suchen/lesen) | `CLAU_PAPERLESS` |
 | `picogk` | PicoGK Voxel-CAD (Docker, nur owl-Modelle) | `CLAU_PICOGK` |
