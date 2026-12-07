@@ -38,6 +38,10 @@ def kuratierter_pfad(basis, exclude=(), fakes=None):
                     pass
     for name, body in (fakes or {}).items():
         fp = os.path.join(d, name)
+        # Erst den Symlink auf das echte Programm entfernen, sonst schreibt open(..., "w")
+        # durch den Link hindurch in die echte Datei (z. B. /usr/bin/curl)!
+        if os.path.lexists(fp):
+            os.unlink(fp)
         with open(fp, "w") as f:
             f.write(body)
         os.chmod(fp, 0o755)
