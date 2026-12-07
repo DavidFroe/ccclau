@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: pl
 declare -gA I18N_PL
+I18N_PL["clau.menu.main.daemon"]='   d) Uruchom ponownie demona'
 I18N_PL["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Użytkownik: %s]'
 I18N_PL["clau.menu.main.import_md"]='   i) Importuj Markdown         (nowa sesja z pliku)'
 I18N_PL["clau.menu.main.invalid"]='Nieprawidłowy wybór.'
@@ -11,6 +12,7 @@ I18N_PL["clau.menu.main.new_session"]='   n) Nowa sesja                 [Enter]'
 I18N_PL["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_PL["clau.menu.main.prompt"]='Wybór [%s]: '
 I18N_PL["clau.menu.main.quit"]='   q) Wyjdź'
+I18N_PL["clau.menu.main.reboot"]='   reboot) Uruchom ponownie ten komputer       (natychmiast, bez potwierdzenia)'
 I18N_PL["clau.menu.main.remote_menu"]='   f) Zdalne sterowanie …              (Telegram/telefon, API)'
 I18N_PL["clau.menu.main.settings"]='   e) Ustawienia …              (harness, bot, zespół, aktualizacja)'
 I18N_PL["clau.menu.main.switch_backend"]='   h) Zmień harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

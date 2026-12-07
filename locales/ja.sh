@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ja
 declare -gA I18N_JA
+I18N_JA["clau.menu.main.daemon"]='   d) デーモンを再起動'
 I18N_JA["clau.menu.main.header"]='clau — %s  [%s, ハネス: %s, ユーザー: %s]'
 I18N_JA["clau.menu.main.import_md"]='   i) Markdownをインポート         (ファイルから新しいセッション)'
 I18N_JA["clau.menu.main.invalid"]='無効な選択です。'
@@ -11,6 +12,7 @@ I18N_JA["clau.menu.main.new_session"]='   n) 新しいセッション           
 I18N_JA["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_JA["clau.menu.main.prompt"]='選択 [%s]: '
 I18N_JA["clau.menu.main.quit"]='   q) 終了'
+I18N_JA["clau.menu.main.reboot"]='   reboot) このマシンを再起動       (即座に、確認なし)'
 I18N_JA["clau.menu.main.remote_menu"]='   f) リモート制御 …              (Telegram/電話、API)'
 I18N_JA["clau.menu.main.settings"]='   e) 設定 …              (ハネス、ボット、チーム、更新)'
 I18N_JA["clau.menu.main.switch_backend"]='   h) ハネスを変更             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

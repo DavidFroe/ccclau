@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: nl
 declare -gA I18N_NL
+I18N_NL["clau.menu.main.daemon"]='   d) Daemon herstarten'
 I18N_NL["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Gebruiker: %s]'
 I18N_NL["clau.menu.main.import_md"]='   i) Markdown importeren         (nieuwe sessie uit bestand)'
 I18N_NL["clau.menu.main.invalid"]='Ongeldige keuze.'
@@ -11,6 +12,7 @@ I18N_NL["clau.menu.main.new_session"]='   n) Nieuwe sessie                 [Ente
 I18N_NL["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_NL["clau.menu.main.prompt"]='Keuze [%s]: '
 I18N_NL["clau.menu.main.quit"]='   q) Afsluiten'
+I18N_NL["clau.menu.main.reboot"]='   reboot) Deze computer herstarten       (direct, zonder bevestiging)'
 I18N_NL["clau.menu.main.remote_menu"]='   f) Afstandsbediening …              (Telegram/telefoon, API)'
 I18N_NL["clau.menu.main.settings"]='   e) Instellingen …              (harness, bot, team, update)'
 I18N_NL["clau.menu.main.switch_backend"]='   h) Harness wisselen             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

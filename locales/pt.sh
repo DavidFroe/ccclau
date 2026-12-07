@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: pt
 declare -gA I18N_PT
+I18N_PT["clau.menu.main.daemon"]='   d) Reiniciar daemon'
 I18N_PT["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Usuário: %s]'
 I18N_PT["clau.menu.main.import_md"]='   i) Importar Markdown         (nova sessão a partir de arquivo)'
 I18N_PT["clau.menu.main.invalid"]='Escolha inválida.'
@@ -11,6 +12,7 @@ I18N_PT["clau.menu.main.new_session"]='   n) Nova sessão                 [Enter
 I18N_PT["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_PT["clau.menu.main.prompt"]='Escolha [%s]: '
 I18N_PT["clau.menu.main.quit"]='   q) Sair'
+I18N_PT["clau.menu.main.reboot"]='   reboot) Reiniciar este computador       (imediatamente, sem confirmação)'
 I18N_PT["clau.menu.main.remote_menu"]='   f) Controle remoto …              (Telegram/celular, API)'
 I18N_PT["clau.menu.main.settings"]='   e) Configurações …              (harness, bot, equipe, atualização)'
 I18N_PT["clau.menu.main.switch_backend"]='   h) Trocar harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

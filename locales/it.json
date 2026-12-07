@@ -1,4 +1,5 @@
 {
+  "clau.menu.main.daemon": "   d) Riavvia daemon",
   "clau.menu.main.header": "clau — %s  [%s, Harness: %s, Utente: %s]",
   "clau.menu.main.import_md": "   i) Importa Markdown         (nuova sessione da file)",
   "clau.menu.main.invalid": "Scelta non valida.",
@@ -8,6 +9,7 @@
   "clau.menu.main.new_session": "   n) Nuova sessione                 [Invio]",
   "clau.menu.main.prompt": "Scelta [%s]: ",
   "clau.menu.main.quit": "   q) Esci",
+  "clau.menu.main.reboot": "   reboot) Riavvia questo computer       (immediatamente, senza conferma)",
   "clau.menu.main.remote_menu": "   f) Controllo remoto …              (Telegram/telefono, API)",
   "clau.menu.main.settings": "   e) Impostazioni …              (harness, bot, team, aggiornamento)",
   "clau.menu.main.switch_backend": "   h) Cambia harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

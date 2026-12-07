@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: tr
 declare -gA I18N_TR
+I18N_TR["clau.menu.main.daemon"]='   d) Daemonu yeniden başlat'
 I18N_TR["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Kullanıcı: %s]'
 I18N_TR["clau.menu.main.import_md"]='   i) Markdown içe aktar         (dosyadan yeni oturum)'
 I18N_TR["clau.menu.main.invalid"]='Geçersiz seçim.'
@@ -11,6 +12,7 @@ I18N_TR["clau.menu.main.new_session"]='   n) Yeni oturum                 [Enter]
 I18N_TR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_TR["clau.menu.main.prompt"]='Seçim [%s]: '
 I18N_TR["clau.menu.main.quit"]='   q) Çık'
+I18N_TR["clau.menu.main.reboot"]='   reboot) Bu makineyi yeniden başlat       (derhal, onay olmadan)'
 I18N_TR["clau.menu.main.remote_menu"]='   f) Uzaktan kontrol …              (Telegram/telefon, API)'
 I18N_TR["clau.menu.main.settings"]='   e) Ayarlar …              (harness, bot, ekip, güncelleme)'
 I18N_TR["clau.menu.main.switch_backend"]='   h) Harness değiştir             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

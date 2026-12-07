@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: zh
 declare -gA I18N_ZH
+I18N_ZH["clau.menu.main.daemon"]='   d) 重启守护进程'
 I18N_ZH["clau.menu.main.header"]='clau — %s  [%s, 框架: %s, 用户: %s]'
 I18N_ZH["clau.menu.main.import_md"]='   i) 导入 Markdown         (从文件创建新会话)'
 I18N_ZH["clau.menu.main.invalid"]='无效选择。'
@@ -11,6 +12,7 @@ I18N_ZH["clau.menu.main.new_session"]='   n) 新会话                 [Enter]'
 I18N_ZH["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_ZH["clau.menu.main.prompt"]='选择 [%s]: '
 I18N_ZH["clau.menu.main.quit"]='   q) 退出'
+I18N_ZH["clau.menu.main.reboot"]='   reboot) 重启此机器       (立即, 无需确认)'
 I18N_ZH["clau.menu.main.remote_menu"]='   f) 远程控制 …              (Telegram/电话, API)'
 I18N_ZH["clau.menu.main.settings"]='   e) 设置 …              (框架、机器人、团队、更新)'
 I18N_ZH["clau.menu.main.switch_backend"]='   h) 切换框架             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ru
 declare -gA I18N_RU
+I18N_RU["clau.menu.main.daemon"]='   d) Перезапустить демона'
 I18N_RU["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Пользователь: %s]'
 I18N_RU["clau.menu.main.import_md"]='   i) Импортировать Markdown         (новая сессия из файла)'
 I18N_RU["clau.menu.main.invalid"]='Неверный выбор.'
@@ -11,6 +12,7 @@ I18N_RU["clau.menu.main.new_session"]='   n) Новая сессия            
 I18N_RU["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_RU["clau.menu.main.prompt"]='Выбор [%s]: '
 I18N_RU["clau.menu.main.quit"]='   q) Выйти'
+I18N_RU["clau.menu.main.reboot"]='   reboot) Перезагрузить этот компьютер       (немедленно, без подтверждения)'
 I18N_RU["clau.menu.main.remote_menu"]='   f) Удалённое управление …              (Telegram/телефон, API)'
 I18N_RU["clau.menu.main.settings"]='   e) Настройки …              (harness, бот, команда, обновление)'
 I18N_RU["clau.menu.main.switch_backend"]='   h) Сменить harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

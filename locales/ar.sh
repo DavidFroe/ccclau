@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ar
 declare -gA I18N_AR
+I18N_AR["clau.menu.main.daemon"]='   d) إعادة تشغيل الخادم'
 I18N_AR["clau.menu.main.header"]='clau — %s  [%s, الإطار: %s, المستخدم: %s]'
 I18N_AR["clau.menu.main.import_md"]='   i) استيراد Markdown         (جلسة جديدة من ملف)'
 I18N_AR["clau.menu.main.invalid"]='اختيار غير صالح.'
@@ -11,6 +12,7 @@ I18N_AR["clau.menu.main.new_session"]='   n) جلسة جديدة                
 I18N_AR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_AR["clau.menu.main.prompt"]='الاختيار [%s]: '
 I18N_AR["clau.menu.main.quit"]='   q) خروج'
+I18N_AR["clau.menu.main.reboot"]='   reboot) إعادة تشغيل هذا الجهاز       (فورا, دون تأكيد)'
 I18N_AR["clau.menu.main.remote_menu"]='   f) التحكم عن بعد …              (Telegram/الهاتف، API)'
 I18N_AR["clau.menu.main.settings"]='   e) الإعدادات …              (الإطار، البوت، الفريق، التحديث)'
 I18N_AR["clau.menu.main.switch_backend"]='   h) تغيير الإطار             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

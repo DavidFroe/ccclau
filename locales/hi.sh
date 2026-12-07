@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: hi
 declare -gA I18N_HI
+I18N_HI["clau.menu.main.daemon"]='   d) डेमोन रीस्टार्ट करें'
 I18N_HI["clau.menu.main.header"]='clau — %s  [%s, हार्नेस: %s, उपयोगकर्ता: %s]'
 I18N_HI["clau.menu.main.import_md"]='   i) Markdown आयात करें         (फ़ाइल से नया सत्र)'
 I18N_HI["clau.menu.main.invalid"]='अमान्य चयन।'
@@ -11,6 +12,7 @@ I18N_HI["clau.menu.main.new_session"]='   n) नया सत्र             
 I18N_HI["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_HI["clau.menu.main.prompt"]='चुनें [%s]: '
 I18N_HI["clau.menu.main.quit"]='   q) बाहर जाएँ'
+I18N_HI["clau.menu.main.reboot"]='   reboot) यह मशीन रीबूट करें       (तुरंत, पुष्टि के बिना)'
 I18N_HI["clau.menu.main.remote_menu"]='   f) रिमोट नियंत्रण …              (Telegram/फ़ोन, API)'
 I18N_HI["clau.menu.main.settings"]='   e) सेटिंग्स …              (हार्नेस, बॉट, टीम, अपडेट)'
 I18N_HI["clau.menu.main.switch_backend"]='   h) हार्नेस बदलें             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

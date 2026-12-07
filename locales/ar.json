@@ -1,4 +1,5 @@
 {
+  "clau.menu.main.daemon": "   d) إعادة تشغيل الخادم",
   "clau.menu.main.header": "clau — %s  [%s, الإطار: %s, المستخدم: %s]",
   "clau.menu.main.import_md": "   i) استيراد Markdown         (جلسة جديدة من ملف)",
   "clau.menu.main.invalid": "اختيار غير صالح.",
@@ -8,6 +9,7 @@
   "clau.menu.main.new_session": "   n) جلسة جديدة                 [Enter]",
   "clau.menu.main.prompt": "الاختيار [%s]: ",
   "clau.menu.main.quit": "   q) خروج",
+  "clau.menu.main.reboot": "   reboot) إعادة تشغيل هذا الجهاز       (فورا, دون تأكيد)",
   "clau.menu.main.remote_menu": "   f) التحكم عن بعد …              (Telegram/الهاتف، API)",
   "clau.menu.main.settings": "   e) الإعدادات …              (الإطار، البوت، الفريق، التحديث)",
   "clau.menu.main.switch_backend": "   h) تغيير الإطار             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

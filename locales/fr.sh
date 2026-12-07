@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: fr
 declare -gA I18N_FR
+I18N_FR["clau.menu.main.daemon"]='   d) Redémarrer le démon'
 I18N_FR["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Utilisateur: %s]'
 I18N_FR["clau.menu.main.import_md"]='   i) Importer Markdown         (nouvelle session depuis un fichier)'
 I18N_FR["clau.menu.main.invalid"]='Choix invalide.'
@@ -11,6 +12,7 @@ I18N_FR["clau.menu.main.new_session"]='   n) Nouvelle session                 [E
 I18N_FR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_FR["clau.menu.main.prompt"]='Choix [%s]: '
 I18N_FR["clau.menu.main.quit"]='   q) Quitter'
+I18N_FR["clau.menu.main.reboot"]='   reboot) Redémarrer cette machine       (immédiatement, sans confirmation)'
 I18N_FR["clau.menu.main.remote_menu"]='   f) Contrôle à distance …              (Telegram/téléphone, API)'
 I18N_FR["clau.menu.main.settings"]='   e) Paramètres …              (harness, bot, équipe, mise à jour)'
 I18N_FR["clau.menu.main.switch_backend"]='   h) Changer de harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

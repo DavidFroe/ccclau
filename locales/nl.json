@@ -1,4 +1,5 @@
 {
+  "clau.menu.main.daemon": "   d) Daemon herstarten",
   "clau.menu.main.header": "clau — %s  [%s, Harness: %s, Gebruiker: %s]",
   "clau.menu.main.import_md": "   i) Markdown importeren         (nieuwe sessie uit bestand)",
   "clau.menu.main.invalid": "Ongeldige keuze.",
@@ -8,6 +9,7 @@
   "clau.menu.main.new_session": "   n) Nieuwe sessie                 [Enter]",
   "clau.menu.main.prompt": "Keuze [%s]: ",
   "clau.menu.main.quit": "   q) Afsluiten",
+  "clau.menu.main.reboot": "   reboot) Deze computer herstarten       (direct, zonder bevestiging)",
   "clau.menu.main.remote_menu": "   f) Afstandsbediening …              (Telegram/telefoon, API)",
   "clau.menu.main.settings": "   e) Instellingen …              (harness, bot, team, update)",
   "clau.menu.main.switch_backend": "   h) Harness wisselen             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

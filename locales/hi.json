@@ -1,4 +1,5 @@
 {
+  "clau.menu.main.daemon": "   d) डेमोन रीस्टार्ट करें",
   "clau.menu.main.header": "clau — %s  [%s, हार्नेस: %s, उपयोगकर्ता: %s]",
   "clau.menu.main.import_md": "   i) Markdown आयात करें         (फ़ाइल से नया सत्र)",
   "clau.menu.main.invalid": "अमान्य चयन।",
@@ -8,6 +9,7 @@
   "clau.menu.main.new_session": "   n) नया सत्र                 [Enter]",
   "clau.menu.main.prompt": "चुनें [%s]: ",
   "clau.menu.main.quit": "   q) बाहर जाएँ",
+  "clau.menu.main.reboot": "   reboot) यह मशीन रीबूट करें       (तुरंत, पुष्टि के बिना)",
   "clau.menu.main.remote_menu": "   f) रिमोट नियंत्रण …              (Telegram/फ़ोन, API)",
   "clau.menu.main.settings": "   e) सेटिंग्स …              (हार्नेस, बॉट, टीम, अपडेट)",
   "clau.menu.main.switch_backend": "   h) हार्नेस बदलें             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

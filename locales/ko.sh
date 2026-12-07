@@ -1,6 +1,7 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ko
 declare -gA I18N_KO
+I18N_KO["clau.menu.main.daemon"]='   d) 데몬 재시작'
 I18N_KO["clau.menu.main.header"]='clau — %s  [%s, 하네스: %s, 사용자: %s]'
 I18N_KO["clau.menu.main.import_md"]='   i) Markdown 가져오기         (파일에서 새 세션)'
 I18N_KO["clau.menu.main.invalid"]='잘못된 선택입니다.'
@@ -11,6 +12,7 @@ I18N_KO["clau.menu.main.new_session"]='   n) 새 세션                 [Enter]'
 I18N_KO["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_KO["clau.menu.main.prompt"]='선택 [%s]: '
 I18N_KO["clau.menu.main.quit"]='   q) 종료'
+I18N_KO["clau.menu.main.reboot"]='   reboot) 이 컴퓨터 재시작       (즉시, 확인 없이)'
 I18N_KO["clau.menu.main.remote_menu"]='   f) 원격 제어 …              (Telegram/전화, API)'
 I18N_KO["clau.menu.main.settings"]='   e) 설정 …              (하네스, 봇, 팀, 업데이트)'
 I18N_KO["clau.menu.main.switch_backend"]='   h) 하네스 변경             (%s: Claude Code / {NANO} / opencode / atomic / pi)'

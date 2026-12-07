@@ -1,4 +1,5 @@
 {
+  "clau.menu.main.daemon": "   d) Перезапустити демона",
   "clau.menu.main.header": "clau — %s  [%s, Harness: %s, Користувач: %s]",
   "clau.menu.main.import_md": "   i) Імпортувати Markdown         (нова сесія з файлу)",
   "clau.menu.main.invalid": "Невірний вибір.",
@@ -8,6 +9,7 @@
   "clau.menu.main.new_session": "   n) Нова сесія                 [Enter]",
   "clau.menu.main.prompt": "Вибір [%s]: ",
   "clau.menu.main.quit": "   q) Вийти",
+  "clau.menu.main.reboot": "   reboot) Перезавантажити цей комп'ютер       (негайно, без підтвердження)",
   "clau.menu.main.remote_menu": "   f) Віддалене керування …              (Telegram/телефон, API)",
   "clau.menu.main.settings": "   e) Налаштування …              (harness, бот, команда, оновлення)",
   "clau.menu.main.switch_backend": "   h) Змінити harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
