@@ -42,6 +42,19 @@ open(os.path.join(proj, "team", "agents", "planer.md"), "w").write(
     "# Subagent: Planer\n\n## Ziel\nPlanen. Ende.\n")
 # Auftragsdatei
 open(os.path.join(proj, "tracker", "auftraege", "neu-2026-12-06.md"), "w").write("# a\n")
+# Personas (inkl. _haertung.md und README.md, die fehlen müssen)
+os.makedirs(os.path.join(proj, "personas"))
+open(os.path.join(proj, "personas", "tutor.md"), "w").write(
+    "# Tutor\n\nIch bin der Tutor. Ich erkläre geduldig.\n\n## Grundsätze\n\n- kurz.\n")
+open(os.path.join(proj, "personas", "_haertung.md"), "w").write("## Sicherheitsregeln\n\n- nie.\n")
+open(os.path.join(proj, "personas", "README.md"), "w").write("# Personas\n\nNur Doku.\n")
+# Fremdvorlagen (voltagent + fabric)
+os.makedirs(os.path.join(proj, "subagenten", "vorlagen", "voltagent"))
+open(os.path.join(proj, "subagenten", "vorlagen", "voltagent", "subagent_debugger.md"), "w").write(
+    "---\nname: debugger\n---\n<!-- Herkunft -->\nYou are a senior debugger. Fix bugs fast.\n")
+os.makedirs(os.path.join(proj, "subagenten", "vorlagen", "fabric"))
+open(os.path.join(proj, "subagenten", "vorlagen", "fabric", "summarize.md"), "w").write(
+    "# IDENTITY and PURPOSE\n\nYou are an expert summarizer. Summarize well.\n")
 
 try:
     txt, bad = aufruf(proj, "agenten_liste", {})
@@ -59,6 +72,25 @@ try:
     pl = names.get("plain", {})
     pruefe("Vorlage ohne Kopfzeile: keine Standards", pl.get("standards") == {}, str(pl.get("standards")))
     pruefe("Vorlage ohne Kopfzeile: Titel", pl.get("titel") == "Subagent: Plain", str(pl.get("titel")))
+
+    # art: alle bisherigen Einträge sind subagent
+    pruefe("bisherige Einträge art=subagent",
+           all(a["art"] == "subagent" for a in data if a["herkunft"] in ("subagenten", "subagenten/kurz", "team/agents")),
+           str({a["name"]: a.get("art") for a in data}))
+    # Persona kommt vor, _haertung und README fehlen
+    t = names.get("tutor", {})
+    pruefe("findet persona tutor", t.get("art") == "persona" and t.get("herkunft") == "personas", str(t))
+    pruefe("persona: Titel + erster Satz", t.get("titel") == "Tutor" and t.get("kurz") == "Ich bin der Tutor.", str(t))
+    pruefe("_haertung.md fehlt", "_haertung" not in names and not any(a["datei"].endswith("_haertung.md") for a in data), str(names))
+    pruefe("README.md fehlt (personas)", not any(a["herkunft"] == "personas" and a["datei"].endswith("README.md") for a in data), str(names))
+    # Fremdvorlagen
+    d = names.get("debugger", {})
+    pruefe("findet voltagent-Vorlage", d.get("art") == "vorlage" and d.get("herkunft") == "vorlagen/voltagent", str(d))
+    s = names.get("summarize", {})
+    pruefe("findet fabric-Vorlage", s.get("art") == "vorlage" and s.get("herkunft") == "vorlagen/fabric", str(s))
+    # jede Art kommt vor
+    arts = {a["art"] for a in data}
+    pruefe("jede Art kommt vor", arts == {"subagent", "persona", "vorlage"}, str(arts))
 
     # vorlage_anlegen: neu
     txt, bad = aufruf(proj, "vorlage_anlegen", {"name": "frisch", "ziel": "Ziel X", "regeln": "R", "pruefung": "P", "abgabe": "A"})

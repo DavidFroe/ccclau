@@ -63,6 +63,20 @@ def _kurzbeschreibung(txt):
     return satz[0].strip() if satz else ""
 
 
+def _erster_satz(txt):
+    im_fm = False
+    for line in txt.splitlines():
+        s = line.strip()
+        if s == "---":
+            im_fm = not im_fm
+            continue
+        if im_fm or not s or s.startswith(("#", "<!--", "- ", "* ")):
+            continue
+        satz = re.split(r"(?<=[.!?])\s+", s, maxsplit=1)
+        return satz[0].strip() if satz else ""
+    return ""
+
+
 def _titel(txt):
     for line in txt.splitlines():
         if line.startswith("# "):
@@ -72,12 +86,13 @@ def _titel(txt):
 
 def agenten_liste():
     proj = _proj()
+    import glob as g
     out = []
+    # Startbare Subagenten-Vorlagen (art: subagent)
     for herkunft, glob, strip in (
             ("subagenten", os.path.join(proj, "subagenten", "subagent_*.md"), "subagent_"),
             ("subagenten/kurz", os.path.join(proj, "subagenten", "kurz", "*_kurz.md"), ""),
             ("team/agents", os.path.join(proj, "team", "agents", "*.md"), "")):
-        import glob as g
         for f in sorted(g.glob(glob)):
             txt = open(f, encoding="utf-8", errors="replace").read()
             name = os.path.basename(f)[:-3]
@@ -87,7 +102,26 @@ def agenten_liste():
             out.append({"name": name, "titel": _titel(txt), "kurz": _kurzbeschreibung(txt),
                         "herkunft": herkunft, "datei": os.path.relpath(f, proj),
                         "standards": {k: fm[k] for k in ("modell", "effort", "ordner", "mcp", "rechte", "beschreibung") if k in fm},
-                        "auftrag": os.path.basename(auf[-1]) if auf else ""})
+                        "auftrag": os.path.basename(auf[-1]) if auf else "", "art": "subagent"})
+    # Personas (nur Verweis, keine Startvorlage; _haertung.md und README.md ausgenommen)
+    for f in sorted(g.glob(os.path.join(proj, "personas", "*.md"))):
+        base = os.path.basename(f)
+        if base in ("_haertung.md", "README.md"):
+            continue
+        txt = open(f, encoding="utf-8", errors="replace").read()
+        out.append({"name": base[:-3], "titel": _titel(txt), "kurz": _erster_satz(txt),
+                    "herkunft": "personas", "datei": os.path.relpath(f, proj), "art": "persona"})
+    # Fremdvorlagen (nur Verweis; Lizenz in LIZENZEN.md)
+    for herkunft, glob in (
+            ("vorlagen/voltagent", os.path.join(proj, "subagenten", "vorlagen", "voltagent", "subagent_*.md")),
+            ("vorlagen/fabric", os.path.join(proj, "subagenten", "vorlagen", "fabric", "*.md"))):
+        for f in sorted(g.glob(glob)):
+            txt = open(f, encoding="utf-8", errors="replace").read()
+            name = os.path.basename(f)[:-3]
+            if name.startswith("subagent_"):
+                name = name[len("subagent_"):]
+            out.append({"name": name, "titel": _titel(txt), "kurz": _erster_satz(txt),
+                        "herkunft": herkunft, "datei": os.path.relpath(f, proj), "art": "vorlage"})
     return out
 
 
