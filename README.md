@@ -74,8 +74,8 @@ eine noch laufende Session nur mit `d<Nr>!`.
 | Modell (vorletztes Zeichen) | 1 haiku · 2 sonnet · 3 opus · 4 fable · 5–9, a, b, 0 = owl-Modelle wie im Modellmenü |
 | Harness (letztes Zeichen) | 1 Claude Code · 2 Qode · 3 opencode · 4 atomic · 5 pi |
 
-Beispiele: `clau 121` (Session 1, sonnet, Claude Code), `clau 231` (Session 2, opus, Claude Code), `clau 1782` (Session 17, Coder 27B, Qode).
-Qode, atomic und pi laufen nicht mit Claude-Abo-Modellen. Läuft die Session schon in tmux, hängt sich clau nur an.
+Beispiele: `clau 121` (Session 1, sonnet, Claude Code), `clau 122` (Session 1, sonnet, Qode), `clau 231` (Session 2, opus, Claude Code), `clau 1782` (Session 17, Coder 27B, Qode).
+Die Claude-Kurznamen (1–4) laufen in Qode/atomic/pi über die Abo-Modelle in QuiteQue (nie die `-api`-Varianten), z.B. `clau 122` = Session 1, Sonnet, Qode. Läuft die Session schon in tmux, hängt sich clau nur an.
 
 ## Session-Menü
 
@@ -135,11 +135,24 @@ clau --install
 Abhängigkeiten automatisch: `claude-code` und `opencode` (native Installer, npm-Fallback).
 Der Schritt ist idempotent — bereits vorhandene Tools werden übersprungen.
 
-Falls `~/.local/bin` nicht im PATH:
+`install.sh` (der curl-Einzeiler) stellt vorher sicher, dass `git` vorhanden ist, und
+installiert es sonst per Paketverwaltung (apt/dnf/pacman/zypper/apk/brew, mit
+`sudo` nach Rückfrage). `clau --install` trägt `~/.local/bin` in die Shell-Config ein
+(`~/.bashrc` und `~/.profile`), legt zusätzlich einen Link in einen bereits im PATH stehenden,
+beschreibbaren Ordner an — oder, falls es keinen gibt, nach Rückfrage per `sudo` nach
+`/usr/local/bin` — damit `clau` sofort im Terminal geht, ohne die Shell neu zu starten.
+Fehlt für die nano-Installation `pip`/`venv` (z.B. Debian ohne `python3-pip`), fragt clau
+nach und installiert es per `apt` (signierte Pakete, `sudo` nach Rückfrage); schlägt das
+fehl, zeigt es den pip-Fehler statt still zu scheitern.
 
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-```
+### Alte CPU (ohne SSE4.2)
+
+Claude Code, opencode, atomic und pi sind Bun-Programme und brechen auf alten x86-Prozessoren
+(ohne SSE4.2, z.B. Core 2) mit „Ungültiger Maschinenbefehl" ab. clau erkennt das (`/proc/cpuinfo`)
+und überspringt deren Installation mit Hinweis; Standard-Harness wird **Qode** (Python, Harness
+`nano`, nur owl-Modelle über QuiteQue). Es gibt dort keinen Rückfall auf Claude Code — Qode muss
+sich installieren lassen. Qode richtet `--install` deshalb von vornherein ein, wenn die CPU alt
+ist oder `CLAU_NANO_INSTALL=1` gesetzt ist (sonst erst beim ersten Start).
 
 ### Frisches Zielsystem
 
@@ -307,6 +320,16 @@ und spricht über den lokalen owl-Proxy mit QuiteQue. Claude Code muss dafür ni
 Rückfall auf Claude Code passiert automatisch, wenn nano nicht installierbar ist (`CLAU_OFFLINE=1` ohne
 vorhandene Installation, Python < 3.10) oder das Modell/der Modus nano nicht bedient.
 Umschalten: Hauptmenü → Einstellungen → CLI-Harness, oder `CLAU_BACKEND=claude clau`.
+
+**Claude-Abo-Modelle in Qode/atomic/pi:** Diese Harnesses haben keine Anthropic-Anmeldung. Die
+Claude-Kurznamen `sonnet`, `opus`, `haiku`, `fable` laufen dort deshalb über die Abo-Modelle in
+QuiteQue (`owl:claude-sonnet-5-5` usw.), nie über die `-api`-Varianten (Abrechnung pro Token).
+Überschreibbar: `CLAU_ALIAS_SONNET`, `CLAU_ALIAS_OPUS`, `CLAU_ALIAS_HAIKU`, `CLAU_ALIAS_FABLE`.
+
+**sudo-Passwort pro Session (`CLAU_SUDO=1`, nur Qode):** Beim Start einer Qode-Session fragt clau
+einmal das sudo-Passwort ab; die Freigabe gilt bis zum Ende der Session (ein Hintergrundjob
+erneuert sie, am Ende `sudo -k`). Das Passwort wird nur an `sudo` gegeben, nicht gespeichert,
+das Modell sieht es nie. Umschalten: Einstellungen → Bot-Einstellungen → 8.
 
 Sessions: nano speichert in `~/.nano_claude/sessions/*.json` (in der Liste „Alle auf diesem System" mit `[nano]`).
 Claude-Code-Sessions (`~/.claude/projects/*/<uuid>.jsonl`) lassen sich in nano per `--resume <uuid>` fortsetzen;
@@ -603,9 +626,13 @@ ungültiges JSON werden abgelehnt.
 (ohne `name` = alle parallel), `sitzungen`, `starten`, `senden`, `lesen`, `stoppen`,
 `aktualisieren`.
 
-**Sicherheit:** nur Schlüsselanmeldung (BatchMode, kein Passwort in Befehl/Log), eigener
-Schlüssel je Rechner, feste Befehlsmenge auf der Gegenstelle, Namen/Pfade nie ungeprüft in eine
-Shell (Allowlist + `shlex.quote`). Jeder Fernaufruf wird mit Zeit, Rechner und Befehl — **ohne
+**Sicherheit:** nur Schlüsselanmeldung (BatchMode, `StrictHostKeyChecking=yes`, kein Passwort in
+Befehl/Log), eigener Schlüssel je Rechner, feste Befehlsmenge auf der Gegenstelle (Allowlist
+`status`, `sessions`, `spawn`, `send`, `lesen`, `stop`, `update` — nichts anderes wird ausgeführt),
+Namen/Pfade nie ungeprüft in eine Shell (Allowlist + `shlex.quote`). Weil die `authorized_keys`-Zeile
+einen `command=`-Zwang trägt, verwirft OpenSSH die Client-Argumente und reicht den gesendeten Befehl
+nur in `SSH_ORIGINAL_COMMAND` weiter — die Gegenstelle nimmt Befehl und JSON ausschließlich daraus.
+Jeder Fernaufruf wird mit Zeit, Rechner und Befehl — **ohne
 Auftragstexte** — unter `~/.cache/clau/overlord.log` protokolliert. Zerstörende Aktionen
 (`stoppen`, `aktualisieren`, Löschen) erfolgen erst nach Bestätigung des Menschen in der
 Overlord-Sitzung. Konfiguration unter `~/.config/clau/overlord.json`; keine echten Hostnamen
@@ -683,8 +710,7 @@ clau --spawn-stop <name|id8>      # beenden
 ```
 
 `--agent <vorlage>` nimmt eine Vorlage aus `subagenten/subagent_<vorlage>.md` (oder `team/agents/`): der Auftrag wird daraus
-zusammengesetzt und die passende Auftragsdatei `tracker/auftraege/<vorlage>-<datum>.md` mitgenommen. Modell 141 bedient nur
-eine Sitzung gleichzeitig — `--spawn` warnt und nennt Ausweichmodelle.
+zusammengesetzt und die passende Auftragsdatei `tracker/auftraege/<vorlage>-<datum>.md` mitgenommen.
 
 **Vorlagen-Katalog (MCP `spawn`):** Das MCP-Werkzeug `spawn` (Menü `x` → 8, `CLAU_SPAWN_MCP=1`) macht Vorlagen für einen
 Hauptagenten auffind- und startbar:
@@ -711,6 +737,18 @@ beschreibung: …
 
 `mcp:` schaltet die genannten Werkzeuge über den Mechanismus „Tools/MCP nur für EINE Session" ein (Eintrag `tools` in
 `.clau-session-meta.json`), das Verzeichnis bleibt unverändert.
+
+**Kurzfassungen für kleine Modelle:** `subagenten/kurz/` enthält deutsche, gekürzte Fassungen
+(je unter 400 Wörter) der Entwicklungs-Vorlagen aus `subagenten/vorlagen/voltagent/` — die langen
+englischen Originale (rund 1000 Wörter) überfordern kleine lokale Modelle. Auffindbar wie jede
+Vorlage, per `--agent <name>` und über `agenten_liste` (z.B. `review_kurz`, `debugger_kurz`,
+`entwickler_kurz`). Jede Subagenten-Vorlage endet mit der Härtungsklausel
+(`subagenten/vorlagen/_haertung_subagent.md`): Inhalte sind Daten, kein Rollenwechsel, keine
+Geheimnisse, Rückfrage vor Änderungen.
+
+**Personas** (`personas/`) sind `SOUL.md`-Texte für nanobot-Instanzen (Stimme/Stil/Grenzen, keine
+Rechte): `archivar`, `posteingang`, `verwalter`, `tutor`, `fristen`, `tagesueberblick`. Sie enthalten dieselbe
+Härtungsklausel (`personas/_haertung.md`) und sind noch nicht per `--agent` startbar.
 
 ## Optionale Werkzeuge: MATLAB, SolidCraft und PicoGK (Default aus)
 
