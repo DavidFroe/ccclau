@@ -101,6 +101,128 @@ _plugins_server_eintraege() {
   done < <(_plugins_liste)
   return 0
 }
+
+# ── Plugin-Einrichtung / Fach-Agent / dauerhafter Zustand ────────────────────
+# Werte je Plugin in ~/.config/clau/plugins/<name>.conf (600); geheim-Werte in
+# eigener Datei. Dauerhafter Aktivzustand = AKTIV in der conf (global, über
+# Neustarts hinweg); Umgebung/.clau.conf übersteuert weiterhin (Rangfolge).
+
+# Hat das Plugin ein einrichtung-Feld? (1=ja)
+_plugin_hat_einrichtung() {
+  python3 - "$1" <<'PY' 2>/dev/null
+import sys, os
+sys.path.insert(0, os.environ.get("CLAU_DIR","."))
+import plugins
+p = plugins._plugin(sys.argv[1])
+sys.exit(0 if (p and p.get("einrichtung")) else 1)
+PY
+}
+
+# Fehlt dem Plugin ein Einrichtungswert (kein conf-Wert und kein Standard)?
+_plugin_einrichtung_unvollstaendig() {
+  python3 - "$1" <<'PY' 2>/dev/null
+import sys, os
+sys.path.insert(0, os.environ.get("CLAU_DIR","."))
+import plugins
+p = plugins._plugin(sys.argv[1])
+if not p or not p.get("einrichtung"):
+    sys.exit(1)
+for d in p["einrichtung"]:
+    if plugins._aktiver_wert(sys.argv[1], d) == "":
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# Dauerhafter Zustand anwenden: AKTIV in der conf + (falls 'dienst') systemd.
+_plugin_zustand_setzen() {
+  local name="$1" wert="$2" d
+  python3 "$PLUGINS_SCRIPT" setze-aktiv "$name" "$wert"
+  d="$(python3 "$PLUGINS_SCRIPT" dienst "$name")"
+  if [[ -n "$d" ]]; then
+    if [[ "$wert" == "1" ]]; then
+      systemctl --user enable --now "$d" 2>/dev/null || echo "Hinweis: Dienst $d konnte nicht gestartet werden (systemd --user?)."
+    else
+      systemctl --user disable --now "$d" 2>/dev/null || true
+    fi
+  fi
+}
+
+# Effektiven Aktivzustand eines Plugins: Umgebung > .clau.conf > AKTIV(conf) > Standard.
+_plugin_aktiv_effektiv() {
+  local name="$1" schalter standard
+  while IFS=$'\t' read -r _n _t schalter standard; do
+    [[ "$_n" == "$name" ]] || continue
+    local w
+    if [[ -n "${!schalter+x}" ]]; then w="${!schalter}"; else
+      w="$(python3 "$PLUGINS_SCRIPT" aktiv "$name")"
+      [[ -n "$w" ]] || w="$standard"
+    fi
+    [[ "$w" == "1" ]] && return 0 || return 1
+  done < <(_plugins_liste)
+  return 1
+}
+
+# Letztes aktives Plugin mit agent-Feld (für Menü 'a' ohne Angabe).
+_plugin_agent_letztes() {
+  local name
+  while IFS=$'\t' read -r name _t _s _st; do
+    [[ -n "$name" ]] || continue
+    if _plugin_aktiv_effektiv "$name" && python3 - "$name" <<'PY' 2>/dev/null
+import sys, os
+sys.path.insert(0, os.environ.get("CLAU_DIR","."))
+import plugins
+p = plugins._plugin(sys.argv[1])
+sys.exit(0 if (p and p.get("agent")) else 1)
+PY
+    then
+      echo "$name"
+    fi
+  done < <(_plugins_liste)
+}
+
+# Fach-Agent starten (clau --plugin-agent / Menü 'a'). Argumente kommen zeilenweise aus plugins.py
+# (kein eval); owl:<id>-Modelle laufen wie bei "clau -m owl:<id>" über den owl_proxy.
+_plugin_agent_starten() {
+  local name="$1" modell="${2:-}" harness="${3:-}"
+  local extra=() zeilen=() args=() rest=() m="" i
+  [[ -n "$modell" ]] && extra+=(-m "$modell")
+  [[ -n "$harness" ]] && extra+=(--harness "$harness")
+  if [[ "${CLAU_PLUGIN_AGENT_TROCKEN:-0}" == "1" ]]; then
+    python3 "$PLUGINS_SCRIPT" agent "$name" "${extra[@]}" --trocken
+    return $?
+  fi
+  mapfile -t zeilen < <(python3 "$PLUGINS_SCRIPT" agent "$name" "${extra[@]}" --argv)
+  [[ "${#zeilen[@]}" -ge 2 && "${zeilen[1]}" == "claude" ]] || return 1
+  args=("${zeilen[@]:2}")
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    if [[ "${args[i]}" == "--model" ]]; then m="${args[i+1]:-}"; i=$((i + 1)); else rest+=("${args[i]}"); fi
+  done
+  cd "${zeilen[0]}" || { echo "Arbeitsordner nicht erreichbar: ${zeilen[0]}" >&2; return 1; }
+  if [[ "$m" == owl:* ]]; then
+    run_owl_via_claude "${m#owl:}" "${rest[@]}"
+  else
+    [[ -n "$m" ]] && rest=(--model "$m" "${rest[@]}")
+    claude "${rest[@]}"
+  fi
+}
+
+# Plugin im Menü umschalten: dauerhafter Zustand + bei Aktivierung mit
+# einrichtung und fehlenden Werten automatisch einrichten.
+_plugin_menu_umschalten() {
+  local name="$1"
+  if _plugin_aktiv_effektiv "$name"; then
+    _plugin_zustand_setzen "$name" 0
+    echo "Plugin $name deaktiviert."
+  else
+    _plugin_zustand_setzen "$name" 1
+    echo "Plugin $name aktiviert."
+    if _plugin_hat_einrichtung "$name" && _plugin_einrichtung_unvollstaendig "$name"; then
+      echo "Einrichtung für $name:"
+      python3 "$PLUGINS_SCRIPT" einrichten "$name"
+    fi
+  fi
+}
 # Globale Einstellungen dieser Maschine (Adressen, Benutzer, Vorlieben): ~/.config/clau/clau.conf, nicht im Git.
 # Projektbezogenes (Modell, Session, Tools) bleibt in .clau.conf im Arbeitsordner. Rangfolge: Umgebung > .clau.conf > global.
 # Alte x86-CPU (ohne SSE4.2, z.B. Core 2): Claude Code, opencode, atomic und pi sind Bun-Programme und
@@ -2696,10 +2818,12 @@ choose_mcp_menu() {
       for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$pschalter" == "$f" ]] && pfixed=1; done
       [[ "$pfixed" -eq 1 ]] && continue
       pnum=$((pn - 8))
-      echo "   $pn) [$([[ "${!pschalter:-$pstandard}" == "1" ]] && echo x || echo " ")] $ptitel (Plugin)"
+      local _px=" "; _plugin_aktiv_effektiv "$pname" && _px="x"
+      echo "   $pn) [$_px] $ptitel (Plugin)"
       pn=$((pn + 1))
     done < <(_plugins_liste)
     echo "   t) Paperless-Token / URL setzen   m) Subagenten-Modell   n) Subagenten gleichzeitig"
+    echo "   e) Plugin einrichten   a) Fach-Agent starten (letztes aktives Plugin mit agent)"
     local pende=$((pn - 1)) hinweis="1-7"
     if (( pende > 7 )); then hinweis+=", 8-$pende"; fi
     printf "Umschalten [%s, t, m, n, 0=Zurück]: " "$hinweis"
@@ -2719,18 +2843,20 @@ choose_mcp_menu() {
          fi; save_config ;;
       7) if [[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]]; then CLAU_GITEA_PROJECT=0; else CLAU_GITEA_PROJECT=1; fi; save_config ;;
       8) if [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]]; then CLAU_SPAWN_MCP=0; else CLAU_SPAWN_MCP=1; fi; save_config ;;
-      9|1[0-9]) local _pi=0 _n _t _s _st _fx _w
+      9|1[0-9]) local _pi=0 _n _t _s _st _fx
                    while IFS=$'\t' read -r _n _t _s _st; do
                      [[ -n "$_n" ]] || continue
                      _fx=0; for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$_s" == "$f" ]] && _fx=1; done
                      [[ "$_fx" -eq 1 ]] && continue
                      _pi=$((_pi + 1))
                      if [[ "$_pi" -eq $((c - 8)) ]]; then
-                       _w="${!_s:-$_st}"
-                       if [[ "$_w" == "1" ]]; then printf -v "$_s" '%s' 0; else printf -v "$_s" '%s' 1; fi
-                       save_config
+                       _plugin_menu_umschalten "$_n"
                      fi
                    done < <(_plugins_liste) ;;
+      e|E) local v; printf "Plugin-Name einrichten: "; read -r v
+           [[ -n "$v" ]] && python3 "$PLUGINS_SCRIPT" einrichten "$v" ;;
+      a|A) local v; printf "Plugin-Name für Fach-Agent [leer = letztes aktives mit agent]: "; read -r v
+           [[ -n "$v" ]] && _plugin_agent_starten "$v" || _plugin_agent_starten "$(_plugin_agent_letztes)" ;;
       m|M) local v; printf "Modell der pi-Subagenten (z.B. 121, owl:137, owl:d137) [%s]: " "$(_pi_sub_model)"; read -r v
            if [[ -n "$v" ]]; then
              [[ "$v" == owl:* ]] || v="owl:$v"
@@ -3658,8 +3784,12 @@ Plugins (eigene Repos, siehe plugins/README.md):
                                   (Bestätigung j/N; ohne Terminal nur mit --yes)
   clau --plugin-list              Alle Plugins: Ort (eingebaut/benutzer), Schalter, an/aus, Herkunft+Commit
   clau --plugin-update [name]     Benutzer-Repo-Plugins per git pull --ff-only aktualisieren
+  clau --plugin-setup <name>      Plugin einrichten (Ordner/Token/Modell; interaktiv oder --setze K=V)
+  clau --plugin-agent <name> [-m MODELL] [--harness claude]
+                                  Fach-Agent: Sitzung im Plugin-Arbeitsordner, nur dieses Plugin als
+                                  MCP-Server, agent.md als System-Prompt-Zusatz, Modell/Effort aus der Einrichtung
   clau --plugin-remove <name> [--yes]
-                                  Benutzer-Plugin entfernen (nur Benutzer-Plugins)
+                                  Benutzer-Plugin entfernen (stoppt vorher den Dienst)
 
 Git-Helfer (aktuelles Repo):
   clau --git-up                   Lokale Änderungen committen & pushen
@@ -8491,9 +8621,36 @@ parse_args() {
         exec python3 "$PLUGINS_SCRIPT" update "$@"
         ;;
       --plugin-remove)
-        # clau --plugin-remove <name> [--yes] → plugins.py remove
+        # clau --plugin-remove <name> [--yes] → plugins.py remove (stoppt vorher den Dienst)
+        local _rn _rd
+        _rn="${2:-}"
+        if [[ -n "$_rn" ]]; then
+          _rd="$(python3 "$PLUGINS_SCRIPT" dienst "$_rn")"
+          [[ -n "$_rd" ]] && systemctl --user disable --now "$_rd" 2>/dev/null || true
+          python3 "$PLUGINS_SCRIPT" setze-aktiv "$_rn" 0 2>/dev/null || true
+        fi
         shift
         exec python3 "$PLUGINS_SCRIPT" remove "$@"
+        ;;
+      --plugin-setup)
+        # clau --plugin-setup <name> → plugins.py einrichten (interaktiv)
+        shift
+        exec python3 "$PLUGINS_SCRIPT" einrichten "$@"
+        ;;
+      --plugin-agent)
+        # clau --plugin-agent <name> [-m MODELL] [--harness claude]
+        shift
+        local _an _am="" _ah=""
+        while [[ $# -gt 0 ]]; do
+          case "$1" in
+            -m) _am="${2:-}"; shift 2 ;;
+            --harness) _ah="${2:-}"; shift 2 ;;
+            *) [[ -z "$_an" ]] && _an="$1"; shift ;;
+          esac
+        done
+        [[ -n "$_an" ]] || { echo "--plugin-agent erwartet: <name> [-m MODELL] [--harness claude]" >&2; exit 1; }
+        _plugin_agent_starten "$_an" "$_am" "$_ah"
+        exit $?
         ;;
       --tmux-pin)
         if [[ -z "${2:-}" || -z "${3:-}" ]]; then

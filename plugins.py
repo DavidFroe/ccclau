@@ -27,7 +27,9 @@ Aufruf (von clau.sh, kein jq nötig):
   plugins.py remove NAME [--yes]   Benutzer-Plugin entfernen (nur Benutzer-Plugins).
 """
 import builtins
+import getpass
 import json
+import shlex
 import os
 import re
 import shutil
@@ -41,6 +43,107 @@ PLUGINS_USER = os.environ.get("CLAU_PLUGINS_USER") or os.path.join(os.path.expan
 
 NAME_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 LIZENZ_DATEIEN = ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENZE", "LICENZE.md", "COPYING", "COPYING.md")
+ARTE = ("ordner", "datei", "text", "janein", "geheim")
+EFFORTS = ("low", "medium", "high")
+
+
+# ── Einrichtung/Speicher: ~/.config/clau/plugins/<name>.conf (600) ──────────
+# Werte je Plugin (inkl. AKTIV) in einer conf-Datei; geheim-Werte in eigener
+# Datei <name>.<key> (600), nie in der conf und nie in Ausgaben.
+
+def _conf_dir():
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(xdg, "clau", "plugins")
+
+
+def _conf_pfad(name):
+    return os.path.join(_conf_dir(), name + ".conf")
+
+
+def _geheim_pfad(name, key):
+    return os.path.join(_conf_dir(), "%s.%s" % (name, key))
+
+
+def _conf_laden(name):
+    d = {}
+    pfad = _conf_pfad(name)
+    if os.path.isfile(pfad):
+        with open(pfad, encoding="utf-8") as f:
+            for z in f:
+                z = z.strip()
+                if not z or z.startswith("#") or "=" not in z:
+                    continue
+                k, v = z.split("=", 1)
+                d[k] = v
+    return d
+
+
+def _conf_schreiben(name, werte):
+    """werte in die conf-Datei (600) mergen; bestehende Zeilen bleiben erhalten."""
+    os.makedirs(_conf_dir(), exist_ok=True)
+    alt = _conf_laden(name)
+    alt.update(werte)
+    pfad = _conf_pfad(name)
+    tmp = pfad + ".tmp.%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as f:
+        for k, v in alt.items():
+            f.write("%s=%s\n" % (k, v))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, pfad)
+
+
+def _geheim_schreiben(name, key, wert):
+    os.makedirs(_conf_dir(), exist_ok=True)
+    pfad = _geheim_pfad(name, key)
+    tmp = pfad + ".tmp.%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(wert + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, pfad)
+
+
+def _geheim_laden(name, key):
+    pfad = _geheim_pfad(name, key)
+    if os.path.isfile(pfad):
+        with open(pfad, encoding="utf-8") as f:
+            return f.read().strip()
+    return ""
+
+
+def _plugin(name):
+    for p in finden():
+        if p["name"] == name:
+            return p
+    return None
+
+
+def aktiv(name):
+    """Dauerhafter/globaler Aktivzustand aus der Plugin-conf (AKTIV), sonst Standard.
+    Umgebung/.clau.conf wird hier NICHT betrachtet (hat Vorrang und wird vom Aufrufer geprüft)."""
+    p = _plugin(name)
+    if p is None:
+        return ""
+    c = _conf_laden(name).get("AKTIV")
+    if c in ("0", "1"):
+        return c
+    return p.get("standard", "0")
+
+
+def setze_aktiv(name, wert):
+    _conf_schreiben(name, {"AKTIV": "1" if wert == "1" else "0"})
+
+
+def _einrichtung_defs(name):
+    p = _plugin(name)
+    return (p.get("einrichtung") or []) if p else []
+
+
+def _aktiver_wert(name, d):
+    """Aktueller Wert eines Einrichtungs-Felds (geheim aus eigener Datei, sonst conf/Standard)."""
+    key = d["key"]
+    if d.get("art") == "geheim":
+        return _geheim_laden(name, key) or d.get("standard", "")
+    return _conf_laden(name).get(key, d.get("standard", ""))
 
 
 def _orte():
@@ -127,6 +230,15 @@ def konfig(name):
             return
 
 
+def dienst(name):
+    """systemd-Einheit des Plugins (Feld 'dienst'), leer wenn keine."""
+    for p in finden():
+        if p["name"] == name:
+            d = p.get("dienst")
+            print(d if isinstance(d, str) and d else "")
+            return
+
+
 def _skript_erlaubt(skript, ordner):
     """Das MCP-Skript muss im Plugin-Ordner oder direkt in der Repo-Wurzel liegen
     (Altlast: ../../x.py); alles andere (../../evil.py) wird verworfen."""
@@ -145,6 +257,11 @@ def server(name, pairs):
     for p in finden():
         if p["name"] != name:
             continue
+        # Rangfolge: Umgebung/.clau.conf (pairs) > Plugin-conf > Standard.
+        # Plugin-conf füllt nur Schlüssel, die noch nicht gesetzt sind.
+        for k, v in _conf_laden(name).items():
+            if k not in w and v != "":
+                w[k] = v
         if w.get(p["schalter"], p["standard"]) != "1":
             return
         if not os.path.isfile(p["skript"]):
@@ -194,7 +311,62 @@ def vertrag_pruefen(ordner):
     schalter = d.get("schalter")
     if not isinstance(schalter, str) or not schalter.startswith("CLAU_"):
         fehler.append("schalter muss mit CLAU_ beginnen (ist %r)" % (schalter,))
+    fehler.extend(_einrichtung_pruefen(d, ordner))
+    fehler.extend(_agent_pruefen(d, ordner))
     return d, fehler
+
+
+def _einrichtung_pruefen(d, ordner):
+    """Feld 'einrichtung': Liste von {key, frage, art, standard, anlegen}.
+    Jeder Key muss auch in 'konfig' stehen; art muss bekannt sein."""
+    fehler = []
+    ein = d.get("einrichtung")
+    if ein is None:
+        return fehler
+    if not isinstance(ein, builtins.list):
+        return ["einrichtung muss eine Liste sein"]
+    konfig = d.get("konfig") or []
+    for i, e in enumerate(ein):
+        if not isinstance(e, dict):
+            fehler.append("einrichtung[%d] muss ein Objekt sein" % i)
+            continue
+        key = e.get("key")
+        if not isinstance(key, str) or not key.startswith("CLAU_"):
+            fehler.append("einrichtung[%d].key muss mit CLAU_ beginnen (ist %r)" % (i, key))
+        elif key not in konfig:
+            fehler.append("einrichtung-Key %s fehlt in konfig" % key)
+        art = e.get("art", "text")
+        if art not in ARTE:
+            fehler.append("einrichtung[%d].art unbekannt: %r (erlaubt: %s)" % (i, art, ", ".join(ARTE)))
+        if "anlegen" in e and not isinstance(e["anlegen"], bool):
+            fehler.append("einrichtung[%d].anlegen muss true/false sein" % i)
+    return fehler
+
+
+def _agent_pruefen(d, ordner):
+    """Feld 'agent': {harness, modell, arbeitsordner, auftrag}. auftrag (agent.md)
+    muss im Plugin-Ordner liegen (kein ../, kein absoluter Pfad)."""
+    fehler = []
+    a = d.get("agent")
+    if a is None:
+        return fehler
+    if not isinstance(a, dict):
+        return ["agent muss ein Objekt sein"]
+    harness = a.get("harness", "claude")
+    if harness != "claude":
+        fehler.append("agent.harness 'noch nicht unterstützt': nur 'claude' (ist %r)" % harness)
+    auftrag = a.get("auftrag")
+    if auftrag is not None:
+        if not isinstance(auftrag, str) or auftrag.startswith("/") or os.path.isabs(auftrag):
+            fehler.append("agent.auftrag muss ein relativer Pfad im Plugin-Ordner sein")
+        elif ".." in auftrag.split("/"):
+            fehler.append("agent.auftrag darf kein ../ enthalten")
+        elif not os.path.isfile(os.path.join(ordner, auftrag)):
+            fehler.append("agent.auftrag existiert nicht: %s" % auftrag)
+    arw = a.get("arbeitsordner")
+    if arw is not None and not isinstance(arw, str):
+        fehler.append("agent.arbeitsordner muss ein String sein")
+    return fehler
 
 
 def _lizenz_zeigen(ordner):
@@ -379,6 +551,228 @@ def remove(name, ja):
     return 0
 
 
+# ── einrichten ───────────────────────────────────────────────────────────────
+
+def _wert_bitten(d, aktuell, interaktiv):
+    """Fragwert für ein Einrichtungs-Feld. Liefert (wert, ok)."""
+    key, frage, art = d["key"], d.get("frage", d["key"]), d.get("art", "text")
+    std = d.get("standard", "")
+    if not interaktiv:
+        return (aktuell if aktuell != "" else std), True
+    hinweis = "[%s]: " % (aktuell if aktuell != "" else std)
+    if art == "geheim":
+        v = getpass.getpass("%s %s" % (frage, hinweis))
+    else:
+        v = input("%s %s" % (frage, hinweis)).strip()
+    if v == "":
+        v = aktuell if aktuell != "" else std
+    return v, True
+
+
+def _ordner_sichern(name, d, wert, interaktiv):
+    """ordner/datei: Pfad expandieren; muss existieren oder (anlegen) nach Rückfrage anlegen."""
+    wert = os.path.expanduser(wert)
+    if os.path.exists(wert):
+        return wert, True
+    if d.get("anlegen") and d.get("art") == "ordner":
+        if not interaktiv:
+            os.makedirs(wert, exist_ok=True)
+            return wert, True
+        a = input("Ordner %s existiert nicht — anlegen? [j/N]: " % wert).strip().lower()
+        if a in ("j", "ja", "y", "yes"):
+            os.makedirs(wert, exist_ok=True)
+            return wert, True
+        return wert, False
+    print("Fehler: %s existiert nicht: %s" % (d.get("art", "?"), wert), file=sys.stderr)
+    return wert, False
+
+
+def einrichten(name, setze, interaktiv):
+    """Einrichtungswerte abfragen/übernehmen und speichern. Rückgabe 0/1."""
+    p = _plugin(name)
+    if p is None:
+        print("Kein Plugin mit Namen '%s'." % name, file=sys.stderr)
+        return 1
+    defs = p.get("einrichtung") or []
+    setze_d = {}
+    for s in setze:
+        if "=" in s:
+            k, v = s.split("=", 1)
+            setze_d[k] = v
+    if not defs and not p.get("agent"):
+        print("Plugin '%s' hat kein einrichtung/agent-Feld — nichts zu konfigurieren." % name)
+        return 0
+    werte = {}
+    for d in defs:
+        key = d["key"]
+        if key in setze_d:
+            wert = setze_d[key]
+        else:
+            aktuell = _aktiver_wert(name, d)
+            wert, _ = _wert_bitten(d, aktuell, interaktiv)
+        if d.get("art") in ("ordner", "datei"):
+            wert, ok = _ordner_sichern(name, d, wert, interaktiv)
+            if not ok:
+                return 1
+        werte[key] = wert
+    # Fach-Agent: Modell + Effort (Nachtrag)
+    if p.get("agent"):
+        pre = "CLAU_%s_AGENT_" % name.upper()
+        for feld, std, frage in (("MODELL", "", "Modell für den Fach-Agenten"),
+                                 ("EFFORT", "medium", "Effort für den Fach-Agenten (low|medium|high)")):
+            key = pre + feld
+            if key in setze_d:
+                werte[key] = setze_d[key]
+            else:
+                aktuell = _conf_laden(name).get(key, "")
+                v, _ = _wert_bitten({"key": key, "frage": frage, "art": "text", "standard": std},
+                                    aktuell, interaktiv)
+                if feld == "EFFORT" and v not in EFFORTS:
+                    print("Effort muss low|medium|high sein (ist %r)." % v, file=sys.stderr)
+                    return 1
+                werte[key] = v
+    # speichern: geheim in eigene Datei, Rest in conf
+    for d in defs:
+        key = d["key"]
+        if d.get("art") == "geheim":
+            _geheim_schreiben(name, key, werte[key])
+    nicht_geheim = {k: v for k, v in werte.items() if not any(
+        e["key"] == k and e.get("art") == "geheim" for e in defs)}
+    _conf_schreiben(name, nicht_geheim)
+    print("Einrichtung gespeichert: %s" % _conf_pfad(name))
+    return 0
+
+
+# ── Fach-Agent: Befehlszeile bauen ───────────────────────────────────────────
+
+def _agent_modell(name, arg_modell):
+    """Priorität: -m > Plugin-conf CLAU_<NAME>_AGENT_MODELL > agent.modell > CLAU_MODEL (Umgebung)."""
+    if arg_modell:
+        return arg_modell
+    conf = _conf_laden(name)
+    if conf.get("CLAU_%s_AGENT_MODELL" % name.upper()):
+        return conf["CLAU_%s_AGENT_MODELL" % name.upper()]
+    p = _plugin(name)
+    a = (p.get("agent") or {}) if p else {}
+    if a.get("modell"):
+        return a["modell"]
+    return os.environ.get("CLAU_MODEL", "")
+
+
+def _agent_befehl(name, arg_modell, harness):
+    """Baut die Befehlszeile für den Fach-Agenten. Liefert (cd_ordner, [claude-args])."""
+    p = _plugin(name)
+    if p is None:
+        return None, None
+    a = p.get("agent") or {}
+    if (a.get("harness", "claude") != "claude") or (harness and harness != "claude"):
+        return None, "Fehler: Harness nur 'claude' unterstützt (ist %r)." % (harness or a.get("harness", "claude"))
+    conf = _conf_laden(name)
+    modell = _agent_modell(name, arg_modell)
+    effort = conf.get("CLAU_%s_AGENT_EFFORT" % name.upper(), "medium")
+    # Arbeitsordner: agent.arbeitsordner = Name eines Konfig-Schlüssels, dessen Wert der Pfad ist
+    ref = a.get("arbeitsordner", "")
+    arw = conf.get(ref, "") if ref else ""
+    arw = os.path.expanduser(arw) or "."
+    # nur dieses Plugin als MCP-Server (Schalter erzwungen, Werte aus conf)
+    pairs = [p["schalter"] + "=1"]
+    for k, v in conf.items():
+        if k != "AKTIV" and v != "":
+            pairs.append("%s=%s" % (k, v))
+    srv = _server_json_erzwungen(name, pairs)
+    cfg = tempfile.NamedTemporaryFile("w", prefix="clau-agent-mcp-", suffix=".json", delete=False)
+    json.dump({"mcpServers": {name: srv}}, cfg, ensure_ascii=False)
+    cfg.close()
+    args = ["claude", "--mcp-config", cfg.name, "--strict-mcp-config"]
+    auftrag = a.get("auftrag")
+    if auftrag:
+        args += ["--append-system-prompt-file", os.path.join(p["ordner"], auftrag)]
+    if modell:
+        args += ["--model", modell]
+    args += ["--effort", effort]
+    return arw, args
+
+
+def _server_json_erzwungen(name, pairs):
+    """Server-JSON für ein Plugin, unabhängig vom Schalter (für den Fach-Agenten)."""
+    w = werte(pairs)
+    for p in finden():
+        if p["name"] != name:
+            continue
+        if not os.path.isfile(p["skript"]):
+            return None
+        env = {k: w[k] for k in p["konfig"] if w.get(k)}
+        env["PYTHONPATH"] = CLAU_DIR + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        return {"type": "stdio",
+                "command": os.environ.get("CLAU_PYTHON_EXE") or "python3",
+                "args": [p["skript"]], "env": env}
+    return None
+
+
+def agent(name, arg_modell, harness, trocken, argv=False):
+    arw, args = _agent_befehl(name, arg_modell, harness)
+    if isinstance(args, str):  # Fehlermeldung, keine Befehlsliste
+        print(args, file=sys.stderr)
+        return 1
+    if args is None:  # Plugin nicht gefunden
+        print("Fehler: kein Plugin '%s'." % name, file=sys.stderr)
+        return 1
+    if trocken:
+        print("cd %s && %s" % (shlex.quote(arw), " ".join(shlex.quote(x) for x in args)))
+        return 0
+    if argv:
+        # Für clau.sh: Arbeitsordner und Argumente je eine Zeile (kein eval nötig)
+        if any("\n" in x for x in [arw] + args):
+            print("Fehler: Zeilenumbruch in Pfad/Argument.", file=sys.stderr)
+            return 1
+        print(arw)
+        for x in args:
+            print(x)
+        return 0
+    return None  # nicht trocken → clau.sh übernimmt die Ausführung
+
+
+def _args_einrichten(arg):
+    """einrichten NAME [--setze K=V ...] zerlegen → (name, [setze])."""
+    setze = []
+    rest = []
+    i = 0
+    while i < len(arg):
+        if arg[i] == "--setze":
+            i += 1
+            if i < len(arg):
+                setze.append(arg[i])
+        else:
+            rest.append(arg[i])
+        i += 1
+    name = rest[0] if rest else None
+    return name, setze
+
+
+def _args_agent(arg):
+    """agent NAME [-m MODELL] [--harness H] [--trocken|--argv] zerlegen."""
+    name, modell, harness, trocken = None, None, None, False
+    if "--argv" in arg:
+        trocken = "argv"
+    i = 0
+    while i < len(arg):
+        a = arg[i]
+        if a == "-m":
+            i += 1
+            modell = arg[i] if i < len(arg) else None
+        elif a == "--harness":
+            i += 1
+            harness = arg[i] if i < len(arg) else None
+        elif a == "--trocken":
+            trocken = True
+        elif a == "--argv":
+            pass
+        elif not a.startswith("-") and name is None:
+            name = a
+        i += 1
+    return name, modell, harness, trocken
+
+
 def _args_add(arg):
     """add QUELLE [NAME] [--yes] zerlegen → (quelle, name, ja)."""
     ja = "--yes" in arg
@@ -396,6 +790,8 @@ if __name__ == "__main__":
         list()
     elif cmd == "konfig" and args:
         konfig(args[0])
+    elif cmd == "dienst" and args:
+        dienst(args[0])
     elif cmd == "server" and args:
         server(args[0], args[1:])
     elif cmd == "repo-list":
@@ -415,6 +811,30 @@ if __name__ == "__main__":
             print("remove erwartet: <name> [--yes]", file=sys.stderr)
             sys.exit(1)
         sys.exit(remove(rest[0], ja))
+    elif cmd == "einrichten":
+        name, setze = _args_einrichten(args)
+        if not name:
+            print("einrichten erwartet: <name> [--setze KEY=WERT ...]", file=sys.stderr)
+            sys.exit(1)
+        interaktiv = sys.stdin.isatty() and not setze
+        sys.exit(einrichten(name, setze, interaktiv))
+    elif cmd == "agent":
+        name, modell, harness, trocken = _args_agent(args)
+        if not name:
+            print("agent erwartet: <name> [-m MODELL] [--harness claude] [--trocken]", file=sys.stderr)
+            sys.exit(1)
+        r = agent(name, modell, harness, trocken is True, argv=(trocken == "argv"))
+        sys.exit(0 if r is None else r)
+    elif cmd == "aktiv":
+        if not args:
+            print("aktiv erwartet: <name>", file=sys.stderr)
+            sys.exit(1)
+        print(aktiv(args[0]))
+    elif cmd == "setze-aktiv":
+        if len(args) < 2:
+            print("setze-aktiv erwartet: <name> <0|1>", file=sys.stderr)
+            sys.exit(1)
+        setze_aktiv(args[0], args[1])
     else:
         print("Unbekannter Befehl: %s" % cmd, file=sys.stderr)
         sys.exit(1)

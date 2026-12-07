@@ -24,6 +24,39 @@ Jedes Plugin ist ein Ordner `plugins/<name>/` und **in sich geschlossen**, damit
 
 Zusätzlich `gitea` (`gitea_mcp.py`) ohne `plugin.json` — wird über `CLAU_GITEA` geschaltet, siehe README.
 
+## Einrichtung & Fach-Agent (optional)
+Zwei optionale Felder in `plugin.json` machen ein Plugin einrichtbar und geben ihm einen eigenen Fach-Agenten.
+
+**`einrichtung`** — Liste von Fragen, die beim Aktivieren (oder über `clau --plugin-setup <name>`) gestellt werden:
+```
+"einrichtung": [
+  { "key": "CLAU_KICAD_DIR",  "frage": "KiCad-Projektordner", "art": "ordner", "standard": "~/kicad" },
+  { "key": "CLAU_KICAD_LIB",  "frage": "Eigene Bibliothek",   "art": "ordner", "standard": "~/kicad/bibliothek", "anlegen": true },
+  { "key": "CLAU_KICAD_STDLIB", "frage": "Standardbibliotheken (nur lesen)", "art": "ordner", "standard": "/usr/share/kicad/symbols" }
+]
+```
+- `key`: muss mit `CLAU_` beginnen **und** in `konfig` stehen (wird von `vertrag_pruefen` erzwungen).
+- `art`: `ordner` (Pfad, `~` wird expandiert; muss existieren oder bei `anlegen: true` nach Rückfrage angelegt werden), `datei`, `text`, `janein` (`0`/`1`), `geheim`.
+- `geheim`: wird **nur** in einer eigenen Datei mit Rechten 600 unter `~/.config/clau/plugins/<name>.<key>` gespeichert — nie in der Plugin-conf, nie in der Umgebung, nie in Ausgaben.
+- Alle übrigen Werte landen in `~/.config/clau/plugins/<name>.conf` (KEY=WERT, 600). Diese Datei wird von `plugins.py server` zusätzlich gelesen (Rangfolge: Umgebung > `.clau.conf` > Plugin-conf), daher muss `save_config` keine Plugin-Variable kennen.
+- Interaktiv: Standardwerte in `[ ]`, Enter übernimmt. Nicht-interaktiv: `clau --plugin-setup <name> --setze KEY=WERT …`.
+
+**`agent`** — Fach-Agent, der gezielt Projekte/Bibliotheken des Plugin-Bereichs bearbeitet:
+```
+"agent": { "harness": "claude", "modell": "", "arbeitsordner": "CLAU_KICAD_DIR", "auftrag": "agent.md" }
+```
+- `harness`: vorerst nur `claude` (andere → „noch nicht unterstützt“).
+- `arbeitsordner`: Name eines Konfig-Schlüssels, dessen Wert der Arbeitsordner ist (z. B. `CLAU_KICAD_DIR`).
+- `auftrag`: Datei im Plugin-Ordner (z. B. `agent.md`) = System-Prompt-Zusatz, wird per `--append-system-prompt-file` angehängt.
+- Start: `clau --plugin-agent <name> [-m MODELL] [--harness claude]` bzw. Menü-Taste `a) Fach-Agent starten`.
+  Die Sitzung läuft im Arbeitsordner mit **nur diesem Plugin** als MCP-Server.
+- Modell-Priorität: `-m` > Plugin-conf `CLAU_<NAME>_AGENT_MODELL` > `agent.modell` > aktuelles clau-Modell.
+  `owl:<id>` läuft über den bestehenden owl_proxy-Weg (wie `clau -m owl:<id>`).
+- Bei der Einrichtung wird zusätzlich nach **Modell** und **Effort** (`low`/`medium`/`high`, Standard `medium`) für den Fach-Agenten gefragt.
+
+**Ein/Aus ist dauerhaft und global:** Der Zustand liegt in `~/.config/clau/plugins/<name>.conf` (`AKTIV=1`) und bleibt über Neustarts erhalten. Plugins mit `dienst` bekommen beim Einschalten eine systemd-Benutzerunit (`systemctl --user enable --now`), beim Ausschalten disable/stop. `.clau.conf` im Verzeichnis darf weiterhin übersteuern. Deinstallieren bleibt `clau --plugin-remove` (stoppt vorher den Dienst).
+
+
 ## Plugin als eigenes Repo
 Ein Plugin kann in einem eigenen Git-Repo leben und wird dann **pro Benutzer** installiert — ohne das
 Hauptrepo anzufassen. Eingebaute Plugins in `plugins/` bleiben unberührt; ein Benutzer-Plugin liegt in
