@@ -41,7 +41,9 @@ Methoden:
 - `chat(payload, stream)` — `stream=False` liefert ein `dict` (OpenAI-Antwort);
   `stream=True` einen Iterator von Bytes (SSE-Zeilen, **Byte-genau** durchgereicht).
 - `gesundheit() -> dict` — mindestens `{status, detail}`; `status`: ok | fehler | offline.
-- `medien(endpunkt, body, content_type)` — Platzhalter, wirft `NotImplementedError` (Phase 2).
+- `medien(endpunkt, body, content_type) -> (status, content_type, daten)` —
+  Medien-Aufruf (Phase 2). Body und Content-Type (samt boundary) werden unverändert
+  an den Upstream gereicht; Status/Typ/Bytes kommen 1:1 zurück, auch bei 4xx/5xx.
 
 Konkrete Anbieter:
 
@@ -95,6 +97,12 @@ ThreadingHTTPServer auf `127.0.0.1:${CLAU_GATEWAY_PORT:-7377}` (bindet nur Loopb
 |----------|-----------|
 | `GET /v1/models` | vereinigte Liste: `id`, `name`, `owned_by` (Anbieter), `context_window` |
 | `POST /v1/chat/completions` | stream + nicht-stream; Upstream-Fehler mit Status + JSON durchgereicht |
+| `POST /v1/images/generations` | Bild (Fähigkeit `bild`) |
+| `POST /v1/audio/speech` | Sprachausgabe TTS (`tts`) |
+| `POST /v1/audio/transcriptions` | Spracherkennung STT (`stt`) |
+| `POST /v1/audio/translations` | Übersetzung STT (`stt`) |
+| `POST /v1/embeddings` | Embeddings (`embeddings`) |
+| `POST /v1/video/generations` | Video (`video`) |
 | `GET /health` | `{status: ok, anbieter: n}` |
 
 Optionaler lokaler Schutz: `CLAU_GATEWAY_TOKEN` (Header `Authorization: Bearer …`).
@@ -104,6 +112,49 @@ Steuerung:
 ```
 clau --gateway start | stop | status     # Daemon (PID-Datei unter ${XDG_RUNTIME_DIR:-/tmp})
 python3 clau_gateway.py run              # im Vordergrund (Tests/Handbetrieb)
+```
+
+## Medien (Phase 2)
+
+Das Gateway leitet die OpenAI-Medien-Endpunkte weiter (Pfade aus `MEDIEN` in
+`anbieter/basis.py`, jeweils mit `/v1`-Präfix). Der Request-Body wird **unverändert**
+an den aufgelösten Anbieter gereicht — JSON bleibt JSON, multipart bleibt multipart
+(inklusive `Content-Type` samt boundary). Die Antwort kommt 1:1 zurück: Status,
+`Content-Type`, Bytes und `Content-Length`. Auch Upstream-Fehler (4xx/5xx) werden
+mit ihrem Status durchgereicht, nicht verschluckt.
+
+- **Modell-ID**: bei JSON aus `body["model"]`, bei multipart aus dem Formularfeld
+  `model`. Wird die Auflösung einen anderen Upstream-Namen liefern, ersetzt das
+  Gateway ihn bei JSON in `model`. Bei multipart wird nur ersetzt, wenn der neue
+  Name **gleich lang** ist (sonst bliebe der multipart-Body ungültig) — andernfalls
+  geht der Body unverändert durch und der Upstream sieht den Gateway-Namen.
+- **Fähigkeit**: kann der aufgelöste Anbieter die Endpunkt-Fähigkeit nicht
+  (`bild`/`tts`/`stt`/`embeddings`/`video`), antwortet das Gateway mit
+  `400 {"error":{"message":"Anbieter X kann <fähigkeit> nicht"}}`.
+- **Upload-Limit**: `CLAU_GATEWAY_MAX_UPLOAD` (Standard 100 MB) — größer wird mit
+  `413` abgewiesen. Antwort-Limit auf Anbieterseite: 200 MB, Zeitlimit 600 s.
+
+Beispiele gegen `127.0.0.1:7377` (ggf. mit `Authorization: Bearer …`):
+
+```bash
+# Bild (JSON)
+curl -s http://127.0.0.1:7377/v1/images/generations \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qq","prompt":"eine Katze","n":1}'
+
+# TTS (JSON → Audio-Bytes, z. B. mp3)
+curl -s http://127.0.0.1:7377/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qq","input":"Hallo","voice":"alloy"}' -o out.mp3
+
+# STT (multipart: Datei + model)
+curl -s http://127.0.0.1:7377/v1/audio/transcriptions \
+  -F 'model=qq' -F 'file=@aufnahme.wav' -F 'language=de'
+
+# Embeddings (JSON)
+curl -s http://127.0.0.1:7377/v1/embeddings \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"qq","input":"hallo welt"}'
 ```
 
 ## owl_proxy-Anbindung (umschaltbar, Standard AUS)
@@ -165,10 +216,10 @@ Regeln:
 
 ## Phasenplan
 
-- **Phase 1:** Grundgerüst — Vertrag, generischer OpenAI-Anbieter, QuiteQue,
-  Register mit Übernahme, Gateway, owl_proxy-Schalter, Tests.
-- **Phase 2:** Medien (Bild/Audio/Video/Embeddings) — `medien()` wird implementiert.
-- **Phase 3 (hier):** Katalog aus OpenClaw + `clau --anbieter` (anmelden/testen/
+- **Phase 1 (erledigt):** Grundgerüst + Text — Vertrag, generischer OpenAI-Anbieter,
+  QuiteQue, Register mit Übernahme, Gateway, owl_proxy-Schalter, Tests.
+- **Phase 2 (erledigt):** Medien (Bild/Audio/Video/Embeddings) — `medien()`, Gateway-Routen, Tests.
+- **Phase 3 (erledigt):** Katalog aus OpenClaw + `clau --anbieter` (anmelden/testen/
   entfernen/liste/katalog) für OpenAI-kompatible Anbieter per API-Key.
 - **Phase 4:** Abo-Anmeldungen (`abo_oauth`/`abo_cli`) — **4b**; weitere API-Stile
   (`anthropic`/`google`/`eigen`).

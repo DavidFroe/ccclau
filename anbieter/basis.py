@@ -10,7 +10,8 @@ Methoden:
     chat(payload, stream) -> dict  (stream=False)
                             Iterator von Bytes = SSE-Zeilen (stream=True, unverändert)
     gesundheit()         -> dict      (status, detail, ...)
-    medien(endpunkt, body, content_type) -> NotImplemented (Phase 2)
+    medien(endpunkt, body, content_type)
+                            -> (status:int, content_type:str, daten:bytes)
 """
 
 # Mögliche Werte für art
@@ -18,6 +19,18 @@ ARTEN = ("api_key", "abo_oauth", "abo_cli", "lokal", "quiteque")
 
 # Mögliche Fähigkeiten (Menge pro Anbieter)
 FAEHIGKEITEN = ("text", "stream", "tools", "bild", "tts", "stt", "video", "embeddings", "rerank")
+
+# Medien-Endpunkte (relativ zur Basis …/v1) → benötigte Fähigkeit.
+# Das Gateway legt daraus die POST-Routen an; die Fähigkeit entscheidet,
+# ob ein Anbieter den Endpunkt bedienen kann.
+MEDIEN = {
+    "/images/generations": "bild",
+    "/audio/speech": "tts",
+    "/audio/transcriptions": "stt",
+    "/audio/translations": "stt",
+    "/embeddings": "embeddings",
+    "/video/generations": "video",
+}
 
 
 class Anbieter:
@@ -52,7 +65,16 @@ class Anbieter:
 
     # ── Phase 2 ──────────────────────────────────────────────────────────
     def medien(self, endpunkt, body, content_type):
-        """Medien-Aufruf (Bild/Audio/Video/Embeddings). Kommt in Phase 2."""
+        """Medien-Aufruf (Bild/Audio/Video/Embeddings).
+
+        endpunkt:      Pfad aus MEDIEN (relativ zur Basis, z. B. "/images/generations")
+        body:          Request-Body unverändert (JSON-Bytes oder multipart)
+        content_type:  Content-Type des Requests (samt boundary bei multipart)
+
+        -> (status:int, content_type:str, daten:bytes)
+        Auch Fehler-Status (4xx/5xx) werden als Wert zurückgegeben, nicht
+        als Exception — das Gateway leitet Status/Typ/Bytes 1:1 weiter.
+        """
         raise NotImplementedError
 
     def __repr__(self):

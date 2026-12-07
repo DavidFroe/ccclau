@@ -21,6 +21,7 @@ Aufruf:
 import hmac
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -31,10 +32,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from anbieter import NetzFehler, Register, UpstreamFehler  # noqa: E402
+from anbieter.basis import MEDIEN  # noqa: E402
 
 PORT = int(os.environ.get("CLAU_GATEWAY_PORT", "7377"))
 HOST = "127.0.0.1"
 TOKEN = os.environ.get("CLAU_GATEWAY_TOKEN", "")
+MAX_UPLOAD = int(os.environ.get("CLAU_GATEWAY_MAX_UPLOAD", 100 * 1024 * 1024))
+
+# POST-Routen für Medien: Pfad (mit und ohne /v1) → (relativer Endpunkt, Fähigkeit)
+MEDIEN_PFAD = {}
+for _p, _f in MEDIEN.items():
+    MEDIEN_PFAD["/v1" + _p] = (_p, _f)
+    MEDIEN_PFAD[_p] = (_p, _f)
 PID_FILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"clau_gateway_{PORT}.pid")
 LOG_DIR = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
 LOG_FILE = os.path.join(LOG_DIR, "clau", f"gateway_{PORT}.log")
@@ -80,9 +89,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._auth_ok():
             return self._verboten()
+        if self.path in MEDIEN_PFAD:
+            endpunkt, faehigkeit = MEDIEN_PFAD[self.path]
+            return self._medien(endpunkt, faehigkeit)
         if self.path not in ("/v1/chat/completions", "/chat/completions"):
             return self._json(404, {"error": {"message": "unbekannter Pfad", "type": "not_found"}})
-        laenge = int(self.headers.get("Content-Length", 0))
+        laenge = self._laenge()
+        if laenge is None:
+            return self._json(400, {"error": {"message": "Content-Length fehlt/ungültig", "type": "invalid_request"}})
+        if laenge > MAX_UPLOAD:
+            return self._json(413, {"error": {"message": "Anfrage zu groß", "type": "too_large"}})
         try:
             payload = json.loads(self.rfile.read(laenge).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
@@ -119,7 +135,92 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(zeile)
             self.wfile.flush()
 
-    # ── Server ────────────────────────────────────────────────────────────
+    def _laenge(self):
+        """Content-Length als nicht-negative Zahl, sonst None (kein Lesen bis EOF)."""
+        try:
+            n = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return None
+        return n if n >= 0 else None
+
+    # ── POST Medien (Bild/Audio/Video/Embeddings) ─────────────────────────
+    def _medien(self, endpunkt, faehigkeit):
+        laenge = self._laenge()
+        if laenge is None:
+            return self._json(400, {"error": {"message": "Content-Length fehlt/ungültig", "type": "invalid_request"}})
+        if laenge > MAX_UPLOAD:
+            return self._json(413, {"error": {"message": "Upload zu groß", "type": "too_large"}})
+        body = self.rfile.read(laenge)
+        ct = self.headers.get("Content-Type", "") or ""
+        ist_json = ct.lower().startswith("application/json")
+        if ist_json:
+            try:
+                payload = json.loads(body.decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return self._json(400, {"error": {"message": "ungültiges JSON", "type": "invalid_request"}})
+            modell = payload.get("model", "")
+        else:
+            modell, m_start, m_end = _model_multipart(body, ct)
+            if modell is None:
+                return self._json(400, {"error": {"message": "Feld 'model' fehlt", "type": "invalid_request"}})
+        try:
+            anbieter, upstream = self.register.auflösen(modell)
+        except KeyError as e:
+            return self._json(400, {"error": {"message": str(e), "type": "unknown_model"}})
+        if faehigkeit not in anbieter.faehigkeiten:
+            return self._json(400, {"error": {"message": f"Anbieter {anbieter.name} kann {faehigkeit} nicht", "type": "capability"}})
+        # Upstream-Modellname einsetzen
+        if ist_json:
+            payload["model"] = upstream
+            body = json.dumps(payload).encode("utf-8")
+        elif len(upstream) == len(modell):
+            body = body[:m_start] + upstream.encode("utf-8") + body[m_end:]
+        # multipart mit anderer Länge: unverändert lassen (siehe docs/ANBIETER.md)
+        try:
+            status, ant_ct, daten = anbieter.medien(endpunkt, body, ct)
+        except NetzFehler as e:
+            return self._json(502, {"error": {"message": f"Upstream nicht erreichbar: {e.detail}", "type": "upstream"}})
+        except Exception as e:  # defensive: nie ohne Antwort abbrechen
+            return self._json(500, {"error": {"message": str(e), "type": "gateway"}})
+        # 1:1 weitergeben (Status, Content-Type, Bytes, Content-Length)
+        self.send_response(status)
+        self.send_header("Content-Type", ant_ct or "application/octet-stream")
+        self.send_header("Content-Length", str(len(daten)))
+        self.end_headers()
+        self.wfile.write(daten)
+
+def _model_multipart(body, content_type):
+    """Nur das Formularfeld 'model' aus einem multipart-Body herauslesen.
+
+    -> (wert:str|None, start:int, end:int). start/end markieren den Wert im
+    Body, damit der Upstream-Name bei gleicher Länge an Ort und Stelle ersetzt
+    werden kann. Kein cgi/email — ein kleiner gezielter Parser für genau dieses
+    eine Feld.
+    """
+    m = re.search(r"boundary=(\"[^\"]+\"|[^;]+)", content_type)
+    if not m:
+        return None, 0, 0
+    boundary = m.group(1).strip().strip('"')
+    trenner = ("--" + boundary).encode("utf-8")
+    pos = 0
+    for teil in body.split(trenner):
+        teil_start = pos
+        pos += len(teil) + len(trenner)
+        kopf, sep, inhalt = teil.partition(b"\r\n\r\n")
+        if not sep or b"content-disposition" not in kopf.lower():
+            continue
+        if not re.search(rb'(?i)\bname="model"', kopf):
+            continue
+        start = teil_start + len(kopf) + len(sep)
+        ende = teil_start + len(teil)
+        # abschließendes CRLF vor dem nächsten Trenner gehört nicht zum Wert
+        if body[ende - 2:ende] == b"\r\n":
+            ende -= 2
+        return body[start:ende].decode("utf-8", "replace").strip(), start, ende
+    return None, 0, 0
+
+
+# ── Server ────────────────────────────────────────────────────────────────
 class Gateway(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True

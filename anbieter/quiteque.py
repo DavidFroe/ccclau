@@ -29,7 +29,8 @@ class QuiteQue(OpenAIKompatibel):
             base_url += "/v1"
         super().__init__(id, name, base_url, key=key, modelle=modelle,
                          timeout=timeout, ctx=ctx, art="quiteque",
-                         faehigkeiten=("text", "stream", "tools"))
+                         faehigkeiten=("text", "stream", "tools",
+                                       "bild", "tts", "stt", "embeddings", "video"))
         self._cache = None
 
     def _header(self):

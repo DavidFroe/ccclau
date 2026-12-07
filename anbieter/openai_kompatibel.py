@@ -15,6 +15,10 @@ from .basis import Anbieter
 CHAT_PFAD = "/chat/completions"
 MODELL_PFAD = "/models"
 
+# Medien: Zeitlimit pro Aufruf und Obergrenze für die Antwortgröße.
+MEDIEN_TIMEOUT = 600            # Sekunden
+MEDIEN_ANTWORT_MAX = 200 * 1024 * 1024   # 200 MB
+
 
 class UpstreamFehler(Exception):
     """Der Upstream hat mit einem Fehler-Status geantwortet.
@@ -121,7 +125,34 @@ class OpenAIKompatibel(Anbieter):
 
     # ── Phase 2 ──────────────────────────────────────────────────────────
     def medien(self, endpunkt, body, content_type):
-        raise NotImplementedError("Medien kommen in Phase 2")
+        """Medien-Aufruf: POST base_url + endpunkt mit dem Body unverändert.
+
+        Der Content-Type wird samt boundary durchgereicht (auch multipart).
+        Antwort (Status, Content-Type, Bytes) wird 1:1 zurückgegeben — auch
+        bei 4xx/5xx als Wert, nicht als Exception. Netzfehler werfen NetzFehler.
+        """
+        h = self._header()
+        h["Content-Type"] = content_type
+        req = urllib.request.Request(self.base_url + endpunkt, data=body,
+                                     headers=h, method="POST")
+        try:
+            resp = urllib.request.urlopen(req, timeout=MEDIEN_TIMEOUT)
+        except urllib.error.HTTPError as e:
+            try:
+                daten = e.read()
+            except Exception:
+                daten = b""
+            return (e.code, e.headers.get("Content-Type", "") or "", daten)
+        except (urllib.error.URLError, OSError) as e:
+            raise NetzFehler(str(getattr(e, "reason", e))) from None
+        try:
+            ok, daten = _begrenzt_lesen(resp, MEDIEN_ANTWORT_MAX)
+            ct = resp.headers.get("Content-Type", "") or ""
+            if not ok:
+                return (502, "text/plain", "Antwort zu groß (über 200 MB)".encode("utf-8"))
+            return (resp.status, ct, daten)
+        finally:
+            resp.close()
 
 
 def _lesen_fehler(err):
@@ -146,3 +177,20 @@ def _zeilen(resp):
             yield zeile
     finally:
         resp.close()
+
+
+def _begrenzt_lesen(resp, max_bytes):
+    """Bytes lesen, aber nie mehr als max_bytes + 1.
+
+    -> (ok:bool, daten:bytes). ok=False, wenn die Grenze überschritten wurde
+    (in dem Fall werden max_bytes+1 zurückgegeben, um es erkennbar zu machen).
+    """
+    buf = bytearray()
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+        buf += chunk
+        if len(buf) > max_bytes:
+            return False, bytes(buf[:max_bytes + 1])
+    return True, bytes(buf)
