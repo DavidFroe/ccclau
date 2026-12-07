@@ -4,14 +4,14 @@
 - **Was:** 7 Subagenten-Markdowns aus VoltAgent/awesome-claude-code-subagents
   (surgeon-reviewer, code-reviewer, debugger, test-automator, refactoring-specialist, fullstack-developer, research-analyst).
 - **Quelle:** https://github.com/VoltAgent/awesome-claude-code-subagents, Commit ed74d11 (flacher Klon, 2026-11-20), `categories/…`
-- **Lizenz:** MIT (Copyright 2025 VoltAgent), `subagenten/vorlagen/LICENSE-VoltAgent-MIT`.
-- **Zielpfad:** `subagenten/vorlagen/subagent_*.md`, Prüfsummen in `subagenten/vorlagen/SHA256SUMS`.
+- **Lizenz:** MIT (Copyright 2025 VoltAgent), `subagenten/vorlagen/voltagent/LICENSE`.
+- **Zielpfad:** `subagenten/vorlagen/voltagent/subagent_*.md`, Prüfsummen in `subagenten/vorlagen/voltagent/SHA256SUMS-UPSTREAM`.
 - **Zweck:** Vorrat an Entwicklungs-Subagenten für das T-002-Menü (Taste `s`).
 - **Rückbau:** `rm -r subagenten/vorlagen`.
-- **Angepasst (2026-11-20):** context-manager-/JSON-Protokoll und Agentenverweise entfernt, `model: inherit`, Reviewer ohne Write/Edit, ccclau-Regeln + Abgabe angehängt. Original-Prüfsummen: `SHA256SUMS-UPSTREAM`. Übersicht: `subagenten/vorlagen/README.md`.
+- **Angepasst (2026-11-20):** context-manager-/JSON-Protokoll und Agentenverweise entfernt, `model: inherit`, Reviewer ohne Write/Edit, ccclau-Regeln + Abgabe angehängt. Original-Prüfsummen: `SHA256SUMS-UPSTREAM`. Übersicht: `subagenten/vorlagen/voltagent/README.md`.
 
 ## 2026-11-20 — Qwen-Code-Lizenz
-- `LICENSE` von https://github.com/QwenLM/qwen-code (Apache-2.0) abgelegt als `subagenten/vorlagen/LICENSE-QwenCode-Apache-2.0`.
+- Apache-2.0-Lizenz von https://github.com/QwenLM/qwen-code nur gelesen, nicht übernommen.
   Qwen-Code-Prompt (`packages/core/src/core/prompts.ts`, 93 KB) nur gelesen, nicht übernommen.
 
 ## Nur gelesen, NICHT ins Repo übernommen

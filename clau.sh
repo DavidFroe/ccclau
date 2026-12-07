@@ -3589,6 +3589,8 @@ Verwendung (interaktiv):
   clau --setup-endpoints          QuiteQue-Adresse einrichten (gespeichert in ~/.config/clau/clau.conf)
   clau --doctor                   Claude Code prüfen (claude doctor)
   clau --claude-update            Claude Code aktualisieren (claude update)
+  clau --sudo                     sudo-Sitzung umschalten (Passwort einmal pro Session, CLAU_SUDO/CLAU_SUDO_MIN)
+  clau --lang <code>              Sprache der Menüs/Hilfe (de, en, fr, es … siehe locales/; auto = Konsole)
 
 Nicht-interaktiv (auch von der GUI genutzt):
   clau --sessions-json [here|all] Eine JSON-Zeile pro Session (Name, Modell, Tokens, Ordner)
@@ -3664,6 +3666,14 @@ Git-Helfer (aktuelles Repo):
 
 Git-Helfer (Repo aus GitHub via SSH):
   clau --git-down NAME            Klont git@github.com:DavidFroe/NAME.git ins aktuelle Verzeichnis
+
+Delegation / Overlord (Aufträge an andere Rechner):
+  clau --delegate <start|status|result|wait|more|stop|list> ...
+                                  Aufgabe delegieren & verfolgen (clau_delegate.py)
+  clau --overlord <add|list|remove|test|authline|run|status-all> ...
+                                  Overlord-Zielrechner verwalten; ohne Subbefehl = Overlord-Sitzung
+  clau --overlord-agent <befehl> '<json>'
+                                  Gegenstelle auf dem Zielrechner (overlord.py agent)
 
 Model-Mappings:
   Claude Code (agentisch):  1=haiku(4.5)  2=sonnet(5)  3=opus(5.5)  4=fable(5)

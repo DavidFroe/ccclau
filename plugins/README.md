@@ -10,8 +10,19 @@ Jedes Plugin ist ein Ordner `plugins/<name>/` und **in sich geschlossen**, damit
 - Ausgaben, die fremden Text enthalten, stehen in `<untrusted_data>…</untrusted_data>`; Plugins schreiben nichts ohne ausdrückliche Freigabe.
 - `plugins.py` lässt nur Skripte im Plugin-Ordner (oder direkt in der Repo-Wurzel) zu.
 
-## Vorhanden
-`brain` (Wiki-Suche), `kicad` (nur lesen), `paperless`, `matlab`, `picogk`, `solidcraft` (+ `gitea_mcp.py` ohne `plugin.json`).
+## Vorhanden (eingebaut)
+
+| Plugin | Titel | Schalter |
+|---|---|---|
+| `admin` | Admin (Diagnose + Wissensbasis, nur lesen/beraten) | `CLAU_ADMIN` |
+| `brain` | Second Brain (Wiki-Stichwortsuche) | `CLAU_BRAIN` |
+| `kicad` | KiCad (nur lesen: Projekte, ERC/DRC, Stückliste, Export) | `CLAU_KICAD` |
+| `matlab` | MATLAB (Windows-VM, nur owl-Modelle) | `CLAU_MATLAB` |
+| `paperless` | Paperless (Dokumente suchen/lesen) | `CLAU_PAPERLESS` |
+| `picogk` | PicoGK Voxel-CAD (Docker, nur owl-Modelle) | `CLAU_PICOGK` |
+| `solidcraft` | SolidCraft-CAD (Brücke :8311, nur owl-Modelle) | `CLAU_SOLIDCRAFT` |
+
+Zusätzlich `gitea` (`gitea_mcp.py`) ohne `plugin.json` — wird über `CLAU_GITEA` geschaltet, siehe README.
 
 ## Plugin als eigenes Repo
 Ein Plugin kann in einem eigenen Git-Repo leben und wird dann **pro Benutzer** installiert — ohne das

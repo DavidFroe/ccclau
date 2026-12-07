@@ -817,6 +817,44 @@ Original-PDF (Paperless). Nur Lesen — das Wiki wird nicht verändert. Jeder Au
 eingewickelt, damit Anweisungen darin nicht als Anweisung ankommen. Relevante Variablen: `CLAU_BRAIN_MODEL` (Compiler),
 `CLAU_BRAIN_EMBED_MODEL`, `CLAU_BRAIN_TIMEOUT` (Standard 300 s, mit Wiederholung bei Timeout).
 
+## Plugins (eingebaut und aus eigenen Repos)
+
+Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`
+(`name`, `titel`, `schalter` `CLAU_*`, `mcp`, `konfig`, `dienst`) und einem MCP-Skript;
+ein/aus pro Schalter, Standard aus. Eingebaut: `admin`, `brain`, `kicad`, `matlab`,
+`paperless`, `picogk`, `solidcraft` (plus `gitea` ohne `plugin.json`).
+
+Seit Kurzem können Plugins auch **eigene Repos** sein und werden dann **pro Benutzer**
+installiert, ohne das Hauptrepo anzufassen (Benutzer-Ort `~/.local/share/clau/plugins/`):
+
+```
+clau --plugin-add <git-url oder Pfad> [name] [--yes]   klonen, Vertrag prüfen, installieren
+clau --plugin-list              alle Plugins: Ort, Schalter, an/aus, Herkunft+Commit
+clau --plugin-update [name]     git pull --ff-only, Vertrag danach erneut geprüft
+clau --plugin-remove <name>     nur Benutzer-Plugins, mit Bestätigung
+```
+
+Beispiel: das KiCad-Plugin lebt inzwischen im eigenen Repo `clau-plugin-kicad`.
+Vertrag, Aufbau und Details: `plugins/README.md`.
+
+## Systemstatus (`clau --systemstatus`)
+
+`systemstatus.py` misst die Spezifikation dieses Rechners (CPU-Flags, RAM, Befehle,
+Docker, KVM, WireGuard, QuiteQue-Erreichbarkeit) rein lesend und speichert sie in
+`~/.config/clau/system.json` (Rechte 600). `anforderungen.json` ordnet jeder
+Harness/Plugin die nötigen Merkmale zu, damit „abhängig" erkannt werden kann.
+Details (Merkmale, Befehle, Tests): `docs/SYSTEMSTATUS.md`.
+
+## Admin-Plugin (Stufe 2, nur lesen/beraten)
+
+Das `admin`-Plugin (`CLAU_ADMIN`) ist ein lesendes/beratendes Diagnose- und
+Wissensbasis-Plugin: es misst den Systemstatus, sucht in einer Rezept-Wissensbasis
+und schlägt vor — installiert nichts, ändert keine Dienste, führt keine Befehle aus.
+Stufe 3a (umgesetzt) erkennt WireGuard-Merkmale `wg_privat`/`wg_gast` und zeigt sie
+per Werkzeug `wg_status` (privater Schlüssel wird verworfen). Konzept für Stufe 3
+(WireGuard, eigenes Repo, VMs, Docker) und die Ausführe-Regeln (Vorschlag →
+Bestätigung → sudo-Sitzung → Nachprüfung): `docs/ADMIN.md`.
+
 ## Denkprotokoll und Fortschritt in Echtzeit (Default aus)
 
 Der `owl_proxy` sieht den ganzen Stream und kann ihn mitschneiden: **Denken** (reasoning), **Zwischentext**, **Tool-Aufrufe**
