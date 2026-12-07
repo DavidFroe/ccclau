@@ -334,5 +334,170 @@ class Baustein2b(Basis):
         self.assertIn(("DELETE", "/collections/wiki_test"), aufrufe)
 
 
+class RobustEinordnung(Basis):
+    """Robustere Einordnung: Alias-Auflösung, Korrekturversuch, Timeout+Retry."""
+
+    def _index(self):
+        return index_mod.Index(wiki=self.t + "/wiki", backend="lokal",
+                               pfad=self.t + "/idx.sqlite", embed=embed_det)
+
+    def _seite(self, name, inhalt):
+        os.makedirs(self.t + "/wiki", exist_ok=True)
+        pfad = self.t + "/wiki/" + name + ".md"
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(inhalt)
+        return pfad
+
+    def _struktur(self):
+        self._seite("_struktur",
+                    "# Bereiche\n\n"
+                    "- **technik** — Hardware, Software, Netz\n"
+                    "- **haushalt** — Wohnung, Finanzen, Alltagsdinge\n"
+                    "- **personen** — Menschen, Kontakte\n")
+
+    def _chat(self, obj):
+        return lambda *a, **k: json.dumps(obj, ensure_ascii=False)
+
+    def test_alias_finanzen_wird_auf_haushalt_abbildbar(self):
+        """Modell sagt 'Finanzen' → wird auf 'haushalt' abgebildet (Finanzen steht in der Beschreibung)."""
+        self._struktur()
+        idx = self._index()
+        roh = ingang_mod.add_text("Auto faehrt schnell.")
+        antwort = {"aktion": "neu", "thema": "auto", "titel": "Auto",
+                   "zusammenfassung": "Schnell.", "links": [], "bereich": "Finanzen", "sicher": True}
+        pfad, _, d = compile_mod.kompilieren(roh, chat=self._chat(antwort), index=idx, wiki=self.t + "/wiki")
+        self.assertFalse(d["eingang"])
+        self.assertEqual(d["bereich"], "haushalt")
+
+    def test_alias_persoenlich_wird_auf_personen_abbildbar(self):
+        """Modell sagt 'persoenlich' → Synonym-Tabelle → 'personen'."""
+        self._struktur()
+        idx = self._index()
+        roh = ingang_mod.add_text("Auto faehrt.")
+        antwort = {"aktion": "neu", "thema": "auto", "titel": "Auto",
+                   "zusammenfassung": "Schnell.", "links": [], "bereich": "persoenlich", "sicher": True}
+        pfad, _, d = compile_mod.kompilieren(roh, chat=self._chat(antwort), index=idx, wiki=self.t + "/wiki")
+        self.assertFalse(d["eingang"])
+        self.assertEqual(d["bereich"], "personen")
+
+    def test_korrekturversuch_wird_gemacht(self):
+        """Unbekannter Bereich ohne Alias → Korrekturversuch → Modell liefert gültigen Bereich."""
+        self._struktur()
+        idx = self._index()
+        roh = ingang_mod.add_text("Auto faehrt.")
+
+        aufrufe = []
+
+        def chat(text, **k):
+            aufrufe.append(text)
+            if "Wähle aus genau dieser Liste" in text:
+                return "technik"
+            return json.dumps({"aktion": "neu", "thema": "auto", "titel": "Auto",
+                               "zusammenfassung": "Schnell.", "links": [],
+                               "bereich": "xyz-unbekannt", "sicher": True}, ensure_ascii=False)
+
+        pfad, _, d = compile_mod.kompilieren(roh, chat=chat, index=idx, wiki=self.t + "/wiki")
+        self.assertFalse(d["eingang"])
+        self.assertEqual(d["bereich"], "technik")
+        self.assertTrue(any("Wähle aus genau dieser Liste" in a for a in aufrufe))
+
+    def test_bleibt_unbekannt_geht_nach_eingang(self):
+        """Kein Alias, Korrekturversuch schlägt fehl → eingang."""
+        self._struktur()
+        idx = self._index()
+        roh = ingang_mod.add_text("Auto faehrt.")
+
+        def chat(text, **k):
+            if "Wähle aus genau dieser Liste" in text:
+                return "ganz-anderer-bereich"  # ungültig
+            return json.dumps({"aktion": "neu", "thema": "auto", "titel": "Auto",
+                               "zusammenfassung": "Schnell.", "links": [],
+                               "bereich": "xyz-unbekannt", "sicher": True}, ensure_ascii=False)
+
+        pfad, _, d = compile_mod.kompilieren(roh, chat=chat, index=idx, wiki=self.t + "/wiki")
+        self.assertTrue(d["eingang"])
+        self.assertTrue(pfad.endswith("eingang.md"))
+
+    def test_fuenfziger_wird_genau_einmal_wiederholt(self):
+        """HTTP 500 beim ersten Aufruf → genau ein Retry → Erfolg. qq.chat-Ebene."""
+        zähler = {"n": 0}
+
+        class Fuenf(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                zähler["n"] += 1
+                n = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(n)
+                if zähler["n"] == 1:
+                    self.send_response(500)
+                    self.end_headers()
+                    self.wfile.write(b'{"error": "boom"}')
+                else:
+                    antwort = json.dumps({"choices": [{"message": {"content": "OK"}}]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(antwort)
+        srv = HTTPServer(("127.0.0.1", 0), Fuenf)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        os.environ["OWL_BASE_URL"] = f"http://127.0.0.1:{srv.server_address[1]}"
+        ergebnis = qq.chat("Hallo", timeout=10)
+        self.assertEqual(ergebnis, "OK")
+        self.assertEqual(zähler["n"], 2)  # genau ein Retry
+
+    def test_fuenfziger_zweimal_fuehrt_zu_klarem_fehler(self):
+        """HTTP 500 bei beiden Aufrufen → klarer Fehler statt Endlosschleife."""
+        class ImmerFuenf(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(n)
+                self.send_response(500)
+                self.end_headers()
+                self.wfile.write(b'{"error": "immer kaputt"}')
+        srv = HTTPServer(("127.0.0.1", 0), ImmerFuenf)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        os.environ["OWL_BASE_URL"] = f"http://127.0.0.1:{srv.server_address[1]}"
+        with self.assertRaises(qq.FuenfzigerFehler):
+            qq.chat("Hallo", timeout=10)
+
+    def test_timeout_wird_genau_einmal_wiederholt(self):
+        """Timeout beim ersten Aufruf → genau ein Retry → Erfolg. qq.chat-Ebene."""
+        from http.server import ThreadingHTTPServer
+        zähler = {"n": 0}
+
+        class Langsam(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                zähler["n"] += 1
+                n = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(n)
+                if zähler["n"] == 1:
+                    import time
+                    time.sleep(3)  # länger als die 1s-Timeout
+                try:
+                    antwort = json.dumps({"choices": [{"message": {"content": "Zu spät aber da"}}]}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(antwort)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Langsam)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        os.environ["OWL_BASE_URL"] = f"http://127.0.0.1:{srv.server_address[1]}"
+        ergebnis = qq.chat("Hallo", timeout=1)
+        self.assertEqual(zähler["n"], 2)  # genau ein Retry
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

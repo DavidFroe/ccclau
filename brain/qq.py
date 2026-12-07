@@ -6,11 +6,20 @@ X-Request-Context, X-Project) — sonst antwortet QuiteQue mit 400. Muster:
 cc_compact.py / clau_header.py. Die Adresse kommt aus clau.conf (OWL_BASE_URL).
 """
 import json
+import socket
 import urllib.error
 import urllib.request
 
 import clau_conf
 import clau_header
+
+
+class TimeoutFehler(RuntimeError):
+    """QuiteQue-Antwort kam nicht innerhalb der Frist (kann wiederholt werden)."""
+
+
+class FuenfzigerFehler(RuntimeError):
+    """Serverfehler (HTTP 5xx) bei QuiteQue (kann wiederholt werden)."""
 
 
 def _header_basis(user=None, request_context="brain-compile", project="brain"):
@@ -26,14 +35,41 @@ def _header_basis(user=None, request_context="brain-compile", project="brain"):
     }
 
 
-def chat(text, system="Du bist ein präziser Assistent.", model=None, timeout=180,
+def _chat_einmal(base, payload, headers, timeout):
+    """Ein einziger Chat-Aufruf. Wirft TimeoutFehler / FuenfzigerFehler bei wiederholbaren Fehlern."""
+    req = urllib.request.Request(f"{base}/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.load(r)
+    except (socket.timeout, TimeoutError) as e:
+        raise TimeoutFehler(f"QuiteQue-Timeout nach {timeout}s: {e}") from e
+    except urllib.error.HTTPError as e:
+        if 500 <= e.code < 600:
+            raise FuenfzigerFehler(f"QuiteQue HTTP {e.code} (Serverfehler) bei /v1/chat/completions: "
+                                   f"{e.read().decode('utf-8', 'replace')[:300]}") from e
+        raise RuntimeError(f"QuiteQue HTTP {e.code} bei /v1/chat/completions: "
+                           f"{e.read().decode('utf-8', 'replace')[:300]}") from e
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"QuiteQue nicht erreichbar ({base}): {e.reason}") from e
+    try:
+        return data["choices"][0]["message"]["content"] or ""
+    except (KeyError, IndexError, TypeError) as e:
+        raise RuntimeError(f"QuiteQue-Antwort ohne Inhalt (Feld fehlt): {str(data)[:300]}") from e
+
+
+def chat(text, system="Du bist ein präziser Assistent.", model=None, timeout=None,
          request_context="brain-compile", project="brain", user=None):
     """Eine Chat-Anfrage an QuiteQue. Liefert den Antworttext (String).
 
     model: numerische QuiteQue-ID (z. B. "120"); Standard aus CLAU_BRAIN_MODEL.
+    timeout: Sekunden; Standard aus CLAU_BRAIN_TIMEOUT (300). Bei Timeout oder HTTP 5xx
+    wird genau ein Wiederholungsversuch unternommen; danach klarer Fehler statt Absturz.
     """
     base = clau_conf.qq_url()
     model = model or clau_conf.get("CLAU_BRAIN_MODEL", "120", "BRAIN_MODEL")
+    if timeout is None:
+        timeout = float(clau_conf.get("CLAU_BRAIN_TIMEOUT", "300", "BRAIN_TIMEOUT"))
     payload = {
         "model": str(model),
         "messages": [
@@ -44,19 +80,11 @@ def chat(text, system="Du bist ein präziser Assistent.", model=None, timeout=18
         "stream": False,
     }
     headers = _header_basis(user=user, request_context=request_context, project=project)
-    req = urllib.request.Request(f"{base}/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
-                                 headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.load(r)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"QuiteQue HTTP {e.code} bei /v1/chat/completions: {e.read().decode('utf-8', 'replace')[:300]}")
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"QuiteQue nicht erreichbar ({base}): {e.reason}")
-    try:
-        return data["choices"][0]["message"]["content"] or ""
-    except (KeyError, IndexError, TypeError) as e:
-        raise RuntimeError(f"QuiteQue-Antwort ohne Inhalt (Feld fehlt): {str(data)[:300]}") from e
+        return _chat_einmal(base, payload, headers, timeout)
+    except (TimeoutFehler, FuenfzigerFehler) as e:
+        # genau ein Wiederholungsversuch bei wiederholbaren Fehlern
+        return _chat_einmal(base, payload, headers, timeout)
 
 
 def embeddings(texte, model=None, timeout=180, request_context="brain-embed", project="brain", user=None):
