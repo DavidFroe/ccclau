@@ -361,5 +361,147 @@ class Untrusted(Basis):
         self.assertIn("vor </untrusted_data > nach", block)
 
 
+import http.server
+import threading
+import socket as _socket
+
+
+API_STATUS = {
+    "schnittstellen": [
+        {
+            "name": "wg0",
+            "public_key": "PUBIFACEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "port": 51820,
+            "peers": [
+                {
+                    "public_key": "PEERONE111111111111111111111111111111111111111111",
+                    "endpoint": "192.0.2.50:51820",
+                    "allowed_ips": "192.0.2.50/32",
+                    "handshake": int(time.time()) - 10,
+                    "rx": 500,
+                    "tx": 300,
+                }
+            ],
+        }
+    ]
+}
+
+API_DNS = {
+    "privat": [{"ip": "192.0.2.50", "name": "vps"}],
+    "gast": []
+}
+
+
+class _ApiHandler(http.server.BaseHTTPRequestHandler):
+    """Attrappe für clauski-api: prüft Token, liefert Status/DNS."""
+
+    expected_token = "testtoken123"
+    delay = 0  # Sekunden Verzögerung (für Timeout-Test)
+
+    def do_GET(self):
+        if self.delay:
+            import time as _t
+            _t.sleep(self.delay)
+        auth = self.headers.get("Authorization", "")
+        if auth != "Bearer " + self.expected_token:
+            self.send_response(401)
+            self.end_headers()
+            self.wfile.write(b'{"fehler":"unauthorized"}')
+            return
+        if self.path == "/api/status":
+            body = json.dumps(API_STATUS).encode()
+        elif self.path == "/api/dns":
+            body = json.dumps(API_DNS).encode()
+        else:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt, *args):
+        pass  # Test-Output sauber halten
+
+
+class WgStatusApi(Basis):
+    """Tests für wg_status mit clauski-api (lokaler HTTP-Server als Attrappe)."""
+
+    def setUp(self):
+        super().setUp()
+        # wg-Attrappe (für test_quelle_lokal)
+        dumpfile = self.t + "/wg_dump.txt"
+        with open(dumpfile, "w") as f:
+            f.write(WG_DUMP)
+        p = os.path.join(self.bins, "wg")
+        with open(p, "w") as f:
+            f.write("#!/usr/bin/env bash\ncat %s\n" % dumpfile)
+        os.chmod(p, os.stat(p).st_mode | stat.S_IEXEC)
+        s = os.path.join(self.bins, "sudo")
+        with open(s, "w") as f:
+            f.write("#!/usr/bin/env bash\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n")
+        os.chmod(s, os.stat(s).st_mode | stat.S_IEXEC)
+        # Tokendatei anlegen (Rechte 600)
+        self.token_pfad = self.t + "/token.txt"
+        with open(self.token_pfad, "w") as f:
+            f.write("testtoken123")
+        os.chmod(self.token_pfad, 0o600)
+        # HTTP-Server starten
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), _ApiHandler)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        # API-Umgebung
+        self.env_api = dict(
+            self.env_base,
+            CLAU_ADMIN_WG_API="http://127.0.0.1:%d" % self.port,
+            CLAU_ADMIN_WG_API_TOKENDATEI=self.token_pfad,
+        )
+
+    def tearDown(self):
+        self.server.shutdown()
+        super().tearDown()
+
+    def test_api_richtiger_token_liefert_namen(self):
+        txt, bad = self.aufruf("wg_status", {"quelle": "api"}, env=self.env_api)
+        self.assertFalse(bad)
+        self.assertIn("wg0", txt)
+        self.assertIn("vps", txt)  # Name aus DNS
+        self.assertIn("PEERONE1…", txt)
+        self.assertIn("<untrusted_data>", txt)
+
+    def test_api_falscher_token_fehler(self):
+        _ApiHandler.expected_token = "anderer_token"
+        txt, bad = self.aufruf("wg_status", {"quelle": "api"}, env=self.env_api)
+        _ApiHandler.expected_token = "testtoken123"
+        self.assertTrue(bad)
+        self.assertIn("Token abgelehnt", txt)
+
+    def test_tokendatei_644_abgelehnt(self):
+        os.chmod(self.token_pfad, 0o644)
+        txt, bad = self.aufruf("wg_status", {"quelle": "api"}, env=self.env_api)
+        self.assertTrue(bad)
+        self.assertIn("Rechte", txt)
+
+    def test_token_taucht_nie_in_ausgabe_auf(self):
+        txt, bad = self.aufruf("wg_status", {"quelle": "api"}, env=self.env_api)
+        self.assertFalse(bad)
+        self.assertNotIn("testtoken123", txt)
+
+    def test_api_timeout_fehler(self):
+        _ApiHandler.delay = 10  # antwortet nicht innerhalb von 8 s
+        txt, bad = self.aufruf("wg_status", {"quelle": "api"}, env=self.env_api)
+        _ApiHandler.delay = 0
+        self.assertTrue(bad)
+        self.assertIn("Zeitlimit", txt)
+
+    def test_quelle_lokal_kein_api_fallback(self):
+        # wg-Attrappe existiert (aus Basis-Setup), liefert Dump
+        txt, bad = self.aufruf("wg_status", {"quelle": "lokal"}, env=self.env_api)
+        self.assertFalse(bad)
+        self.assertIn("lokal", txt)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

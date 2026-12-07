@@ -6,7 +6,9 @@
   "mcp": "admin_mcp.py",
   "konfig": [
     "CLAU_ADMIN_WISSEN",
-    "CLAU_ADMIN_WG_PRUEFEN"
+    "CLAU_ADMIN_WG_PRUEFEN",
+    "CLAU_ADMIN_WG_API",
+    "CLAU_ADMIN_WG_API_TOKENDATEI"
   ],
   "dienst": null
 }

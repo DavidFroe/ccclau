@@ -33,10 +33,13 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO not in sys.path:
@@ -77,8 +80,9 @@ TOOLS = [
     ("wg_status",
      "WireGuard zeigen (nur lesen): je Schnittstelle Name, Port, Peers; je Peer "
      "gekürzter öffentlicher Schlüssel, erlaubte IPs, Handshake-Alter, rx/tx. "
-     "Der private Schlüssel wird verworfen. Optional Erreichbarkeit prüfen.",
-     {}, []),
+     "Der private Schlüssel wird verworfen. Optional Erreichbarkeit prüfen. "
+     "quelle: auto (Std.), lokal oder api (clauski-api, für Rechner ohne eigenes WG).",
+     {"quelle": {"type": "string", "enum": ["auto", "lokal", "api"]}}, []),
 ]
 
 
@@ -463,20 +467,115 @@ def _wg_parse(roh):
     return list(ifs.values())
 
 
-def w_wg_status(a):
-    roh = _wg_show()
-    if roh is None:
-        return "wg nicht verfügbar oder nicht ohne Passwort lesbar", False
-    ifs = _wg_parse(roh)
-    if not ifs:
-        return "keine WireGuard-Schnittstellen gefunden", False
+def _wg_api_token():
+    """Token aus CLAU_ADMIN_WG_API_TOKENDATEI lesen (nur bei Rechten 600).
+    Liefert (token, fehler) — genau einer ist nicht-None."""
+    pfad = os.environ.get("CLAU_ADMIN_WG_API_TOKENDATEI", "").strip()
+    if not pfad:
+        return None, "CLAU_ADMIN_WG_API_TOKENDATEI nicht gesetzt"
+    if not os.path.isfile(pfad):
+        return None, "Tokendatei nicht gefunden: %s" % pfad
+    modus = os.stat(pfad).st_mode
+    if modus & (stat.S_IRGRP | stat.S_IROTH | stat.S_IWGRP | stat.S_IWOTH | stat.S_IXGRP | stat.S_IXOTH):
+        return None, "Tokendatei hat zu offene Rechte (600 erforderlich): %s" % pfad
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            tok = f.read().strip()
+    except OSError as e:
+        return None, "Tokendatei nicht lesbar: %s" % e
+    if not tok:
+        return None, "Tokendatei ist leer"
+    return tok, None
+
+
+_API_MAX = 1_000_000  # 1 MB
+
+
+def _wg_api_get(url, token, zeit=8):
+    """GET an url mit Bearer-Token; liefert (dict, fehler). Max. 1 MB Antwort."""
+    if not url.startswith(("http://", "https://")):
+        return None, "nur http/https erlaubt"
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
+    try:
+        with urllib.request.urlopen(req, timeout=zeit) as r:
+            roh = r.read(_API_MAX + 1)
+    except urllib.error.HTTPError as e:
+        if e.code == 401 or e.code == 403:
+            return None, "Token abgelehnt (HTTP %d)" % e.code
+        return None, "API-Antwort HTTP %d" % e.code
+    except urllib.error.URLError as e:
+        return None, "API nicht erreichbar – WireGuard verbunden? (%s)" % e.reason
+    except socket.timeout:
+        return None, "API nicht erreichbar – Zeitlimit %d s überschritten" % zeit
+    except OSError as e:
+        return None, "API nicht erreichbar – WireGuard verbunden? (%s)" % e
+    if len(roh) > _API_MAX:
+        return None, "API-Antwort zu groß (> 1 MB)"
+    try:
+        return json.loads(roh.decode("utf-8")), None
+    except (ValueError, UnicodeDecodeError):
+        return None, "API-Antwort ist kein gültiges JSON"
+
+
+def _wg_api_status():
+    """clauski-api abfragen: /api/status + /api/dns → (ifs_liste, fehler)."""
+    basis = os.environ.get("CLAU_ADMIN_WG_API", "").strip().rstrip("/")
+    if not basis:
+        return None, "CLAU_ADMIN_WG_API nicht gesetzt"
+    tok, fehler = _wg_api_token()
+    if fehler:
+        return None, fehler
+    status, fehler = _wg_api_get(basis + "/api/status", tok)
+    if fehler:
+        return None, fehler
+    dns, _ = _wg_api_get(basis + "/api/dns", tok)
+    # IP → Name-Mappe aus DNS-Antwort
+    ip_name = {}
+    if isinstance(dns, dict):
+        for gruppe in ("privat", "gast"):
+            for eintrag in dns.get(gruppe) or []:
+                if isinstance(eintrag, dict) and eintrag.get("ip") and eintrag.get("name"):
+                    ip_name[eintrag["ip"]] = eintrag["name"]
+    # Schnittstellen aus /api/status in internes Format bringen
+    ifs = []
+    for s in (status.get("schnittstellen") if isinstance(status, dict) else []) or []:
+        if not isinstance(s, dict):
+            continue
+        peers = []
+        for p in s.get("peers") or []:
+            if not isinstance(p, dict):
+                continue
+            hs = p.get("handshake")
+            peers.append({
+                "key": p.get("public_key", ""),
+                "endpoint": p.get("endpoint"),
+                "ips": p.get("allowed_ips"),
+                "handshake": int(hs) if isinstance(hs, (int, float)) and hs > 0 else None,
+                "rx": str(p["rx"]) if isinstance(p.get("rx"), (int, float)) else None,
+                "tx": str(p["tx"]) if isinstance(p.get("tx"), (int, float)) else None,
+                "_name": ip_name.get(p.get("endpoint", "").split(":")[0], ""),
+            })
+        ifs.append({
+            "name": s.get("name", "?"),
+            "port": s.get("port"),
+            "peers": peers,
+        })
+    return ifs, None
+
+
+def _wg_format(ifs, quelle_text=""):
+    """Interne Schnittstellen-Liste in Ausgabe-Text umwandeln."""
     teile = []
+    if quelle_text:
+        teile.append("Quelle: %s" % quelle_text)
+        teile.append("")
     for ifd in ifs:
         n = len(ifd["peers"])
         teile.append("Schnittstelle %s (Port %s, %d Peer%s)"
                      % (ifd["name"], ifd["port"] or "?", n, "" if n == 1 else "s"))
         for p in ifd["peers"]:
-            teile.append("  Peer %s" % _key_kurz(p["key"]))
+            name_hint = " (%s)" % p["_name"] if p.get("_name") else ""
+            teile.append("  Peer %s%s" % (_key_kurz(p["key"]), name_hint))
             if p["endpoint"]:
                 teile.append("    Endpoint: %s" % p["endpoint"])
             if p["ips"]:
@@ -486,20 +585,55 @@ def w_wg_status(a):
                 teile.append("    Handshake: %s" % (alt or p["handshake"]))
             if p["rx"] or p["tx"]:
                 teile.append("    rx: %s  tx: %s" % (p["rx"] or "?", p["tx"] or "?"))
-    pruefen = os.environ.get("CLAU_ADMIN_WG_PRUEFEN", "")
-    if pruefen.strip():
-        teile.append("")
-        teile.append("Erreichbarkeit:")
-        for eintrag in pruefen.split(","):
-            eintrag = eintrag.strip()
-            if not eintrag or "=" not in eintrag:
-                continue
-            name, ziel = eintrag.split("=", 1)
-            host, _, port = ziel.partition(":")
-            ok = _tcp_pruefen(host, port)
-            teile.append("  %s (%s): %s" % (name, ziel,
-                                            "erreichbar" if ok else "nicht erreichbar"))
-    return daten("\n".join(teile)), False
+    return "\n".join(teile)
+
+
+def w_wg_status(a):
+    quelle = (a.get("quelle") or "auto").strip().lower()
+    if quelle not in ("auto", "lokal", "api"):
+        return "unbekannte quelle: %s (auto, lokal oder api)" % quelle, True
+
+    # lokal versuchen
+    roh = None
+    if quelle in ("auto", "lokal"):
+        roh = _wg_show()
+
+    if roh is not None:
+        ifs = _wg_parse(roh)
+        if ifs:
+            for ifd in ifs:
+                for p in ifd["peers"]:
+                    p["_name"] = ""
+            teile = [_wg_format(ifs, "lokal (wg show)")]
+            pruefen = os.environ.get("CLAU_ADMIN_WG_PRUEFEN", "")
+            if pruefen.strip():
+                teile.append("")
+                teile.append("Erreichbarkeit:")
+                for eintrag in pruefen.split(","):
+                    eintrag = eintrag.strip()
+                    if not eintrag or "=" not in eintrag:
+                        continue
+                    name, ziel = eintrag.split("=", 1)
+                    host, _, port = ziel.partition(":")
+                    ok = _tcp_pruefen(host, port)
+                    teile.append("  %s (%s): %s" % (name, ziel,
+                                                    "erreichbar" if ok else "nicht erreichbar"))
+            return daten("\n".join(teile)), False
+        if quelle == "lokal":
+            return "keine WireGuard-Schnittstellen gefunden", False
+
+    # API versuchen
+    if quelle in ("auto", "api"):
+        ifs, fehler = _wg_api_status()
+        if fehler:
+            if quelle == "api":
+                return "API-Fehler: %s" % fehler, True
+            return "wg nicht verfügbar oder nicht ohne Passwort lesbar", False
+        if not ifs:
+            return "keine WireGuard-Schnittstellen gefunden (API)", False
+        return daten(_wg_format(ifs, "clauski-api")), False
+
+    return "wg nicht verfügbar oder nicht ohne Passwort lesbar", False
 
 
 def run(name, a):

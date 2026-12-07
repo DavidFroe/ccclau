@@ -103,3 +103,30 @@ erkennen und anzeigen. Der Client-Aufbau selbst bleibt beim externen Werkzeug
 Bewusst NICHT umgesetzt (bleibt offen): sich automatisch verbinden, Änderungen
 ausführen, eigene Adressen/Repo. Dafür gelten die Regeln oben (Vorschlag →
 Bestätigung → sudo-Sitzung → Nachprüfung).
+
+## wg_status über clauski-api
+
+Auf Rechnern ohne eigenes WireGuard-Interface (z. B. dem clau-Server mit dem
+Telegram-Bot) kann `wg_status` den Zustand des WireGuard-Netzes trotzdem zeigen
+— über die clauski-api auf dem VPS (Repo clauski_manager_Android,
+`server/clauski_api.py`).
+
+**Konfiguration:**
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `CLAU_ADMIN_WG_API` | Basis-URL der clauski-api (z. B. `http://192.0.2.10:8787`) |
+| `CLAU_ADMIN_WG_API_TOKENDATEI` | Pfad zu einer Datei mit dem Bearer-Token (Rechte **600** erforderlich) |
+
+**Verhalten:**
+
+- `quelle="auto"` (Standard): zuerst lokal (`wg show`), wenn das nicht geht → API.
+- `quelle="lokal"`: nur lokal, kein API-Fallback.
+- `quelle="api"`: nur API, kein lokaler Versuch.
+- Die API wird mit `GET /api/status` und `GET /api/dns` abgefragt (urllib,
+  Zeitlimit 8 s, nur http/https, Antwort max. 1 MB).
+- DNS-Einträge (IP → Name) werden in die Peer-Anzeige übernommen.
+- Der Token wird ausschließlich aus der Tokendatei gelesen und niemals in
+  Ausgabe, Log oder Umgebung gespeichert.
+- Fehlermeldungen: „API nicht erreichbar – WireGuard verbunden?", „Token
+  abgelehnt", „Tokendatei hat zu offene Rechte" etc.
