@@ -1,11 +1,19 @@
-"""CLI: python3 -m anbieter liste|modelle|pruefen [id]
+"""CLI: python3 -m anbieter <befehl>
 
-  liste            Tabelle der Anbieter (id, name, art, Fähigkeiten, #Modelle)
-  modelle          Vereinigte Modell-IDs (id, anbieter, ctx, name)
-  pruefen [id]     gesundheit() je Anbieter (oder nur einem)
+Anmelden/Verwalten (Phase 3):
+  anmelden <id>              Anbieter anmelden (API-Key per getpass, Datei 600)
+  testen <id> [--modelle]    gesundheit() + Modellanzahl; --modelle übernimmt 20
+  entfernen <id> [--ja]      Eintrag + Schlüsseldatei löschen
+  liste                      angemeldete Anbieter mit Live-Status
+  katalog [suchtext]         Katalog durchsuchen (78 Anbieter)
+
+Register/Gateway (Phase 1):
+  modelle                    Vereinigte Modell-IDs (id, anbieter, ctx, name)
+  pruefen [id]               gesundheit() je Register-Anbieter (oder nur einem)
 """
 import sys
 
+from . import anmelden
 from .register import Register
 
 
@@ -19,15 +27,32 @@ def _tabelle(kopfe, zeilen):
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "liste"
+
+    if cmd == "anmelden":
+        if len(argv) < 3:
+            print("anmelden erwartet: <id>", file=sys.stderr)
+            return 2
+        return anmelden.anmelden(argv[2])
+    if cmd == "testen":
+        if len(argv) < 3:
+            print("testen erwartet: <id>", file=sys.stderr)
+            return 2
+        return anmelden.testen(argv[2], modelle="--modelle" in argv)
+    if cmd == "entfernen":
+        if len(argv) < 3:
+            print("entfernen erwartet: <id>", file=sys.stderr)
+            return 2
+        return anmelden.entfernen(argv[2], ja="--ja" in argv)
+    if cmd == "katalog":
+        return anmelden.katalog_suche(argv[2] if len(argv) > 2 else "")
+    if cmd == "liste":
+        return anmelden.liste()
+
+    # Phase-1-Befehle (Register/Gateway)
     r = Register()
     for w in r.warnungen:
         print(f"Warnung: {w}", file=sys.stderr)
-
-    if cmd == "liste":
-        zeilen = [[a.id, a.name, a.art, ",".join(sorted(a.faehigkeiten)), len(a.modelle())]
-                  for a in r]
-        _tabelle(["id", "name", "art", "fähigkeiten", "modelle"], zeilen)
-    elif cmd == "modelle":
+    if cmd == "modelle":
         zeilen = [[m["id"], m["owned_by"], m["context_window"], m["name"]] for m in r.modelle()]
         _tabelle(["id", "anbieter", "ctx", "name"], zeilen)
     elif cmd == "pruefen":

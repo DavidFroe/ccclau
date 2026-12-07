@@ -3731,6 +3731,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --panel                    Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
   clau --systemstatus             Systemspezifikation messen & speichern (system.json)
   clau --gateway [start|stop|status]  lokales OpenAI-Gateway (routet nach Modell-ID)
+  clau --anbieter <befehl>            Anbieter verwalten: anmelden|testen|entfernen|liste|katalog [text]
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
@@ -8598,6 +8599,10 @@ parse_args() {
       --gateway)
         shift
         exec python3 "$CLAU_DIR/clau_gateway.py" "$@"
+        ;;
+      --anbieter)
+        shift
+        cd "$CLAU_DIR" && exec python3 -m anbieter "$@"
         ;;
       --spawn-list)
         _spawn_list

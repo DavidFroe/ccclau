@@ -115,15 +115,60 @@ Ohne Schalter: unverändert.
 ## CLI
 
 ```
-python3 -m anbieter liste              # Tabelle der Anbieter
+python3 -m anbieter liste              # angemeldete Anbieter mit Live-Status
 python3 -m anbieter modelle            # vereinigte Modell-IDs
-python3 -m anbieter pruefen [id]       # gesundheit() je Anbieter
+python3 -m anbieter pruefen [id]       # gesundheit() je Register-Anbieter
 ```
+
+## Anbieter anmelden (Phase 3)
+
+Anbieter werden aus dem Katalog (`anbieter/katalog.json`, 78 Einträge) oder als
+Sonderfall angemeldet. Der API-Key wird per `getpass` eingegeben (kein Echo),
+in `~/.config/clau/anbieter/<id>.key` gespeichert (Ordner 700, Datei 600, atomar)
+und **nie** in `anbieter.json` oder in einer Ausgabe/Log.
+
+```
+clau --anbieter katalog [text]         # Katalog durchsuchen (id, Stil, Auth, nutzbar)
+clau --anbieter anmelden <id>          # anmelden (API-Key per getpass)
+clau --anbieter testen <id> [--modelle]  # gesundheit() + Modellanzahl; --modelle übernimmt 20
+clau --anbieter entfernen <id> [--ja]  # Eintrag + Schlüsseldatei löschen
+clau --anbieter liste                  # angemeldete Anbieter mit Live-Status
+```
+
+Typischer Ablauf:
+
+```
+$ clau --anbieter katalog groq
+groq  Groq  openai  api_key  text,stream,tools  ja
+
+$ clau --anbieter anmelden groq
+API-Key für groq:            # getpass, nicht sichtbar
+✓ groq angemeldet (https://api.groq.com/openai/v1).
+
+$ clau --anbieter testen groq --modelle
+groq: ok — 213 Modelle
+213 Modelle übernommen.
+
+$ clau --anbieter liste
+groq  Groq  ok  213 Modelle
+```
+
+Regeln:
+
+- **Nur `api_stil: openai`** ist jetzt sofort nutzbar (läuft über `OpenAIKompatibel`).
+  `anthropic`/`google`/`eigen` werden abgelehnt: „API-Stil X noch nicht unterstützt".
+- **Abo-Anmeldungen** (`abo_oauth`/`abo_cli`, z. B. GitHub Copilot) folgen in
+  **Phase 4b** — bis dahin: „Abo-Anmeldung folgt in Phase 4b; bitte API-Key verwenden."
+- **Sonderfälle** (unabhängig vom Katalog): `qwenplan` (Basis aus `providers.py`,
+  Warnung „nur interaktiv – nicht für Bot/Dienste verwenden"), `ollama`/`vllm`
+  (lokal, Basis-URL wird abgefragt, Key optional).
 
 ## Phasenplan
 
-- **Phase 1 (hier):** Grundgerüst + Text — Vertrag, generischer OpenAI-Anbieter,
-  QuiteQue, Register mit Übernahme, Gateway, owl_proxy-Schalter, Tests.
+- **Phase 1:** Grundgerüst — Vertrag, generischer OpenAI-Anbieter, QuiteQue,
+  Register mit Übernahme, Gateway, owl_proxy-Schalter, Tests.
 - **Phase 2:** Medien (Bild/Audio/Video/Embeddings) — `medien()` wird implementiert.
-- **Phase 3:** owlAPI-Anbieter portieren + `clau --anbieter`.
-- **Phase 4:** Katalog aus OpenClaw + Abo-Anmeldungen (`abo_oauth`/`abo_cli`).
+- **Phase 3 (hier):** Katalog aus OpenClaw + `clau --anbieter` (anmelden/testen/
+  entfernen/liste/katalog) für OpenAI-kompatible Anbieter per API-Key.
+- **Phase 4:** Abo-Anmeldungen (`abo_oauth`/`abo_cli`) — **4b**; weitere API-Stile
+  (`anthropic`/`google`/`eigen`).
