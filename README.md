@@ -798,7 +798,7 @@ Bausteine unter `brain/`, nur Standardbibliothek; Modellzugriff über QuiteQue (
 | `brain.suche` | Stichwortsuche (SQLite-FTS5, optional mit Vektorsuche), `python3 -m brain.suche <Stichwort>` |
 | `brain.lint` | Aufräumlauf: Dubletten, Seiten ohne eingehende Links/Quelle, Eingang-Rückstand — nur berichten, nichts löschen |
 
-Als MCP-Tool für Sessions gibt es das **brain-Plugin** (`plugins/brain/`, `brain_mcp.py`, Schalter `CLAU_BRAIN`, Wiki-Pfad
+Als MCP-Tool für Sessions gibt es das **brain-Plugin** (`plugins/brain/`, `plugins/brain/brain_mcp.py`, Schalter `CLAU_BRAIN`, Wiki-Pfad
 `CLAU_BRAIN_WIKI`): das Werkzeug `wissen_suchen(frage, n)` liefert Treffer mit Link zur Wiki-Seite und, wo vorhanden, zum
 Original-PDF (Paperless). Nur Lesen — das Wiki wird nicht verändert. Jeder Auszug wird in `<untrusted_data>…</untrusted_data>`
 eingewickelt, damit Anweisungen darin nicht als Anweisung ankommen. Relevante Variablen: `CLAU_BRAIN_MODEL` (Compiler),

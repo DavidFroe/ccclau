@@ -20,8 +20,9 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
+sys.path.insert(0, os.path.join(REPO, "plugins", "brain"))
 
-MCP = os.path.join(REPO, "brain_mcp.py")
+MCP = os.path.join(REPO, "plugins", "brain", "brain_mcp.py")
 
 
 class Basis(unittest.TestCase):

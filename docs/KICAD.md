@@ -1,6 +1,6 @@
 # KiCad-Plugin (nur lesen)
 
-`kicad_mcp.py` ist ein kleiner MCP-Server (JSON-RPC über stdin, Standardbibliothek) plus
+`plugins/kicad/kicad_mcp.py` ist ein kleiner MCP-Server (JSON-RPC über stdin, Standardbibliothek) plus
 Plugin `plugins/kicad/`. Er liest KiCad-Projekte, prüft sie (ERC/DRC) und exportiert
 Gerber/PDF/SVG — **ausschließlich lesend**.
 

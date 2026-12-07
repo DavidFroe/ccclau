@@ -20,7 +20,7 @@ sys.path.insert(0, REPO)
 
 from brain import suche  # noqa: E402
 
-MCP = os.path.join(REPO, "brain_mcp.py")
+MCP = os.path.join(REPO, "plugins", "brain", "brain_mcp.py")
 
 
 class Basis(unittest.TestCase):

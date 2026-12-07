@@ -3,7 +3,7 @@
   "titel": "KiCad (nur lesen: Projekte, ERC/DRC, Stückliste, Export)",
   "schalter": "CLAU_KICAD",
   "standard": "0",
-  "mcp": "../../kicad_mcp.py",
+  "mcp": "kicad_mcp.py",
   "konfig": [
     "CLAU_KICAD_DIR",
     "CLAU_KICAD_CLI"

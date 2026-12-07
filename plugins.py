@@ -70,7 +70,7 @@ def konfig(name):
 
 def _skript_erlaubt(skript, ordner):
     """Das MCP-Skript muss im Plugin-Ordner oder direkt in der Repo-Wurzel liegen
-    (z. B. ../../brain_mcp.py); alles andere (../../evil.py) wird verworfen."""
+    (Altlast: ../../x.py); alles andere (../../evil.py) wird verworfen."""
     s = os.path.realpath(skript)
     for erlaubt in (os.path.realpath(ordner), os.path.realpath(CLAU_DIR)):
         if erlaubt == os.path.realpath(ordner):

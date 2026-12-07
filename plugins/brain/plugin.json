@@ -3,7 +3,7 @@
   "titel": "Second Brain (Wiki-Stichwortsuche)",
   "schalter": "CLAU_BRAIN",
   "standard": "0",
-  "mcp": "../../brain_mcp.py",
+  "mcp": "brain_mcp.py",
   "konfig": [
     "CLAU_BRAIN_WIKI"
   ],

@@ -22,8 +22,8 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, REPO)
-MCP = os.path.join(REPO, "kicad_mcp.py")
+sys.path.insert(0, os.path.join(REPO, "plugins", "kicad"))
+MCP = os.path.join(REPO, "plugins", "kicad", "kicad_mcp.py")
 
 SCH = """(kicad_sch (version 20231120) (generator eeschema)
   (title_block (title "Testplatte"))
