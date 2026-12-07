@@ -3604,6 +3604,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --fortschritt set <0-100> [Text] | lesen <id8>   Fortschritt einer Spawn-Sitzung melden / anzeigen
   clau --panel                    Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
   clau --systemstatus             Systemspezifikation messen & speichern (system.json)
+  clau --gateway [start|stop|status]  lokales OpenAI-Gateway (routet nach Modell-ID)
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
@@ -8463,6 +8464,10 @@ parse_args() {
         ;;
       --systemstatus)
         exec python3 "$CLAU_DIR/systemstatus.py" pruefen
+        ;;
+      --gateway)
+        shift
+        exec python3 "$CLAU_DIR/clau_gateway.py" "$@"
         ;;
       --spawn-list)
         _spawn_list

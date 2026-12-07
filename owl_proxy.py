@@ -100,7 +100,11 @@ def _estimate_input_tokens(payload):
         return 0
 
 
-OWL_BASE = os.environ.get("OWL_BASE_URL") or (clau_conf.qq_url() + "/v1")
+if os.environ.get("CLAU_GATEWAY") == "1":
+    # Gateway-Schalter: owl_proxy spricht das lokale Gateway an statt QuiteQue/OWL_ROUTES
+    OWL_BASE = f"http://127.0.0.1:{os.environ.get('CLAU_GATEWAY_PORT', '7377')}/v1"
+else:
+    OWL_BASE = os.environ.get("OWL_BASE_URL") or (clau_conf.qq_url() + "/v1")
 OWL_MODEL = os.environ.get("OWL_MODEL", "120")
 # Geduld bei Überlast/Serverneustart (429/503/502 "alle Kandidaten"/"Stream-Fehler"): Wartezeit 5, 10, 15 … max. 60 s je Versuch
 UEBERLAST_VERSUCHE = int(os.environ.get("OWL_UEBERLAST_RETRIES") or 10)      # ~6 min insgesamt

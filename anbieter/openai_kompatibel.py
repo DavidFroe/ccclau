@@ -1,0 +1,148 @@
+"""Generischer Anbieter für jede OpenAI-kompatible API.
+
+Deckt OpenAI, OpenRouter, Google (OpenAI-Modus), Alibaba/Qwen, DeepSeek,
+lokale vLLM/Ollama … ab — alles, was POST {base}/chat/completions im
+OpenAI-Format versteht. Nur Standardbibliothek (urllib), mit Zeitlimits und
+zeilenweisem Streaming (SSE wird Byte-genau durchgereicht).
+"""
+import json
+import urllib.error
+import urllib.request
+
+from .basis import Anbieter
+
+# Endpunkte relativ zur Basis (die auf …/v1 endet)
+CHAT_PFAD = "/chat/completions"
+MODELL_PFAD = "/models"
+
+
+class UpstreamFehler(Exception):
+    """Der Upstream hat mit einem Fehler-Status geantwortet.
+
+    status: HTTP-Status (z. B. 400, 429, 500)
+    body:   geparstes JSON (dict) oder Roh-Text, wenn kein JSON
+    """
+
+    def __init__(self, status, body):
+        super().__init__(f"Upstream {status}")
+        self.status = status
+        self.body = body
+
+
+class NetzFehler(Exception):
+    """Keine Verbindung zum Upstream (DNS, Timeout, …)."""
+
+    def __init__(self, detail):
+        super().__init__(detail)
+        self.detail = detail
+
+
+class OpenAIKompatibel(Anbieter):
+    """Ein OpenAI-kompatibler Endpunkt als Anbieter."""
+
+    def __init__(self, id, name, base_url, key="", extra_headers=None,
+                 max_tokens=0, ctx=128000, modelle=None, timeout=300,
+                 art="api_key", faehigkeiten=("text", "stream")):
+        super().__init__(id, name, art=art, faehigkeiten=faehigkeiten)
+        self.base_url = base_url.rstrip("/")
+        self.key = key or ""
+        self.extra_headers = dict(extra_headers or {})
+        self.max_tokens = int(max_tokens or 0)
+        self.ctx = int(ctx or 0)
+        self.modelle_conf = list(modelle or [])
+        self.timeout = timeout
+
+    # ── Vertrag ──────────────────────────────────────────────────────────
+    def modelle(self):
+        out = []
+        for m in self.modelle_conf:
+            mid = str(m.get("id") or m.get("model") or "")
+            if not mid:
+                continue
+            out.append({
+                "id": mid,
+                "name": m.get("name") or mid,
+                "ctx": int(m.get("ctx") or self.ctx),
+                "model": m.get("model") or mid,   # Upstream-Name (für die Auflösung)
+            })
+        return out
+
+    def _header(self):
+        h = {"Content-Type": "application/json",
+             "User-Agent": "clau-gateway/1.0"}
+        if self.key:
+            h["Authorization"] = "Bearer " + self.key
+        h.update(self.extra_headers)
+        return h
+
+    def _payload(self, payload):
+        p = dict(payload)
+        if self.max_tokens:
+            mt = p.get("max_tokens")
+            if mt is not None and int(mt) > self.max_tokens:
+                p["max_tokens"] = self.max_tokens
+        return p
+
+    def chat(self, payload, stream=False):
+        body = self._payload(payload)
+        body["stream"] = bool(stream)
+        daten = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(self.base_url + CHAT_PFAD, data=daten,
+                                     headers=self._header(), method="POST")
+        try:
+            resp = urllib.request.urlopen(req, timeout=self.timeout)
+        except urllib.error.HTTPError as e:
+            raise UpstreamFehler(e.code, _lesen_fehler(e)) from None
+        except (urllib.error.URLError, OSError) as e:
+            raise NetzFehler(str(getattr(e, "reason", e))) from None
+
+        if stream:
+            return _zeilen(resp)
+        try:
+            return json.loads(resp.read().decode("utf-8"))
+        finally:
+            resp.close()
+
+    def gesundheit(self):
+        """Leichter Check über /models (Standard bei OpenAI-kompatiblen)."""
+        req = urllib.request.Request(self.base_url + MODELL_PFAD,
+                                     headers=self._header(), method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                return {"status": "fehler", "detail": "Schlüssel abgelehnt"}
+            return {"status": "fehler", "detail": f"HTTP {e.code}"}
+        except (urllib.error.URLError, OSError) as e:
+            return {"status": "offline", "detail": str(getattr(e, "reason", e))}
+        n = len(data.get("data") or [])
+        return {"status": "ok", "detail": f"{n} Modelle"}
+
+    # ── Phase 2 ──────────────────────────────────────────────────────────
+    def medien(self, endpunkt, body, content_type):
+        raise NotImplementedError("Medien kommen in Phase 2")
+
+
+def _lesen_fehler(err):
+    """Body eines HTTP-Fehlers: JSON wenn möglich, sonst Text."""
+    try:
+        roh = err.read()
+    except Exception:
+        return ""
+    try:
+        return json.loads(roh.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return roh.decode("utf-8", "replace")
+
+
+def _zeilen(resp):
+    """SSE zeilenweise als Bytes ausliefern (inkl. Zeilenumbruch, unverändert)."""
+    try:
+        while True:
+            zeile = resp.readline()
+            if not zeile:
+                break
+            yield zeile
+    finally:
+        resp.close()
