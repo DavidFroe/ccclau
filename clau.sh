@@ -3097,6 +3097,7 @@ _dir_ueberschreibungen() {
     while IFS= read -r -d '' k && IFS= read -r -d '' v; do g[$k]="$v"; done < <(_conf_werte "$CLAU_GLOBAL_CONF")
   fi
   for k in "${!d[@]}"; do
+    [[ "$k" == "OWL_BASE_URL" && "${d[$k]}" == "$CLAU_QQ_PLATZHALTER" ]] && continue   # Platzhalter ist keine Überschreibung
     [[ -n "${g[$k]+x}" && "${g[$k]}" == "${d[$k]}" ]] || printf '%s\n' "$k"
   done
 }
@@ -3120,6 +3121,8 @@ _global_conf_schreiben() {
       if [[ "$neu" -eq 0 && -n "${cur[$k]+x}" ]]; then
         # geändert seit dem Laden? dann der aktuelle Wert, sonst der in der Datei
         if [[ -n "${!k+x}" && "${!k}" != "${_GSNAP[$k]-}" ]]; then v="${!k}"; else v="${cur[$k]}"; fi
+        # Der Platzhalter ersetzt nie eine echte gespeicherte Adresse
+        [[ "$k" == "OWL_BASE_URL" && "$v" == "$CLAU_QQ_PLATZHALTER" ]] && v="${cur[$k]}"
       elif [[ -n "${!k+x}" ]]; then
         [[ "$neu" -eq 0 && "${!k}" == "${_GSNAP[$k]-}" ]] && continue
         [[ "$k" == "OWL_BASE_URL" && "${!k}" == "$CLAU_QQ_PLATZHALTER" ]] && continue
@@ -3153,6 +3156,12 @@ load_config() {
   fi
   # Erster Start mit der globalen Datei: globale Werte aus der Ordner-Config übernehmen (Umbau aus alten Versionen)
   [[ "$_gneu" -eq 1 ]] && _global_conf_schreiben
+  # Platzhalter-Adresse aus einer alten Ordner-Config überschreibt nie die echte globale Adresse
+  # (sonst fragt clau bei jedem Start erneut nach der QuiteQue-Adresse).
+  if [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" && -r "$CLAU_GLOBAL_CONF" ]]; then
+    local _g; _g="$(set +eu; OWL_BASE_URL=; source "$CLAU_GLOBAL_CONF" 2>/dev/null; printf '%s' "${OWL_BASE_URL:-}")"
+    [[ -n "$_g" ]] && OWL_BASE_URL="$_g"
+  fi
   for _ov in "${_envsave[@]}"; do
     printf -v "${_ov%%=*}" '%s' "${_ov#*=}"
   done

@@ -97,6 +97,18 @@ class Aufteilung(Basis):
         self.assertIn('CLAU_LIST_MAX="10"', ordner)                     # weicht ab: bleibt
         self.assertIn('CLAU_OWL_BYPASS="0"', ordner)                    # global nicht gesetzt: bleibt
 
+    def test_platzhalter_in_ordner_conf_ist_keine_ueberschreibung(self):
+        """Alte Ordner-Config mit Platzhalter-Adresse darf die echte globale Adresse nicht verdecken
+        (sonst fragt clau bei jedem Start erneut nach der QuiteQue-Adresse)."""
+        os.makedirs(os.path.dirname(self.glob))
+        with open(self.glob, "w") as f:
+            f.write('OWL_BASE_URL="http://203.0.113.7:7077"\n')
+        with open(self.proj + "/.clau.conf", "w") as f:
+            f.write('CLAU_MODEL="owl:137"\nOWL_BASE_URL="http://quiteque.example:7077"\n')
+        self.bash('CONFIG_FILE=.clau.conf; _global_conf_laden; source ./.clau.conf; CLAU_SESSION_ID=; CLAU_INTERACTION_LEVEL=0; save_config')
+        self.assertNotIn("OWL_BASE_URL", self.lies(self.proj + "/.clau.conf"))
+        self.assertIn('OWL_BASE_URL="http://203.0.113.7:7077"', self.lies(self.glob))
+
 
 class Laden(Basis):
     def test_reihenfolge_ordner_vor_global_und_umgebung_vor_allem(self):
@@ -106,6 +118,22 @@ class Laden(Basis):
         out = self.bash('_global_conf_laden 1; echo "$CLAU_QQ_USER|$CLAU_MODEL_FAVS|$OWL_BASE_URL"',
                         env={"CLAU_QQ_USER": "env"})
         self.assertEqual(out.strip(), "env|1 2|http://aus-datei.test:1")
+
+    def test_platzhalter_aus_ordner_conf_verdeckt_globale_adresse_nicht(self):
+        os.makedirs(os.path.dirname(self.glob))
+        with open(self.glob, "w") as f:
+            f.write('OWL_BASE_URL="http://203.0.113.7:7077"\n')
+        with open(self.proj + "/.clau.conf", "w") as f:
+            f.write('CLAU_MODEL="owl:137"\nOWL_BASE_URL="http://quiteque.example:7077"\n')
+        with open(REPO + "/clau.sh", encoding="utf-8") as f:
+            src = f.read().splitlines()
+        a = next(i for i, z in enumerate(src) if z.startswith("load_config() {"))
+        b = next(i for i in range(a, len(src)) if src[i] == "}")
+        lc = "\n".join(src[a:b + 1])
+        out = self.bash(lc + '\nCONFIG_FILE=.clau.conf; CLAU_ENV_OVERRIDES=(); _global_conf_laden 1; OWL_BASE_URL="${OWL_BASE_URL:-$CLAU_QQ_PLATZHALTER}"\n'
+                        'CLAU_DIR=/nonexistent; CLAU_MODEL=x; _header_wert() { printf "%s" "$1"; }; _name_sauber() { printf "%s" "$1"; }\n'
+                        'load_config >/dev/null 2>&1 || true; echo "$OWL_BASE_URL"')
+        self.assertEqual(out.strip().splitlines()[-1], "http://203.0.113.7:7077")
 
     def test_migration_aus_alter_ordner_conf_per_hilfe(self):
         with open(self.proj + "/.clau.conf", "w") as f:
