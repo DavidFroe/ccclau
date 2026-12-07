@@ -90,7 +90,7 @@ def finden():
             pname = d["name"]
             if pname in gesehen:
                 if ort == "benutzer":
-                    print("Warnung: Plugin '%s' liegt eingebaucht und im Benutzerordner — eingebautes gewinnt." % pname, file=sys.stderr)
+                    print("Warnung: Plugin '%s' liegt eingebaut und im Benutzerordner — eingebautes gewinnt." % pname, file=sys.stderr)
                 continue
             d.setdefault("standard", "0")
             d.setdefault("konfig", [])

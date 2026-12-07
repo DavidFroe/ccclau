@@ -40,3 +40,11 @@ clau --plugin-remove <name>     nur Benutzer-Plugins, mit Bestätigung
 ```
 Bei Namensgleichheit gewinnt das **eingebaute** Plugin (Warnung auf stderr). Schalter/Konfig werden wie
 bei eingebauten Plugins über `plugin.json` gelesen und erscheinen im Bot-Einstellungsmenü.
+
+## Ausgelagerte Plugins
+Einige Plugins leben in eigenen Repos und werden pro Benutzer installiert (siehe oben). Das eingebaute
+Gegenstück in `plugins/` bleibt bis zur Umstellung erhalten (bei gleichem Namen gewinnt das eingebaute).
+
+| Plugin | Repo | Status |
+|---|---|---|
+| `kicad` | [clau-plugin-kicad](https://github.com/DavidFroe/clau-plugin-kicad) | auf GitHub; `clau --plugin-add git@github.com:DavidFroe/clau-plugin-kicad.git` |
