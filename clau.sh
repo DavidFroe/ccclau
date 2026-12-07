@@ -119,7 +119,7 @@ CLAU_GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/cla
 CLAU_QQ_PLATZHALTER="http://quiteque.example:7077"
 CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_ROUTES CLAU_OWL_TOOLS
   CLAU_API CLAU_API_BIND CLAU_API_TOKEN CLAU_OFFLINE CLAU_LIST_MAX CLAU_TEAM_STATUS_URL CLAU_TEAM_SLOTS_121
-  CLAU_TMUX CLAU_OWL_BYPASS CLAU_SUDO CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
+  CLAU_TMUX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
   CLAU_COMPACT_LLM CLAU_COMPACT_MODEL CLAU_COMPACT_MODE CLAU_PAPERLESS CLAU_TRACE CLAU_ESC CLAU_ESC_TARGET
   CLAU_MATLAB_SSH CLAU_MATLAB_PORT CLAU_MATLAB_KEY CLAU_MATLAB_LOG CLAU_MATLAB_SPICK CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
 declare -gA _GSNAP=()   # Stand der globalen Werte beim Laden: nur Geändertes wird später zurückgeschrieben
@@ -2354,7 +2354,7 @@ run_owl_via_claude() {
   local port
   _usage_begin "$@"
   port="$(_start_owl_proxy "$owl_id")"
-  trap '_kill_owl_proxy' EXIT INT TERM
+  trap '_kill_owl_proxy; _sudo_session_ende' EXIT INT TERM
   sleep 0.6
 
   # Fenster: Claude Code traut "claude-sonnet-4-6" 200k zu, mit "[1m]" 1M
@@ -2400,12 +2400,14 @@ run_owl_via_claude() {
   _api_prompt_args
   _start_prompt_args
   team_active && team_export_env
+  _sudo_session_start
   # shellcheck disable=SC2086
   # Hinter dem Proxy steht ein lokales Modell, nicht Anthropic: die Prüfung im Auto-Modus macht Claude Code selbst.
   # Das ausdrücklich sagen, sonst erscheint in jeder Session der Hinweis "not eligible for no-charge classifier".
   ANTHROPIC_BASE_URL="http://127.0.0.1:${port}" CLAUDE_CODE_AUTO_MODE_SERVER=0 IS_SANDBOX="$sandbox" \
   ANTHROPIC_API_KEY="sk-ant-api03-owl-dummy-key-not-real" \
   claude "${START_ARGS[@]}" --model "$(_owl_cc_model "$cw")" $extra "${tool_args[@]}" "${real_args[@]}" "${API_PROMPT_ARGS[@]}" || true
+  _sudo_session_ende
 
   _kill_owl_proxy
   _usage_report "$CLAU_USAGE_SID"
@@ -2413,18 +2415,31 @@ run_owl_via_claude() {
 }
 
 # sudo-Passwort einmal pro Session (CLAU_SUDO=1): wird nur an sudo gegeben, nicht gespeichert, das Modell sieht es nie.
-# Ein Hintergrundjob erneuert die sudo-Freigabe, solange die Session laeuft; danach sudo -k (Freigabe weg).
+# Ein Hintergrundjob erneuert die sudo-Freigabe, bis die Session endet ODER die harte Obergrenze
+# CLAU_SUDO_MIN Minuten um ist (dann beendet er sich selbst und macht sudo -k). Das Zeitlimit beendet
+# auch einen verwaiserten Refresher (z.B. nach kill -9) von selbst.
 SUDO_KEEP_PID=""
+_sudo_refresher() {  # $1 = Obergrenze in Minuten; erneuert die Freigabe, bis die Zeit um ist, dann sudo -k
+  local max_min="${1:-30}" total=$(( max_min * 60 )) el=0
+  while (( el < total )); do
+    sleep 50
+    el=$(( el + 50 ))
+    sudo -n -v 2>/dev/null || exit 0
+  done
+  sudo -k 2>/dev/null || true
+}
 _sudo_session_start() {
   [[ "${CLAU_SUDO:-0}" == "1" ]] || return 0
   _is_windows && return 0
   [[ "$(id -u)" -ne 0 ]] || return 0
   command -v sudo >/dev/null 2>&1 || { echo "sudo fehlt – Freigabe nicht moeglich." >&2; return 0; }
   [[ -t 0 && -t 1 ]] || return 0
+  local max_min="${CLAU_SUDO_MIN:-30}"
+  [[ "$max_min" =~ ^[0-9]+$ ]] && (( max_min > 0 )) || max_min=30
   if sudo -n true 2>/dev/null || { echo "sudo-Passwort fuer diese Session (nur fuer sudo, wird nicht gespeichert):"; sudo -v; }; then
-    ( while sleep 50; do sudo -n -v 2>/dev/null || exit 0; done ) &
+    _sudo_refresher "$max_min" &
     SUDO_KEEP_PID=$!
-    echo "sudo ist fuer diese Session freigegeben (endet mit der Session)."
+    echo "sudo AKTIV für diese Session (max. $max_min Min, endet mit der Session)."
   else
     echo "sudo-Passwort falsch oder abgebrochen – Session laeuft ohne sudo." >&2
   fi
@@ -2489,7 +2504,7 @@ run_nano_session() {
   local port
   _usage_begin "$@"
   port="$(_start_owl_proxy "$owl_id")"
-  trap '_kill_owl_proxy' EXIT INT TERM
+  trap '_kill_owl_proxy; _sudo_session_ende' EXIT INT TERM
   sleep 0.6
 
   echo "${CLAU_NANO_NAME} → Proxy :${port} → QuiteQue (Modell $owl_id${cw:+, ctx=$cw})"
@@ -3040,7 +3055,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -3203,6 +3218,7 @@ load_config() {
   : "${CLAU_LIST_MAX:=50}"
   : "${CLAU_OWL_BYPASS:=1}"
   : "${CLAU_SUDO:=0}"
+  : "${CLAU_SUDO_MIN:=30}"
   # Team-Modus (Teamleiter + Ausführer-Subagenten) und Fernsteuerung, Default aus
   : "${CLAU_TEAM:=0}"
   : "${CLAU_TEAM_LEAD_MODEL:=122}"
@@ -3669,7 +3685,8 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
-  CLAU_SUDO="0"                      1 = sudo-Passwort einmal pro Session abfragen (gilt bis Session-Ende, nicht gespeichert; nur Qode/nano)
+  CLAU_SUDO="0"                      1 = sudo-Passwort einmal pro Session abfragen (gilt bis Session-Ende, nicht gespeichert; Qode/nano und Claude Code)
+  CLAU_SUDO_MIN="30"                 Harte Obergrenze für die sudo-Freigabe in Minuten (Refresher beendet sich selbst + sudo -k)
   CLAU_BACKEND="claude"               Harness (CLI): claude (Standard) | nano | opencode | atomic | pi
   CLAU_TIMEOUT_DEFAULT="1800000"     Default Bash-Timeout in ms (30 Min = 1800000)
   CLAU_TIMEOUT_MAX="7200000"         Max Bash-Timeout in ms (120 Min = 7200000)
@@ -4371,9 +4388,10 @@ choose_bot_settings() {
     echo "  5) Timeout          — $(( CLAU_TIMEOUT_DEFAULT / 60000 )) Min / $(( CLAU_TIMEOUT_MAX / 60000 )) Min"
     echo "  6) Durcharbeiten    — $([[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]] && echo "AN  (Stream-Wächter 30 Min, API-Timeout 60 Min, 10 Wiederholungen; nur Claude Code)" || echo "AUS (Claude-Code-Standardwerte)")"
     echo "  7) owl-Sessions als root ohne Prüfung — $([[ "${CLAU_OWL_BYPASS:-1}" == "1" ]] && echo "AN  (bei Autonomie 0: das Modell darf alles, keine Prüfung im Auto-Modus)" || echo "AUS (Auto-Modus prüft jede Aktion, über das lokale Modell: langsam, blockiert bei Fehlern)")"
-    echo "  8) sudo-Passwort pro Session — $([[ "${CLAU_SUDO:-0}" == "1" ]] && echo "AN  (Passwort wird beim Start einer Qode-Session einmal abgefragt, gilt bis zum Ende der Session; nur Qode)" || echo "AUS")"
+    echo "  8) sudo-Passwort pro Session — $([[ "${CLAU_SUDO:-0}" == "1" ]] && echo "AN  (Passwort wird beim Start einer Qode-/Claude-Session einmal abgefragt, gilt bis zum Ende der Session)" || echo "AUS")"
+    echo "  9) sudo-Obergrenze    — ${CLAU_SUDO_MIN:-30} Min (Refresher beendet sich selbst + sudo -k)"
     echo "  0) Zurück"
-    printf "Auswahl [0-8]: "
+    printf "Auswahl [0-9]: "
     read -r choice
     case "${choice:-0}" in
       1) choose_interaction_interactive ;;
@@ -4384,6 +4402,7 @@ choose_bot_settings() {
       6) if [[ "${CLAU_DURCHARBEITEN:-1}" == "1" ]]; then CLAU_DURCHARBEITEN=0; else CLAU_DURCHARBEITEN=1; fi; save_config ;;
       7) if [[ "${CLAU_OWL_BYPASS:-1}" == "1" ]]; then CLAU_OWL_BYPASS=0; else CLAU_OWL_BYPASS=1; fi; save_config ;;
       8) if [[ "${CLAU_SUDO:-0}" == "1" ]]; then CLAU_SUDO=0; else CLAU_SUDO=1; fi; save_config ;;
+      9) read -r -p "Obergrenze in Minuten [${CLAU_SUDO_MIN:-30}]: " _min; [[ "${_min:-}" =~ ^[0-9]+$ ]] && (( _min > 0 )) && CLAU_SUDO_MIN="$_min" && save_config; [[ "${_min:-}" =~ ^[0-9]+$ ]] && (( _min > 0 )) || echo "Ungültig (positive ganze Zahl)." ;;
       0|"") break ;;
       *) echo "Ungültige Auswahl." ;;
     esac
@@ -5036,6 +5055,8 @@ _anthropic_key_env() {
 _exec_claude() {
   local rc=0 t0=$SECONDS
   _anthropic_key_env
+  trap '_sudo_session_ende' EXIT INT TERM
+  _sudo_session_start
   claude "$@" || rc=$?       # set -e: Rückgabewert bewusst abfangen
   # 126/127: nicht startbar. Exit 1 innerhalb von 3 s: möglicherweise unvollständige Installation (Postinstall fehlt)
   if [[ $rc -eq 126 || $rc -eq 127 ]] || { [[ $rc -eq 1 ]] && (( SECONDS - t0 < 3 )) && ! claude --version >/dev/null 2>&1; }; then
@@ -5044,6 +5065,7 @@ _exec_claude() {
       rc=0; claude "$@" || rc=$?
     fi
   fi
+  _sudo_session_ende
   exit "$rc"
 }
 

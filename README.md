@@ -326,10 +326,23 @@ Claude-Kurznamen `sonnet`, `opus`, `haiku`, `fable` laufen dort deshalb über di
 QuiteQue (`owl:claude-sonnet-5-5` usw.), nie über die `-api`-Varianten (Abrechnung pro Token).
 Überschreibbar: `CLAU_ALIAS_SONNET`, `CLAU_ALIAS_OPUS`, `CLAU_ALIAS_HAIKU`, `CLAU_ALIAS_FABLE`.
 
-**sudo-Passwort pro Session (`CLAU_SUDO=1`, nur Qode):** Beim Start einer Qode-Session fragt clau
-einmal das sudo-Passwort ab; die Freigabe gilt bis zum Ende der Session (ein Hintergrundjob
-erneuert sie, am Ende `sudo -k`). Das Passwort wird nur an `sudo` gegeben, nicht gespeichert,
-das Modell sieht es nie. Umschalten: Einstellungen → Bot-Einstellungen → 8.
+**sudo-Passwort pro Session (`CLAU_SUDO=1`, Qode und Claude Code):** Beim Start einer Qode- oder
+Claude-Code-Session fragt clau einmal das sudo-Passwort ab (direkt am Terminal); die Freigabe gilt
+bis zum Ende der Session (ein Hintergrundjob erneuert sie, am Ende `sudo -k`). Das Passwort wird nur
+an `sudo` gegeben, nicht gespeichert — es landet in keiner Variable, Datei, Umgebung oder im
+Modell-Kontext. Nur wirksam, wenn `CLAU_SUDO=1`, interaktiv (TTY) und nicht als root.
+Umschalten: Einstellungen → Bot-Einstellungen → 8 (Obergrenze: 9).
+
+**Harte Obergrenze (`CLAU_SUDO_MIN`, Default 30 Min):** Der Refresher beendet sich nach
+`CLAU_SUDO_MIN` Minuten selbst und führt `sudo -k` aus. Das begrenzt die Freigabe auch, wenn die
+Session (oder der Prozess) nicht sauber endet — ein verwaiseter Refresher stirbt von selbst.
+
+**Ablauf / Risiko:** Mit aktiver Freigabe kann das Modell im Bash-Tool `sudo` ohne erneute
+Passwortabfrage ausführen. Das ist beabsichtigt (opt-in), aber ein reales **Prompt-Injection-Risiko**:
+Ein injizierter Befehl in gelesener Datei/Ausgabe könnte `sudo` nutzen. Schutz: bewusst einschalten
+(`CLAU_SUDO=1`), harte Zeitbegrenzung (`CLAU_SUDO_MIN`), engere sudoers-Regel (nur bestimmte
+Befehle statt `ALL`) und das eingebaute sudo-Audit-Log (auth.log: wer, welcher Befehl, TTY, Zeit —
+nie das Passwort).
 
 Sessions: nano speichert in `~/.nano_claude/sessions/*.json` (in der Liste „Alle auf diesem System" mit `[nano]`).
 Claude-Code-Sessions (`~/.claude/projects/*/<uuid>.jsonl`) lassen sich in nano per `--resume <uuid>` fortsetzen;
