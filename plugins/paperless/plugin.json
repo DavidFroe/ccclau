@@ -4,6 +4,7 @@
   "schalter": "CLAU_PAPERLESS",
   "standard": "0",
   "mcp": "paperless_mcp.py",
+  "persona": "persona.md",
   "nur_owl": false,
   "konfig": ["CLAU_PAPERLESS_URL"],
   "dienst": null

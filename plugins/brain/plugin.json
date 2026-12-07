@@ -4,6 +4,7 @@
   "schalter": "CLAU_BRAIN",
   "standard": "0",
   "mcp": "brain_mcp.py",
+  "persona": "persona.md",
   "konfig": [
     "CLAU_BRAIN_WIKI"
   ],

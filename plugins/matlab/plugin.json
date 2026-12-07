@@ -4,6 +4,7 @@
   "schalter": "CLAU_MATLAB",
   "standard": "0",
   "mcp": "matlab_mcp.py",
+  "persona": "persona.md",
   "nur_owl": true,
   "konfig": ["CLAU_MATLAB_SSH", "CLAU_MATLAB_PORT", "CLAU_MATLAB_KEY", "CLAU_MATLAB_LOG", "CLAU_MATLAB_SPICK"],
   "dienst": null

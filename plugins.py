@@ -9,7 +9,10 @@ auf stderr, das eingebaute gewinnt.
 
 Ein Plugin ist ein Ordner <ort>/<name>/ mit plugin.json:
   {"name": "paperless", "titel": "...", "schalter": "CLAU_PAPERLESS", "standard": "0",
-   "mcp": "paperless_mcp.py", "konfig": ["CLAU_PAPERLESS_URL"], "dienst": null}
+   "mcp": "paperless_mcp.py", "konfig": ["CLAU_PAPERLESS_URL"], "dienst": null,
+   "persona": "persona.md"}
+  "persona" ist optional: Datei im Plugin-Ordner (Pfadprüfung wie mcp, ≤ 1500 Zeichen),
+  die der Persona des nanobot-Frontends die Fähigkeiten des Plugins beschreibt.
 
 Aufruf (von clau.sh, kein jq nötig):
   plugins.py list                  Zeile pro Plugin: name<TAB>titel<TAB>schalter<TAB>standard
@@ -252,39 +255,65 @@ def _skript_erlaubt(skript, ordner):
     return False
 
 
+def _server_eintrag(p, w):
+    """MCP-Server-JSON (dict) für ein Plugin, wenn es aktiv ist und das Skript existiert.
+    Gleiche Schalter-/Konfig-Logik wie clau.sh: Schalter aus w (Umgebung/clau.conf),
+    sonst dauerhafter Zustand (AKTIV in der Plugin-conf), sonst Standard.
+    None wenn inaktiv oder Skript fehlt."""
+    # Rangfolge: Umgebung/.clau.conf (w) > Plugin-conf > Standard; w selbst bleibt unverändert.
+    w = dict(w)
+    conf = _conf_laden(p["name"])
+    for k, v in conf.items():
+        if k != "AKTIV" and k not in w and v != "":
+            w[k] = v
+    if p["schalter"] not in w and conf.get("AKTIV") in ("0", "1"):
+        w[p["schalter"]] = conf["AKTIV"]
+    if w.get(p["schalter"], p["standard"]) != "1":
+        return None
+    if not os.path.isfile(p["skript"]):
+        return None
+    env = {k: w[k] for k in p["konfig"] if w.get(k)}
+    # Repo-Wurzel für gemeinsame Module (clau_conf u.a.), die neben plugins/ liegen
+    env["PYTHONPATH"] = CLAU_DIR + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    return {"type": "stdio",
+            "command": os.environ.get("CLAU_PYTHON_EXE") or "python3",
+            "args": [p["skript"]],
+            "env": env}
+
+
 def server(name, pairs):
     w = werte(pairs)
     for p in finden():
         if p["name"] != name:
             continue
-        # Rangfolge: Umgebung/.clau.conf (pairs) > Plugin-conf > Standard.
-        # Plugin-conf füllt nur Schlüssel, die noch nicht gesetzt sind.
-        for k, v in _conf_laden(name).items():
-            if k not in w and v != "":
-                w[k] = v
-        if w.get(p["schalter"], p["standard"]) != "1":
-            return
-        if not os.path.isfile(p["skript"]):
-            return
-        env = {k: w[k] for k in p["konfig"] if w.get(k)}
-        # Repo-Wurzel für gemeinsame Module (clau_conf u.a.), die neben plugins/ liegen
-        env["PYTHONPATH"] = CLAU_DIR + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        print(json.dumps({"type": "stdio",
-                          "command": os.environ.get("CLAU_PYTHON_EXE") or "python3",
-                          "args": [p["skript"]],
-                          "env": env}, ensure_ascii=False))
+        eintrag = _server_eintrag(p, w)
+        if eintrag:
+            print(json.dumps(eintrag, ensure_ascii=False))
         return
+
+
+def aktive_plugins(pairs):
+    """Alle aktiven Plugins mit MCP: Liste von (name, server-eintrag-dict).
+    Dieselbe Schalter-/Konfig-Logik wie server() bzw. clau.sh (wiederverwendet, nicht dupliziert)."""
+    w = werte(pairs)
+    aus = []
+    for p in finden():
+        eintrag = _server_eintrag(p, w)
+        if eintrag is not None:
+            aus.append((p["name"], eintrag))
+    return aus
 
 
 # ── Vertrag ────────────────────────────────────────────────────────────────
 
-def _mcp_im_ordner(ordner, mcp):
-    """mcp muss relativ im Plugin-Ordner liegen, kein ../, kein absoluter Pfad."""
-    if not mcp or mcp.startswith("/") or os.path.isabs(mcp):
+def _im_ordner(ordner, pfad):
+    """Datei muss relativ im Plugin-Ordner liegen, kein ../, kein absoluter Pfad.
+    (Gilt für mcp und persona.)"""
+    if not pfad or pfad.startswith("/") or os.path.isabs(pfad):
         return False
-    if ".." in mcp.split("/"):
+    if ".." in pfad.split("/"):
         return False
-    return os.path.realpath(os.path.join(ordner, mcp)).startswith(os.path.realpath(ordner) + os.sep)
+    return os.path.realpath(os.path.join(ordner, pfad)).startswith(os.path.realpath(ordner) + os.sep)
 
 
 def vertrag_pruefen(ordner):
@@ -306,8 +335,25 @@ def vertrag_pruefen(ordner):
     mcp = d.get("mcp")
     if not isinstance(mcp, str) or not mcp:
         fehler.append("mcp fehlt")
-    elif not _mcp_im_ordner(ordner, mcp):
+    elif not _im_ordner(ordner, mcp):
         fehler.append("mcp muss im Plugin-Ordner liegen (kein ../, kein absoluter Pfad)")
+    if "persona" in d:
+        persona = d["persona"]
+        if not isinstance(persona, str) or not persona:
+            fehler.append("persona muss ein Dateiname sein (leer erlaubt nur wenn Feld fehlt)")
+        elif not _im_ordner(ordner, persona):
+            fehler.append("persona muss im Plugin-Ordner liegen (kein ../, kein absoluter Pfad)")
+        else:
+            ppfad = os.path.join(ordner, persona)
+            if not os.path.isfile(ppfad):
+                fehler.append("persona-Datei fehlt: %s" % persona)
+            else:
+                try:
+                    with open(ppfad, encoding="utf-8", errors="replace") as f:
+                        if len(f.read()) > 1500:
+                            fehler.append("persona.md zu lang (> 1500 Zeichen)")
+                except OSError:
+                    fehler.append("persona-Datei nicht lesbar: %s" % persona)
     schalter = d.get("schalter")
     if not isinstance(schalter, str) or not schalter.startswith("CLAU_"):
         fehler.append("schalter muss mit CLAU_ beginnen (ist %r)" % (schalter,))

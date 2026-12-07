@@ -5,6 +5,7 @@ Jedes Plugin ist ein Ordner `plugins/<name>/` und **in sich geschlossen**, damit
 
 ## Vertrag
 - `plugin.json` mit `name`, `titel`, `schalter` (`CLAU_<NAME>`, Standard `0`), `mcp` (Skript **im Plugin-Ordner**, kein `../`), `konfig` (Liste der Einstellungen), `dienst` (oder `null`).
+- `persona` (optional): Datei **im Plugin-Ordner** (Pfadprüfung wie `mcp`, kein `../`, ≤ 1500 Zeichen). Sie beschreibt, was der Bot mit dem Plugin kann, und wird von `front_instanz.py` in den Fähigkeiten-Block der nanobot-Frontend-Persona übernommen (siehe `docs/FRONTEND.md`). Aufbau: `### <Titel>`, „Wofür", „Was ich damit kann" (Werkzeugnamen nennen), 1–2 Beispiel-Fragen, Grenzen.
 - Das MCP-Skript (stdio, JSON-RPC) nutzt nur die Standardbibliothek. Gemeinsamer Repo-Code (z. B. Paket `brain/`) kommt über `PYTHONPATH` (setzt `plugins.py` auf die Repo-Wurzel).
 - Eigene Tests liegen in `tests/test_<name>*.py`, eigene Doku in `docs/` oder im Plugin-Ordner.
 - Ausgaben, die fremden Text enthalten, stehen in `<untrusted_data>…</untrusted_data>`; Plugins schreiben nichts ohne ausdrückliche Freigabe.
@@ -63,7 +64,7 @@ Hauptrepo anzufassen. Eingebaute Plugins in `plugins/` bleiben unberührt; ein B
 `${CLAU_PLUGINS_USER:-$HOME/.local/share/clau/plugins}/<name>/`.
 
 **Aufbau des Plugin-Repos** (Repo-Wurzel = Plugin-Ordner):
-- `plugin.json` — wie oben (`name`, `titel`, `schalter` `CLAU_*`, `mcp`, `konfig`, `dienst`).
+- `plugin.json` — wie oben (`name`, `titel`, `schalter` `CLAU_*`, `mcp`, `konfig`, `dienst`, optional `persona`).
 - `<mcp>` — das MCP-Skript, **im Repo-Wurzel-Ordner**, kein `../`.
 - `LICENSE` (oder `LICENSE.md`/`COPYING`) — wird bei der Installation angezeigt.
 - `README.md` — Kurzdoku; `tests/` — eigene Tests (werden bei der Installation **nicht** ausgeführt).
@@ -74,7 +75,8 @@ fragt j/N — ohne Terminal nur mit `--yes`; es wird **nichts** aus dem Plugin a
 clau --plugin-add <git-url oder Pfad> [name] [--yes]
 ```
 Vertrag: `plugin.json` gültig, `name` = `[a-z0-9_-]{1,40}`, `mcp` liegt im Plugin-Ordner (kein `../`),
-Schalter beginnt mit `CLAU_`. Verletzt → nichts wird installiert.
+Schalter beginnt mit `CLAU_`; liegt `persona` vor, muss die Datei im Plugin-Ordner liegen (kein `../`)
+und ≤ 1500 Zeichen sein. Verletzt → nichts wird installiert.
 
 **Verwalten:**
 ```

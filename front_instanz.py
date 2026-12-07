@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Legt nanobot-Frontend-Instanzen je Persona an (nur Gedächtnis + Chat, keine Werkzeuge).
+"""Legt nanobot-Frontend-Instanzen je Persona an (Gedächtnis + Chat + aktive Plugins).
 
 Befehle:
   anlegen <persona> [--name N]   Instanz unter ~/.local/share/clau/front/<N> anlegen
   liste                          vorhandene Instanzen + Persona
-  starten <name>                 Gateway in tmux clau-front-<name> (nur 127.0.0.1)
+  aktualisieren <name>           aktive Plugins → mcp_servers + Fähigkeiten-Block (SOUL.md)
+  starten <name>                 Gateway in tmux clau-front-<name> (nur 127.0.0.1, via front_start.py)
   stoppen <name>                 tmux-Sitzung beenden
   token <name>                   Telegram-Token ohne Echo in die Instanz-Config schreiben
+
+aktualisieren läuft bei anlegen und vor starten automatisch: es spiegelt die aktiven
+Plugins (gleiche Schalter-Logik wie clau) als MCP-Server in die Config und baut den
+Fähigkeiten-Block in SOUL.md zwischen Markern (Härtung bleibt zuletzt). Die eingebauten
+nanobot-Werkzeuge exec/file/web bleiben aus; startbare interne Werkzeuge (subagent, cron, …)
+sperrt front_start.py.
 
 Nur Standardbibliothek. Die QuiteQue-Adresse kommt aus $OWL_BASE_URL bzw.
 ~/.config/clau/clau.conf — nie fest im Skript. Kein Token wird bei anlegen geschrieben.
@@ -21,13 +28,22 @@ import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, REPO)
+import plugins  # gemeinsame Plugin-Logik (aktive_plugins, finden)
+
 PERSONAS = os.path.join(REPO, "personas")
 FRONT = os.path.join(os.path.expanduser("~"), ".local", "share", "clau", "front")
 VENV_NANOBOT = os.path.join(FRONT, "venv", "bin", "nanobot")
+FRONT_START = os.path.join(REPO, "front_start.py")
 
 NAMEN_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 GW_BASIS = 18790
 WS_BASIS = 8765
+
+FAEH_START = "<!-- clau-faehigkeiten:start -->"
+FAEH_ENDE = "<!-- clau-faehigkeiten:ende -->"
+FAEH_UEBERSCHRIFT = "## Meine Fähigkeiten"
+FAEH_LEER = "Zurzeit sind keine Zusatzfähigkeiten aktiv – ich bin Gesprächspartner."
 
 USER_VORLAGE = """# User Profile
 
@@ -158,6 +174,78 @@ def freie_ports():
     return GW_BASIS + n, WS_BASIS + n
 
 
+def _pairs():
+    """Aktuelle Schalter-/Konfig-Werte aus der Umgebung (CLAU_*), wie clau.sh sie setzt.
+    Umgebung > Standard; aktive_plugins() löst den Rest über den Plugin-Standard auf."""
+    return ["%s=%s" % (k, v) for k, v in os.environ.items() if k.startswith("CLAU_")]
+
+
+def _persona_text(name):
+    """Inhalt der persona.md eines Plugins (geprüft: im Ordner, ≤ 1500 Zeichen), sonst ''."""
+    for p in plugins.finden():
+        if p["name"] != name:
+            continue
+        rel = p.get("persona")
+        if not rel:
+            return ""
+        pfad = os.path.join(p["ordner"], rel)
+        if not plugins._im_ordner(p["ordner"], rel) or not os.path.isfile(pfad):
+            return ""
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    return ""
+
+
+def _faehigkeiten_block(aktive):
+    """Marker-Block: Ueberschrift + persona.md-Texte der aktiven Plugins (oder Leersatz)."""
+    if aktive:
+        teile = [t for t in (_persona_text(n) for n in aktive) if t]
+        inhalt = "\n\n".join(teile) if teile else FAEH_LEER
+    else:
+        inhalt = FAEH_LEER
+    return "%s\n\n%s\n\n%s\n\n%s" % (FAEH_START, FAEH_UEBERSCHRIFT, inhalt, FAEH_ENDE)
+
+
+def _soul_mit_block(soul, block):
+    """Marker-Block in SOUL.md setzen: vorhandener Block wird ersetzt, sonst vor die
+    Härtungsregeln ('## Sicherheitsregeln') eingefügt, sonst ans Ende. Rest bleibt unangetastet."""
+    if FAEH_START in soul and FAEH_ENDE in soul:
+        vor = soul.split(FAEH_START, 1)[0]
+        nach = soul.split(FAEH_ENDE, 1)[1]
+        return vor + block + nach
+    h = "## Sicherheitsregeln"
+    if h in soul:
+        vor, nach = soul.split(h, 1)
+        return vor + block + "\n\n" + h + nach
+    return soul.rstrip() + "\n\n" + block + "\n"
+
+
+def aktualisieren(name):
+    """Aktive Plugins in die Instanz spiegeln: tools.mcp_servers + Fähigkeiten-Block in SOUL.md.
+    Fremde mcp_servers-Einträge (ohne Präfix clau-) bleiben; Einträge deaktivierter Plugins
+    (clau-<plugin>) werden entfernt. Läuft bei anlegen und vor starten automatisch."""
+    if not NAMEN_RE.match(name):
+        fehler("Name '%s' ungültig" % name)
+    cfg = lese_config(name)
+    home = instanz_ordner(name)
+    aktive = [n for n, _ in plugins.aktive_plugins(_pairs())]
+
+    mcp = cfg.setdefault("tools", {}).setdefault("mcp_servers", {})
+    for n, eintrag in plugins.aktive_plugins(_pairs()):
+        mcp["clau-" + n] = eintrag
+    for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive]:
+        del mcp[key]
+    schreib_config(name, cfg)
+
+    soul_pfad = os.path.join(home, "workspace", "SOUL.md")
+    if os.path.isfile(soul_pfad):
+        with open(soul_pfad, encoding="utf-8") as f:
+            soul = f.read()
+        schreib_datei(soul_pfad, _soul_mit_block(soul, _faehigkeiten_block(aktive)))
+    print("aktualisiert '%s': %d aktive Plugin(s) (%s)" %
+          (name, len(aktive), ", ".join(aktive) or "keine"))
+
+
 def config_bauen(name, persona, home, addr, gw_port, ws_port):
     ws = os.path.join(home, "workspace")
     return {
@@ -185,6 +273,7 @@ def config_bauen(name, persona, home, addr, gw_port, ws_port):
             "my": {"enable": False},
             "image_generation": {"enabled": False},
             "restrict_to_workspace": True,
+            "mcp_servers": {},
         },
         "modelPresets": {"qq": {
             "model": "123",
@@ -237,6 +326,7 @@ def anlegen(persona, name=None):
     schreib_config(name, cfg)
     print("Instanz '%s' (Persona %s) angelegt unter %s" % (name, persona, home))
     print("  Gateway 127.0.0.1:%d, WebSocket 127.0.0.1:%d, Telegram aus (Token fehlt)" % (gw_port, ws_port))
+    aktualisieren(name)
 
 
 def liste():
@@ -255,6 +345,7 @@ def tmux_sitzung(name):
 def starten(name):
     if not NAMEN_RE.match(name):
         fehler("Name '%s' ungültig" % name)
+    aktualisieren(name)
     cfg = lese_config(name)
     home = instanz_ordner(name)
     sitzung = tmux_sitzung(name)
@@ -263,12 +354,15 @@ def starten(name):
         fehler("läuft bereits (tmux '%s')" % sitzung)
     if not os.path.isfile(VENV_NANOBOT):
         fehler("nanobot nicht gefunden unter " + VENV_NANOBOT)
+    if not os.path.isfile(FRONT_START):
+        fehler("front_start.py nicht gefunden unter " + FRONT_START)
     host = cfg.get("gateway", {}).get("host", "127.0.0.1")
     if host not in ("127.0.0.1", "localhost"):
         fehler("Gateway bindet nicht nur auf localhost (%s)" % host)
-    cmd = [VENV_NANOBOT, "--home", home, "gateway", "--foreground"]
+    venv_python = os.path.join(os.path.dirname(VENV_NANOBOT), "python")
+    cmd = [venv_python, FRONT_START, "--home", home, "gateway", "--foreground"]
     subprocess.run(["tmux", "new-session", "-d", "-s", sitzung] + cmd, check=True)
-    print("gestartet: tmux '%s' (Gateway nur 127.0.0.1)" % sitzung)
+    print("gestartet: tmux '%s' (Gateway nur 127.0.0.1, gesperrte Werkzeuge aktiv)" % sitzung)
 
 
 def stoppen(name):
@@ -304,6 +398,9 @@ def main(argv=None):
 
     sub.add_parser("liste", help="Instanzen auflisten")
 
+    u = sub.add_parser("aktualisieren", help="Aktive Plugins in MCP-Server + Fähigkeiten-Block spiegeln")
+    u.add_argument("name")
+
     s = sub.add_parser("starten", help="Gateway in tmux starten")
     s.add_argument("name")
 
@@ -318,6 +415,8 @@ def main(argv=None):
         anlegen(arg.persona, arg.name)
     elif arg.befehl == "liste":
         liste()
+    elif arg.befehl == "aktualisieren":
+        aktualisieren(arg.name)
     elif arg.befehl == "starten":
         starten(arg.name)
     elif arg.befehl == "stoppen":

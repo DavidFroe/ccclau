@@ -56,14 +56,29 @@ class Anlegen(Basis):
                      "workspace/memory/MEMORY.md"):
             self.assertTrue(os.path.isfile(os.path.join(home, pfad)), pfad)
 
-    def test_soul_gleich_persona(self):
+    def test_soul_enthaelt_persona_und_block(self):
+        """SOUL.md = Persona + automatisch eingefügter (leerer) Fähigkeiten-Block."""
         self.fi("anlegen", "archivar")
         with open(os.path.join(PERSONAS, "archivar.md"), encoding="utf-8") as f:
             persona = f.read()
         with open(self.config_pfad("archivar").replace("config.json", "workspace/SOUL.md"),
                   encoding="utf-8") as f:
             soul = f.read()
-        self.assertEqual(soul, persona)
+        # Jede Persona-Zeile bleibt in der Reihenfolge erhalten
+        it = iter(soul.splitlines())
+        for pz in (l.strip() for l in persona.splitlines() if l.strip()):
+            for sl in it:
+                if sl.strip() == pz:
+                    break
+            else:
+                self.fail("Persona-Zeile fehlt in SOUL.md: " + pz)
+        # Leerer Fähigkeiten-Block (keine aktiven Plugins) ist eingefügt
+        self.assertIn("<!-- clau-faehigkeiten:start -->", soul)
+        self.assertIn("## Meine Fähigkeiten", soul)
+        self.assertIn("Zurzeit sind keine Zusatzfähigkeiten aktiv", soul)
+        self.assertIn("<!-- clau-faehigkeiten:ende -->", soul)
+        # Härtung bleibt nach dem Fähigkeiten-Block
+        self.assertLess(soul.index("## Meine Fähigkeiten"), soul.index("## Sicherheitsregeln"))
 
     def test_config_ohne_token_und_telegram_aus(self):
         self.fi("anlegen", "archivar")

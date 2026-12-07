@@ -4,6 +4,7 @@
   "schalter": "CLAU_ADMIN",
   "standard": "0",
   "mcp": "admin_mcp.py",
+  "persona": "persona.md",
   "konfig": [
     "CLAU_ADMIN_WISSEN",
     "CLAU_ADMIN_WG_PRUEFEN",

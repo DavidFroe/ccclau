@@ -763,16 +763,34 @@ Geheimnisse, Rückfrage vor Änderungen.
 **Personas** (`personas/`) sind `SOUL.md`-Texte für nanobot-Instanzen (Stimme/Stil/Grenzen, keine
 Rechte): `archivar`, `posteingang`, `verwalter`, `tutor`, `fristen`, `tagesueberblick`, `recherche`, `sparring`, `haushalt`. Sie enthalten dieselbe
 Härtungsklausel (`personas/_haertung.md`) und sind nicht per `--agent` startbar — dafür legt
-`front_instanz.py` aus einer Persona eine nanobot-Instanz an (nur Gedächtnis + Chat, keine Werkzeuge,
-Gateway nur auf 127.0.0.1):
+`front_instanz.py` aus einer Persona eine nanobot-Instanz an (Gedächtnis + Chat, Gateway nur auf
+127.0.0.1). Die eingebauten nanobot-Werkzeuge (exec, file, web …) bleiben aus; Zusatzfähigkeiten
+kommen nur über aktive Plugins:
 
 ```bash
 python3 front_instanz.py anlegen <persona> [--name N]   # Instanz unter ~/.local/share/clau/front/<N>
 python3 front_instanz.py liste                          # vorhandene Instanzen + Persona
+python3 front_instanz.py aktualisieren <name>          # Plugins + Fähigkeiten-Block synchronisieren
 python3 front_instanz.py starten <name>                 # Gateway in tmux clau-front-<name>
 python3 front_instanz.py stoppen <name>
 python3 front_instanz.py token <name>                   # Telegram-Token ohne Echo in die Instanz-Config
 ```
+
+**Aktive Plugins** erweitern die Instanz: `aktualisieren` (auch automatisch bei `anlegen` und vor
+`starten`) spiegelt die aktiven Plugins (gleiche Schalter wie `clau`) als MCP-Server `clau-<name>`
+in die `config.json` ein, entfernt deaktivierte `clau-*`-Einträge und lässt fremde (nicht `clau-`)
+Einträge. In `SOUL.md` entsteht daraus ein Marker-Block `<!-- clau-faehigkeiten:start -->` …
+`<!-- clau-faehigkeiten:ende -->` mit `## Meine Fähigkeiten` und den `persona.md`-Texten der aktiven
+Plugins (ohne aktive Plugins: „Zurzeit sind keine Zusatzfähigkeiten aktiv …"); die Härtung bleibt
+danach zuletzt.
+
+**Keine Selbstständigkeit:** `starten` fährt die Instanz über `front_start.py` hoch, das vor dem
+Start bestimmte Werkzeuge auf `enabled=False` setzt, damit der nanobot nichts eigenständig startet —
+Standard `subagent`, `cron`, `send_session_message`, `message` (lesend bleiben `read_session`,
+`search_sessions` und die Plugin-MCP-Werkzeuge). Die Liste ist pro Instanz in `config.json` unter
+`"clau": {"gesperrte_werkzeuge": [...]}` anpassbar; fehlt der Sperrmechanismus komplett, wird NICHT
+gestartet. Entsprechend tragen alle Personas den Grundsatz, die „Vordertür zu ccclau" zu sein: nichts
+eigenständig starten, planen oder verteilen.
 
 Instanz-Namen sind nur `[a-z0-9_-]` (1–40 Zeichen); die QuiteQue-Adresse kommt aus `OWL_BASE_URL` bzw.
 `~/.config/clau/clau.conf`, nie fest im Skript.

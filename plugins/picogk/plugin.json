@@ -4,6 +4,7 @@
   "schalter": "CLAU_PICOGK",
   "standard": "0",
   "mcp": "picogk_mcp.py",
+  "persona": "persona.md",
   "nur_owl": true,
   "konfig": ["CLAU_PICOGK_ROOT"],
   "dienst": null

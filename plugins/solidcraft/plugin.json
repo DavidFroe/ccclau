@@ -4,6 +4,7 @@
   "schalter": "CLAU_SOLIDCRAFT",
   "standard": "0",
   "mcp": "solidcraft_mcp.py",
+  "persona": "persona.md",
   "nur_owl": true,
   "konfig": ["CLAU_SOLIDCRAFT_URL", "CLAU_SOLIDCRAFT_ROOT"],
   "dienst": null
