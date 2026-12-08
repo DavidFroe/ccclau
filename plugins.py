@@ -529,6 +529,7 @@ def add(quelle, name, ja):
         os.makedirs(PLUGINS_USER, exist_ok=True)
         shutil.move(dest, os.path.join(PLUGINS_USER, plugin_name))
         print("Installiert: %s" % os.path.join(PLUGINS_USER, plugin_name))
+        print("Weiter: clau --plugin-setup %s   (danach ggf. clau --plugin-on %s)" % (plugin_name, plugin_name))
         return 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -687,6 +688,15 @@ def einrichten(name, setze, interaktiv):
         e["key"] == k and e.get("art") == "geheim" for e in defs)}
     _conf_schreiben(name, nicht_geheim)
     print("Einrichtung gespeichert: %s" % _conf_pfad(name))
+    # Nach der Einrichtung ist ein neues Plugin noch aus – sagen bzw. anbieten.
+    if aktiv(name) != "1":
+        if interaktiv:
+            a = input("Plugin '%s' ist aus — jetzt dauerhaft einschalten? [J/n]: " % name).strip().lower()
+            if a in ("", "j", "ja", "y", "yes"):
+                setze_aktiv(name, "1")
+                print("Plugin %s eingeschaltet (dauerhaft)." % name)
+                return 0
+        print("Plugin '%s' ist aus. Einschalten: clau --plugin-on %s" % (name, name))
     return 0
 
 

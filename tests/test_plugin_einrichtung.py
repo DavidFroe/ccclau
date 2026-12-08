@@ -88,6 +88,8 @@ class Einrichtung(unittest.TestCase):
         with open(pfad) as f: inhalt=f.read()
         self.assertIn("CLAU_FOO_DIR=" + self.t + "/proj", inhalt)
         self.assertIn("CLAU_FOO_TEXT=hallo", inhalt)
+        # Plugin ist danach noch aus → Hinweis zum Einschalten
+        self.assertIn("clau --plugin-on foo", r.stdout)
 
     # ── geheim-Isolation ─────────────────────────────────────────────────────
 

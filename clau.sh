@@ -80,7 +80,10 @@ _plugin_server_json() {
   local name="$1" schalter standard w pairs=() k
   while IFS=$'\t' read -r _n titel schalter standard; do
     [[ "$_n" == "$name" ]] || continue
-    w="${!schalter:-$standard}"
+    # Rangfolge: Umgebung/.clau.conf > dauerhafter Zustand (clau --plugin-on) > Standard
+    w="${!schalter:-}"
+    [[ -n "$w" ]] || w="$(python3 "$PLUGINS_SCRIPT" aktiv "$name" 2>/dev/null)"
+    [[ -n "$w" ]] || w="$standard"
     [[ "$w" == "1" ]] || return 0
     pairs+=("$schalter=$w")
     while IFS= read -r k; do
@@ -3135,6 +3138,11 @@ run_owl_headless_via_claude() {
   fi
   local perm_args=()
   [[ -n "${CLAU_API_SESSION_ID:-}" && "${DANGEROUS_SKIP:-0}" -eq 1 ]] && perm_args=(--dangerously-skip-permissions)
+  # --interaction 0 ("alle Rechte") gilt auch headless; ohne das fragt claude -p jede Schreib-/Shell-Aktion
+  # ab, die niemand beantworten kann. Als root nur mit CLAU_OWL_BYPASS=1 (wie interaktiv).
+  if [[ "${INTERACTION_LEVEL:-2}" -eq 0 ]] && { [[ "$(id -u)" -ne 0 ]] || _owl_bypass_on; }; then
+    perm_args=(--dangerously-skip-permissions --permission-mode bypassPermissions)
+  fi
   if team_active; then
     team_export_env
     # Ohne Permission-Flag schickt claude für jeden Tool-Schritt eine
@@ -5219,8 +5227,29 @@ _anthropic_key_env() {
   return 0
 }
 
+# Aktive Plugins als zusätzliche MCP-Server für Claude-Modelle (Anthropic-Pfad). Der owl-Pfad
+# hängt sie in _owl_mcp_config ein. Gibt "--mcp-config<NL>JSON" aus oder nichts.
+_plugin_mcp_args() {
+  local pl; pl="$(_plugins_alle_json 2>/dev/null)"
+  [[ -n "$pl" && "$pl" != "{}" ]] || return 0
+  echo "--mcp-config"
+  python3 -c 'import json,sys; print(json.dumps({"mcpServers": json.loads(sys.argv[1])}))' "$pl"
+}
+
+# Argumentliste $@ um die Plugin-MCPs ergänzen. Ans ENDE gehängt: die variadische Option
+# --mcp-config würde sonst einen folgenden Prompt als weitere Config verschlucken.
+# Ergebnis in CLAUDE_ARGS_MIT_PLUGINS.
+_mit_plugin_mcp() {
+  local pa=() a
+  while IFS= read -r a; do pa+=("$a"); done < <(_plugin_mcp_args)
+  CLAUDE_ARGS_MIT_PLUGINS=("$@" "${pa[@]}")
+  return 0
+}
+
 _exec_claude() {
   local rc=0 t0=$SECONDS
+  _mit_plugin_mcp "$@"
+  set -- "${CLAUDE_ARGS_MIT_PLUGINS[@]}"
   _anthropic_key_env
   trap '_sudo_session_ende' EXIT INT TERM
   _sudo_session_start
@@ -7794,6 +7823,14 @@ build_headless_cmd() {
   if [[ -n "${CLAU_HEADLESS_ARGS_FILE:-}" && -r "$CLAU_HEADLESS_ARGS_FILE" ]]; then
     local _xa
     while IFS= read -r -d '' _xa; do CLAUDE_CMD+=("$_xa"); done < "$CLAU_HEADLESS_ARGS_FILE"
+  fi
+
+  # Aktive Plugins (MCP) auch für Claude-Modelle; Prompt danach mit "--" abtrennen,
+  # sonst nimmt die variadische Option --mcp-config ihn als weitere Config.
+  local _pa=()
+  while IFS= read -r _xa; do _pa+=("$_xa"); done < <(_plugin_mcp_args)
+  if [[ ${#_pa[@]} -gt 0 ]]; then
+    CLAUDE_CMD+=("${_pa[@]}" --)
   fi
 
   CLAUDE_CMD+=("$PROMPT_TEXT")

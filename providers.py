@@ -232,6 +232,23 @@ def anthropic_einrichten(cfg):
             return
         print("  Kein Key — es bleibt beim Abo.")
     cfg["anthropic"] = {"modus": "abo"}
+    if abo_angemeldet() is False:
+        print("  ! Claude Code ist nicht (mehr) angemeldet. Vor Headless-/Skript-Aufrufen einmal")
+        print("    'claude auth login' ausführen (interaktiv starten mit 'clau' geht auch).")
+
+
+def abo_angemeldet():
+    """True/False laut 'claude auth status'; None, wenn nicht feststellbar."""
+    import shutil
+    import subprocess
+    exe = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
+    if not os.path.isfile(exe):
+        return None
+    try:
+        r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=20)
+        return bool(json.loads(r.stdout).get("loggedIn"))
+    except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
+        return None
 
 
 def startmodell_waehlen(cfg):
