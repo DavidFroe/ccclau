@@ -452,13 +452,16 @@ def _plugin_eintrag(name):
 
 def plugin_einstellung(plugin, key):
     """Wert aus der Einrichtung des Plugins (clau --plugin-setup / plugins.py einrichten), sonst „“.
-    Modelle je Plugin: SITZUNG_MODELL, SUB_HARNESS (pi), SUB_MODELL, SUB_MODELL_GROSS."""
+    Modelle je Plugin – Schlüssel mit Plugin-Präfix (Vertrag: CLAU_…), gefunden über die Endung:
+    CLAU_<X>_SITZUNG_MODELL, …_SUB_HARNESS (pi), …_SUB_MODELL, …_SUB_MODELL_GROSS."""
     try:
         import plugins
         for d in plugins._einrichtung_defs(plugin):
-            if d.get("key") == key:
+            k = d.get("key") or ""
+            if k == key or (k.startswith("CLAU_") and k.endswith("_" + key)
+                            and not (key == "SUB_MODELL" and k.endswith("_SUB_MODELL_GROSS"))):
                 return (plugins._aktiver_wert(plugin, d) or "").strip()
-        return (plugins._conf_laden(plugin).get(key) or "").strip()
+        return ""
     except Exception:
         return ""
 

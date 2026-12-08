@@ -78,6 +78,23 @@ class PluginModelle(unittest.TestCase):
         self.assertIn('_global("CLAU_QQ_USER", "ccclau")', q)
 
 
+class EinrichtungsSchluessel(unittest.TestCase):
+    """plugin_einstellung findet CLAU_<PLUGIN>_SITZUNG_MODELL usw. über die Endung (echtes plugins-Modul)."""
+
+    def test_endung(self):
+        import clau_sitzungen as cs
+        defs = [{"key": "CLAU_KICAD_SUB_MODELL_GROSS", "standard": "owl:270"},
+                {"key": "CLAU_KICAD_SUB_MODELL", "standard": "owl:278"},
+                {"key": "CLAU_KICAD_SITZUNG_MODELL", "standard": ""}]
+        import plugins
+        with mock.patch.object(plugins, "_einrichtung_defs", return_value=defs), \
+                mock.patch.object(plugins, "_conf_laden", return_value={"CLAU_KICAD_SITZUNG_MODELL": "owl:270"}):
+            self.assertEqual(cs.plugin_einstellung("kicad", "SUB_MODELL"), "owl:278")
+            self.assertEqual(cs.plugin_einstellung("kicad", "SUB_MODELL_GROSS"), "owl:270")
+            self.assertEqual(cs.plugin_einstellung("kicad", "SITZUNG_MODELL"), "owl:270")
+            self.assertEqual(cs.plugin_einstellung("kicad", "SUB_HARNESS"), "")
+
+
 class PiSubGross(unittest.TestCase):
     def antworten(self, env):
         p = subprocess.Popen([sys.executable, os.path.join(REPO, "pi_sub_mcp.py")], stdin=subprocess.PIPE,
