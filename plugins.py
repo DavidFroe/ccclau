@@ -359,6 +359,7 @@ def vertrag_pruefen(ordner):
         fehler.append("schalter muss mit CLAU_ beginnen (ist %r)" % (schalter,))
     fehler.extend(_einrichtung_pruefen(d, ordner))
     fehler.extend(_agent_pruefen(d, ordner))
+    fehler.extend(_sitzung_mcp_pruefen(d, ordner))
     if isinstance(mcp, str) and mcp and _im_ordner(ordner, mcp) and os.path.isfile(os.path.join(ordner, mcp)):
         fehler.extend(mcp_antwortet(os.path.join(ordner, mcp)))
     return d, fehler
@@ -404,6 +405,55 @@ def mcp_antwortet(skript, zeit=15):
                "meldet nanobot jeden Werkzeugaufruf als fehlgeschlagen" % m
                for i, m in enumerate(MCP_PFLICHT) if m in MCP_ERGEBNIS_PFLICHT and i + 2 in ids and i + 2 not in ergebnis]
     return fehler
+
+
+SITZUNG_MCP_RESERVIERT = ("clau_sitzung", "pi_sub", "clau_spawn")
+
+
+def _sitzung_mcp_pruefen(d, ordner):
+    """Feld 'sitzung_mcp': zusätzliche MCP-Server nur für Claude-Code-Sitzungen des Plugins.
+    Liste von {name, skript, anleitung?}; skript (bash) und anleitung (Markdown) liegen im Plugin-Ordner."""
+    sm = d.get("sitzung_mcp")
+    if sm is None:
+        return []
+    if not isinstance(sm, builtins.list):
+        return ["sitzung_mcp muss eine Liste sein"]
+    fehler, namen = [], set()
+    for i, e in enumerate(sm):
+        if not isinstance(e, dict):
+            fehler.append("sitzung_mcp[%d] muss ein Objekt sein" % i)
+            continue
+        n = e.get("name")
+        if not isinstance(n, str) or not NAME_RE.match(n) or n in SITZUNG_MCP_RESERVIERT or n == d.get("name") or n in namen:
+            fehler.append("sitzung_mcp[%d].name ungültig, reserviert oder doppelt: %r" % (i, n))
+        namen.add(n)
+        for feld, pflicht in (("skript", True), ("anleitung", False)):
+            w = e.get(feld)
+            if w is None and not pflicht:
+                continue
+            if not isinstance(w, str) or not w or not _im_ordner(ordner, w):
+                fehler.append("sitzung_mcp[%d].%s muss im Plugin-Ordner liegen" % (i, feld))
+            elif not os.path.isfile(os.path.join(ordner, w)):
+                fehler.append("sitzung_mcp[%d].%s fehlt: %s" % (i, feld, w))
+    return fehler
+
+
+def sitzung_mcp(name):
+    """Zusätzliche Sitzungs-MCP-Server eines Plugins: [{name, skript (absolut), anleitung (absolut oder '')}]."""
+    p = _plugin(name)
+    if p is None:
+        return []
+    aus = []
+    for e in p.get("sitzung_mcp") or []:
+        if not isinstance(e, dict) or not isinstance(e.get("skript"), str) or not _im_ordner(p["ordner"], e["skript"]):
+            continue
+        skript = os.path.join(p["ordner"], e["skript"])
+        if not os.path.isfile(skript) or not NAME_RE.match(str(e.get("name") or "")):
+            continue
+        anl = e.get("anleitung")
+        anl = os.path.join(p["ordner"], anl) if isinstance(anl, str) and _im_ordner(p["ordner"], anl) else ""
+        aus.append({"name": e["name"], "skript": skript, "anleitung": anl if anl and os.path.isfile(anl) else ""})
+    return aus
 
 
 def _einrichtung_pruefen(d, ordner):

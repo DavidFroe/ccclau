@@ -58,6 +58,18 @@ Zwei optionale Felder in `plugin.json` machen ein Plugin einrichtbar und geben i
 **Ein/Aus ist dauerhaft und global** (Menü oder `clau --plugin-on <name>` / `clau --plugin-off <name>`): Der Zustand liegt in `~/.config/clau/plugins/<name>.conf` (`AKTIV=1`) und bleibt über Neustarts erhalten. Plugins mit `dienst` bekommen beim Einschalten eine systemd-Benutzerunit (`systemctl --user enable --now`), beim Ausschalten disable/stop. `.clau.conf` im Verzeichnis darf weiterhin übersteuern. Deinstallieren bleibt `clau --plugin-remove` (stoppt vorher den Dienst).
 
 
+## Zusätzliche MCP-Server für Sitzungen (`sitzung_mcp`, optional)
+
+Werkzeuge, die nur die Claude-Code-Sitzung des Plugins braucht (nicht der Telegram-Bot), z. B. ein
+Schaltplan-Zeichner. Jeder Eintrag startet per `bash <skript>` mit den Einstellungen des Plugins in der Umgebung;
+`anleitung` (Markdown) wird an den Sitzungsauftrag angehängt – ohne die 1500-Zeichen-Grenze der Persona.
+
+```json
+"sitzung_mcp": [{"name": "kicad-copilot", "skript": "werkzeuge/kicad_copilot.sh", "anleitung": "docs/SITZUNG_ZEICHNEN.md"}]
+```
+
+Pfade liegen im Plugin-Ordner; Namen `[a-z0-9_-]`, nicht `clau_sitzung`, `pi_sub`, `clau_spawn` oder der Plugin-Name.
+
 ## Plugin als eigenes Repo
 Ein Plugin kann in einem eigenen Git-Repo leben und wird dann **pro Benutzer** installiert — ohne das
 Hauptrepo anzufassen. Eingebaute Plugins in `plugins/` bleiben unberührt; ein Benutzer-Plugin liegt in

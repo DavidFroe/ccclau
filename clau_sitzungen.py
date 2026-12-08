@@ -530,6 +530,11 @@ def mcp_server_bauen(plugin, sid):
         srv = plugins._server_json_erzwungen(plugin, pairs)
         if srv:
             servers[plugin] = srv
+        # zusätzliche MCP-Server nur für diese Sitzung (plugin.json "sitzung_mcp"), z. B. ein Schaltplan-Zeichner
+        umg = dict(kv.split("=", 1) for kv in pairs[1:])
+        for e in plugins.sitzung_mcp(plugin):
+            if e["name"] not in servers:
+                servers[e["name"]] = {"type": "stdio", "command": "bash", "args": [e["skript"]], "env": umg}
     servers["clau_sitzung"] = {
         "type": "stdio",
         "command": os.environ.get("CLAU_PYTHON_EXE") or "python3",
@@ -578,6 +583,14 @@ def agent_md_pfad_bauen(plugin, sid):
         "Bevor du etwas neu erfindest, schau in den vorhandenen Gitea-Repos (Topic "
         "deines Plugins) nach ähnlichen Projekten, Symbolen, Footprints. Schreibe nur "
         "ins eigene Sitzungs-Repo; andere Repos nur lesen.")
+    try:
+        import plugins
+        for e in plugins.sitzung_mcp(plugin):
+            if e["anleitung"]:
+                with open(e["anleitung"], encoding="utf-8") as f:
+                    teile.append(f.read().strip())
+    except OSError:
+        pass
     presets = sub_presets(plugin)
     if presets:
         zeilen = []
