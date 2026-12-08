@@ -108,7 +108,11 @@ class InstallShOhneGit(Basis):
                "cat > \"%s/pb/git\" <<'EOF'\n"
                '#!/bin/bash\nexec /usr/bin/git "$@"\nEOF\n'
                "chmod +x \"%s/pb/git\"\nexit 0\n" % (self.t, self.t, self.t))
-        pb = kuratierter_pfad(self.t, exclude={"git", "apt-get"}, fakes={"apt-get": apt})
+        # sudo-Attrappe: als Nicht-root ruft install.sh "sudo apt-get"; das echte sudo nimmt seinen
+        # eigenen secure_path und würde das ECHTE apt-get starten (Systemänderung!)
+        sudo = '#!/bin/bash\nexec "$@"\n'
+        pb = kuratierter_pfad(self.t, exclude={"git", "apt-get", "sudo"},
+                              fakes={"apt-get": apt, "sudo": sudo})
         target = self.t + "/clau-target"
         r = subprocess.run(["bash", REPO + "/install.sh"], cwd=self.t,
                            env=self.env(pb, CLAU_TARGET_DIR=target),

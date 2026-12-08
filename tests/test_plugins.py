@@ -64,7 +64,8 @@ class Basis(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
         self.proj = self.t + "/proj"
         os.makedirs(self.proj)
-        self.env = {"HOME": self.t, "PATH": os.environ["PATH"], "XDG_CONFIG_HOME": self.t + "/cfg", "LANG": "C.UTF-8"}
+        self.env = {"HOME": self.t, "PATH": os.environ["PATH"], "XDG_CONFIG_HOME": self.t + "/cfg", "LANG": "C.UTF-8",
+                    "CLAU_PLUGINS_USER": self.t + "/plg-user"}
 
     def bash(self, skript, env=None):
         e = dict(self.env, **(env or {}))
@@ -101,7 +102,9 @@ class Helfe(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
         self.plg = self.t + "/plg"
         os.makedirs(self.plg)
-        self.env = dict(os.environ, CLAU_PLUGINS_DIR=self.plg)
+        # echte Benutzer-Plugins (~/.local/share/clau/plugins) und deren conf ausblenden
+        self.env = dict(os.environ, CLAU_PLUGINS_DIR=self.plg, CLAU_PLUGINS_USER=self.t + "/plg-user",
+                        XDG_CONFIG_HOME=self.t + "/cfg")
 
     def anlegen(self, name, schalter, konfig=()):
         o = self.plg + "/" + name

@@ -41,7 +41,9 @@ class PluginsKaputt(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
         self.plg = os.path.join(self.t, "plg")
         os.makedirs(self.plg)
-        self.env = dict(os.environ, CLAU_PLUGINS_DIR=self.plg)
+        # echte Benutzer-Plugins (~/.local/share/clau/plugins) und deren conf ausblenden
+        self.env = dict(os.environ, CLAU_PLUGINS_DIR=self.plg, CLAU_PLUGINS_USER=self.t + "/plg-user",
+                        XDG_CONFIG_HOME=self.t + "/cfg")
 
     def aufruf(self, *arg):
         r = subprocess.run([sys.executable, PLUGINS, *arg], env=self.env,
@@ -140,7 +142,9 @@ class PluginsServer(unittest.TestCase):
         with open(os.path.join(self.plg, "foo", "plugin.json"), "w") as f:
             json.dump({"name": "foo", "titel": "t", "schalter": "CLAU_FOO", "standard": "1",
                        "mcp": "foo_mcp.py", "konfig": ["CLAU_FOO_URL", "CLAU_FOO_MSG"]}, f)
-        self.env = dict(os.environ, CLAU_PLUGINS_DIR=self.plg)
+        # echte Benutzer-Plugins (~/.local/share/clau/plugins) und deren conf ausblenden
+        self.env = dict(os.environ, CLAU_PLUGINS_DIR=self.plg, CLAU_PLUGINS_USER=self.t + "/plg-user",
+                        XDG_CONFIG_HOME=self.t + "/cfg")
 
     def aufruf(self, *arg):
         r = subprocess.run([sys.executable, PLUGINS, *arg], env=self.env,
