@@ -550,6 +550,9 @@ def status():
         "Bot @" + bn if bn else "Bot", "✓" if tg.get("token") else "fehlt",
         "läuft ●" if laeuft else "gestoppt ○", persona or "?", modell))
     print("   Erlaubt: " + ids)
+    gr = meta.get("gruppen") or {}
+    print("   Gruppen: %s%s" % ("antwortet auf alles" if tg.get("groupPolicy") == "open" else "nur bei @Erwähnung",
+                               (" · bekannt: " + ", ".join("%s (%s)" % (t or "?", g) for g, t in gr.items())) if gr else ""))
 
 
 def umschalten():
@@ -560,6 +563,152 @@ def umschalten():
                       capture_output=True).returncode == 0:
         stoppen(name)
     else:
+        starten(name)
+
+
+def _bot_laeuft(name):
+    return subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
+                          capture_output=True).returncode == 0
+
+
+def _erlauben(name, uid, anzeigename=""):
+    """ID dauerhaft erlauben (allowFrom + Name in clau.json) — über tg_nutzer, damit alles an einer Stelle liegt."""
+    import tg_nutzer
+    tg_nutzer.hinzufuegen("bot:" + name, uid, anzeigename)
+
+
+def _koppeln_laufend(name, bis, t0):
+    """Bot läuft: nanobot schickt Unbekannten im Direktchat einen Kopplungscode und legt ihn in
+    <home>/pairing.json ab. Der erste neue Eintrag nach t0 wird sofort freigegeben (nanobot prüft die
+    Freigabe bei jeder Nachricht neu, kein Neustart nötig)."""
+    import time
+    pfad = os.path.join(instanz_ordner(name), "pairing.json")
+    while time.time() < bis:
+        try:
+            with open(pfad, encoding="utf-8") as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = {}
+        neu = [(c, i) for c, i in (d.get("pending") or {}).items()
+               if i.get("channel") == "telegram" and float(i.get("created_at") or 0) >= t0]
+        if neu:
+            code, info = min(neu, key=lambda x: float(x[1].get("created_at") or 0))
+            sender = str(info["sender_id"])
+            d["pending"].pop(code, None)
+            appr = d.setdefault("approved", {})
+            liste = set(appr.get("telegram") or [])
+            liste.add(sender)
+            appr["telegram"] = sorted(liste)
+            fd = os.open(pfad + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=2)
+            os.replace(pfad + ".tmp", pfad)
+            uid, _, uname = sender.partition("|")
+            return uid, ("@" + uname) if uname else ""
+        time.sleep(2)
+    return None, None
+
+
+def _koppeln_gestoppt(name, bis):
+    """Bot gestoppt: Nachrichten selbst abholen (Direktchat UND Gruppe). Liefert (uid, name, gruppe)."""
+    import time
+    import urllib.request
+    import urllib.error
+    tok = lese_config(name).get("channels", {}).get("telegram", {}).get("token", "")
+    if not tok:
+        fehler("kein Token — erst einrichten")
+    basis = "https://api.telegram.org/bot%s/" % tok
+    offset = None
+    try:   # alte Nachrichten überspringen: nur was ab jetzt kommt, zählt
+        with urllib.request.urlopen(basis + "getUpdates?timeout=0&offset=-1", timeout=20) as r:
+            alt = json.load(r).get("result") or []
+        if alt:
+            offset = alt[-1]["update_id"] + 1
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    while time.time() < bis:
+        url = basis + "getUpdates?timeout=%d" % max(1, min(25, int(bis - time.time())))
+        if offset is not None:
+            url += "&offset=%d" % offset
+        try:
+            with urllib.request.urlopen(url, timeout=40) as r:
+                upd = json.load(r).get("result") or []
+        except urllib.error.HTTPError as e:
+            if e.code == 409:
+                fehler("Der Bot läuft inzwischen — Kopplung bitte neu öffnen.")
+            time.sleep(3)
+            continue
+        except (urllib.error.URLError, OSError, ValueError):
+            time.sleep(3)
+            continue
+        for u in upd:
+            offset = u["update_id"] + 1
+            m = u.get("message") or u.get("edited_message") or {}
+            fr = m.get("from") or {}
+            if not fr.get("id") or fr.get("is_bot"):
+                continue
+            ch = m.get("chat") or {}
+            anz = " ".join(x for x in (fr.get("first_name"), fr.get("last_name")) if x)
+            if fr.get("username"):
+                anz = (anz + " @" + fr["username"]).strip()
+            gruppe = (str(ch.get("id")), ch.get("title") or "") if ch.get("type") in ("group", "supergroup") else None
+            try:   # Offset bestätigen, damit der Bot die Nachricht später nicht noch einmal sieht
+                urllib.request.urlopen(basis + "getUpdates?timeout=0&offset=%d" % offset, timeout=20).close()
+            except (urllib.error.URLError, OSError):
+                pass
+            return str(fr["id"]), anz, gruppe
+    return None, None, None
+
+
+def koppeln(minuten=10):
+    """Kopplungsfenster: wer dem Bot in den nächsten <minuten> als Erster schreibt, wird erlaubt."""
+    import time
+    name = der_bot()
+    if not os.path.exists(instanz_config(name)):
+        fehler("noch kein Bot eingerichtet")
+    t0 = time.time()
+    bis = t0 + 60 * max(1, int(minuten))
+    meta = meta_lesen(instanz_ordner(name))
+    bn = meta.get("bot_name")
+    print("Kopplung offen für %d Minuten: wer jetzt als Erster %s schreibt, bekommt Zugriff." % (
+        minuten, ("@" + bn) if bn else "dem Bot"))
+    if _bot_laeuft(name):
+        print("(Bot läuft: bitte im DIREKTCHAT schreiben — Gruppen gehen nur bei gestopptem Bot.)", flush=True)
+        uid, anz = _koppeln_laufend(name, bis, t0)
+        gruppe = None
+    else:
+        print("(Direktchat oder Gruppe, in der der Bot Mitglied ist.)", flush=True)
+        uid, anz, gruppe = _koppeln_gestoppt(name, bis)
+    if not uid:
+        print("Kopplung abgelaufen — niemand hat geschrieben.")
+        return
+    _erlauben(name, uid, anz)
+    if gruppe:
+        meta = meta_lesen(instanz_ordner(name))
+        meta.setdefault("gruppen", {})[gruppe[0]] = gruppe[1]
+        meta_schreiben(instanz_ordner(name), meta)
+        print("✅ Gruppe gemerkt: %s %s" % gruppe)
+    print("Kopplung geschlossen. Die Person kann dem Bot jetzt schreiben.")
+
+
+def gruppenmodus(modus=None):
+    """Gruppen: 'mention' = antwortet nur bei @Erwähnung, 'open' = auf jede Nachricht erlaubter Nutzer."""
+    name = der_bot()
+    cfg = lese_config(name)
+    tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
+    if modus is None:
+        modus = "open" if tg.get("groupPolicy", "mention") == "mention" else "mention"
+    if modus not in ("open", "mention"):
+        fehler("Modus ist open oder mention")
+    tg["groupPolicy"] = modus
+    schreib_config(name, cfg)
+    print("Gruppen: %s" % ("antwortet auf jede Nachricht erlaubter Nutzer" if modus == "open"
+                           else "antwortet nur, wenn er mit @Name erwähnt wird"))
+    if modus == "open":
+        print("Damit er alle Gruppennachrichten sieht: bei @BotFather /setprivacy → Bot wählen → Disable "
+              "(oder den Bot in der Gruppe zum Admin machen). Topics/Themen werden je eigenes Gespräch.")
+    if _bot_laeuft(name):
+        stoppen(name)
         starten(name)
 
 
@@ -636,6 +785,10 @@ def main(argv=None):
     sub.add_parser("status", help="Kurzstatus des Bots (ein Bot pro clau)")
     sub.add_parser("namen", help="Namen der Instanzen (eine Zeile je Instanz)")
     sub.add_parser("umschalten", help="Bot starten, wenn gestoppt – sonst stoppen")
+    ko = sub.add_parser("koppeln", help="Kopplungsfenster: wer zuerst schreibt, wird erlaubt")
+    ko.add_argument("--minuten", type=int, default=10)
+    gm = sub.add_parser("gruppen", help="Gruppenmodus: open | mention (ohne Wert: umschalten)")
+    gm.add_argument("modus", nargs="?", default=None)
 
     u = sub.add_parser("aktualisieren", help="Aktive Plugins in MCP-Server + Fähigkeiten-Block spiegeln")
     u.add_argument("name")
@@ -669,6 +822,10 @@ def main(argv=None):
         print("\n".join(vorhandene()))
     elif arg.befehl == "umschalten":
         umschalten()
+    elif arg.befehl == "koppeln":
+        koppeln(arg.minuten)
+    elif arg.befehl == "gruppen":
+        gruppenmodus(arg.modus)
     elif arg.befehl == "aktualisieren":
         aktualisieren(arg.name)
     elif arg.befehl == "starten":

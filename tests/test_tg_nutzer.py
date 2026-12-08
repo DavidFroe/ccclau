@@ -63,6 +63,11 @@ class Handy(Basis):
         self.assertIn("111", r.stdout)
         self.assertIn("@userinfobot", r.stdout)
         self.assertIn("✅ erlaubt: 444 (Bernd)", r.stdout)
+        # entfernen per Nummer: Liste ist 1. 111, 2. 444 → "2" entfernt Bernd
+        r = subprocess.run(["bash", "-c", skript], input="3\n2\n0\n", env=self.env,
+                           capture_output=True, text=True, timeout=30)
+        self.assertIn(" 2. Bernd", r.stdout)
+        self.assertIn("✅ entfernt: 444", r.stdout)
         self.assertNotIn("GEHEIM", r.stdout + r.stderr)
 
 

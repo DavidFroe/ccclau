@@ -183,6 +183,37 @@ class Pfadtricks(Basis):
         self.assertNotEqual(r.returncode, 0)
 
 
+class Kopplung(Basis):
+    """Kopplungsfenster bei laufendem Bot: erster neuer Kopplungscode nach Fensterbeginn wird freigegeben."""
+
+    def test_erster_schreiber_wird_erlaubt(self):
+        self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)
+        home = os.path.dirname(self.config_pfad("archivar"))
+        import time as _t
+        jetzt = _t.time()
+        with open(os.path.join(home, "pairing.json"), "w") as f:
+            json.dump({"approved": {}, "pending": {
+                "ALTE-0000": {"channel": "telegram", "sender_id": "111|alt", "created_at": jetzt - 100},
+                "NEUE-1111": {"channel": "telegram", "sender_id": "222|anna", "created_at": jetzt + 1},
+                "SPAE-2222": {"channel": "telegram", "sender_id": "333|bert", "created_at": jetzt + 2}}}, f)
+        skript = ("import sys,os; sys.path.insert(0,%r); os.environ['HOME']=%r; import front_instanz as fi;"
+                  "print(fi._koppeln_laufend('archivar', %f, %f))" % (REPO, self.t, jetzt + 5, jetzt))
+        r = subprocess.run([sys.executable, "-c", skript], env=self.env, capture_output=True, text=True, timeout=30)
+        self.assertIn("('222', '@anna')", r.stdout, r.stderr)
+        with open(os.path.join(home, "pairing.json")) as f:
+            d = json.load(f)
+        self.assertEqual(d["approved"]["telegram"], ["222|anna"])
+        self.assertNotIn("NEUE-1111", d["pending"])
+        self.assertIn("ALTE-0000", d["pending"])          # alte Anfrage zählt nicht
+
+    def test_gruppenmodus_umschalten(self):
+        self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)
+        self.assertEqual(self.fi("gruppen", "open").returncode, 0)
+        self.assertEqual(self.config("archivar")["channels"]["telegram"]["groupPolicy"], "open")
+        self.assertEqual(self.fi("gruppen").returncode, 0)
+        self.assertEqual(self.config("archivar")["channels"]["telegram"]["groupPolicy"], "mention")
+
+
 class Token(Basis):
     """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
 

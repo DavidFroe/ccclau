@@ -8304,8 +8304,12 @@ _tg_nutzer_menu() {
     echo
     echo "Erlaubte Telegram-Nutzer ($([[ "$q" == handy ]] && echo "Telegram / Handy" || echo "Bot ${q#bot:}")) — nur diese bekommen Antworten:"
     zeilen="$(CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" liste "$q" 2>&1)"
+    local -a e_ids=(); local k=0
     if [[ -n "$zeilen" ]]; then
-      printf '%s\n' "$zeilen" | while IFS=$'\t' read -r v n; do printf '     %-14s %s\n' "$v" "$n"; done
+      while IFS=$'\t' read -r v n; do
+        [[ -n "$v" ]] || continue
+        k=$((k+1)); e_ids+=("$v"); printf '    %2d. %-24s %s\n' "$k" "${n:-(ohne Namen)}" "$v"
+      done <<< "$zeilen"
     else
       echo "     (noch niemand)"
     fi
@@ -8315,7 +8319,7 @@ _tg_nutzer_menu() {
     if [[ "$q" == handy ]]; then echo "  1) User-ID hinzufügen (Zahl eintippen)"
     else echo "  1) User-ID hinzufügen (Zahl eintippen; notfalls auch @Benutzername)"; fi
     echo "  2) Hinzufügen aus den letzten Nachrichten an den Bot / in der Gruppe"
-    echo "  3) User-ID entfernen"
+    echo "  3) Nutzer entfernen (per Nummer)"
     echo "  0) Zurück"
     printf "Auswahl [0-3]: "
     read -r c
@@ -8333,8 +8337,10 @@ _tg_nutzer_menu() {
            [[ "$i" =~ ^[0-9]+$ && "$i" -ge 1 && "$i" -le "${#ids[@]}" ]] || continue
            CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" hinzufuegen "$q" "${ids[$((i-1))]}" "${nms[$((i-1))]}" || true
          done ;;
-      3) printf "Welche User-ID entfernen? "; read -r v; [[ -n "$v" ]] || continue
-         CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" entfernen "$q" "$v" || true ;;
+      3) [[ "${#e_ids[@]}" -gt 0 ]] || { echo "Niemand eingetragen."; continue; }
+         printf "Wen entfernen? [Nummer 1-%d, Enter=keinen]: " "${#e_ids[@]}"; read -r v
+         [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 && "$v" -le "${#e_ids[@]}" ]] || continue
+         CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" entfernen "$q" "${e_ids[$((v-1))]}" || true ;;
       *) return 0 ;;
     esac
   done
@@ -8350,16 +8356,32 @@ choose_bot_menu() {
     echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
     echo "  2) Starten / Stoppen"
     echo "  3) Erlaubte Nutzer (User-IDs)   anzeigen / hinzufügen / entfernen"
-    echo "  4) Token löschen"
+    echo "  4) Kopplung öffnen   (10 Min.: wer dem Bot zuerst schreibt, bekommt Zugriff — z. B. jemandem den Bot schicken)"
+    echo "  5) Gruppen: nur bei @Erwähnung ↔ auf alle Nachrichten antworten"
+    echo "  6) Token löschen"
     echo "  0) Zurück"
-    printf "Auswahl [0-4]: "
+    printf "Auswahl [0-6]: "
     read -r c
     n="$(python3 "$fi" namen 2>/dev/null | head -1)"
     case "$c" in
       1) python3 "$fi" einrichten || true ;;
       2) python3 "$fi" umschalten || true ;;
       3) if [[ -n "$n" ]]; then _tg_nutzer_menu "bot:$n"; else echo "Erst 1) einrichten."; fi ;;
-      4) if [[ -n "$n" ]] && ask_yes_no "Token wirklich löschen? Der Bot ist dann aus."; then
+      4) [[ -n "$n" ]] || { echo "Erst 1) einrichten."; continue; }
+         if ask_yes_no "Im Hintergrund laufen lassen (du kannst weiterarbeiten)?"; then
+           if _have tmux; then
+             tmux kill-session -t "=clau-koppeln" 2>/dev/null || true
+             tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln; sleep 600"
+             echo "Kopplung läuft im Hintergrund (tmux clau-koppeln). Ergebnis: oben in der Statuszeile „Erlaubt“."
+           else
+             nohup python3 "$fi" koppeln >/dev/null 2>&1 &
+             echo "Kopplung läuft im Hintergrund. Ergebnis: oben in der Statuszeile „Erlaubt“."
+           fi
+         else
+           python3 "$fi" koppeln || true
+         fi ;;
+      5) [[ -n "$n" ]] && { python3 "$fi" gruppen || true; } ;;
+      6) if [[ -n "$n" ]] && ask_yes_no "Token wirklich löschen? Der Bot ist dann aus."; then
            python3 "$fi" stoppen >/dev/null 2>&1 || true; python3 "$fi" token-loeschen || true
          fi ;;
       *) return 0 ;;
