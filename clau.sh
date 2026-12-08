@@ -1283,8 +1283,8 @@ for cid,(t,ty,forum) in seen.items():
 # clau --tg-token : Bot-Token einfach reinpasten, wird geprüft & gespeichert
 tg_token() {
   _tg_load
-  printf "Bot-Token von @BotFather hier einfügen: "
-  read -r tok
+  printf "Bot-Token von @BotFather hier einfügen (wird nicht angezeigt): "
+  read -rs tok; echo
   tok="$(printf '%s' "$tok" | tr -d '[:space:]')"
   [[ -n "$tok" ]] || { echo "Kein Token — abgebrochen." >&2; exit 1; }
   local me
@@ -1298,7 +1298,8 @@ tg_token() {
   uname="$(printf '%s' "$me" | python3 -c 'import sys,json
 try: print(json.load(sys.stdin)["result"]["username"])
 except Exception: pass' 2>/dev/null)"
-  echo "✅ Token gespeichert (Bot @${uname:-?}) in $CLAU_TG_CONF."
+  [[ -n "$uname" ]] && _tg_conf_set CLAU_TG_BOT_NAME "$uname"
+  echo "✅ Token OK — gespeichert (Bot @${uname:-?}) in $CLAU_TG_CONF."
   echo "Weiter mit:  clau --tg-setup   (Gruppen-ID ermitteln)"
 }
 
@@ -3817,7 +3818,7 @@ Git-Helfer (Repo aus GitHub via SSH):
 
 Telegram-Bot (nanobot):
   clau --bot                      Geführt einrichten: nanobot installieren, Persona, Token, Telegram-ID, starten
-  clau --bot liste|starten N|stoppen N|token N [--id ID]
+  clau --bot liste|starten N|stoppen N|token N [--id ID]|token-loeschen N
                                   Bots verwalten (nur Antworten an erlaubte Telegram-IDs)
   clau --sitzungen                Plugin-Sitzungen des Sitzungsdienstes (die der Bot im Hintergrund führt)
   clau --sitzungen-dienst install|status|stop
@@ -8077,7 +8078,12 @@ choose_telegram_interactive() {
     _tg_ready && st="AN (Gruppe ${CLAU_TG_GROUP_ID})"
     echo
     echo "Telegram / Handy   [Status: $st]"
-    echo "  1) Bot-Token eingeben (einfach reinpasten)"
+    if [[ -n "${CLAU_TG_BOT_TOKEN:-}" ]]; then
+      echo "   Token: ✓ gespeichert${CLAU_TG_BOT_NAME:+ (Bot @$CLAU_TG_BOT_NAME)} · Gruppe: ${CLAU_TG_GROUP_ID:-fehlt} · erlaubt: ${CLAU_TG_ALLOWED_USER:-niemand festgelegt}"
+    else
+      echo "   Token: fehlt"
+    fi
+    echo "  1) Bot-Token eingeben / ändern (einfach reinpasten)"
     echo "  2) Gruppe verbinden (Gruppen-ID ermitteln)"
     echo "  3) Meine User-ID anzeigen & Allowlist setzen"
     echo "  4) Testnachricht senden"
@@ -8085,10 +8091,11 @@ choose_telegram_interactive() {
     echo "  6) LIVE-Session starten (Bildschirm + Telegram parallel, tmux)"
     echo "  7) Concierge-Modell  [${CLAU_TG_BRAIN_MODEL:-gemma-12b-chat}, $([[ "${CLAU_TG_BRAIN:-1}" == "1" ]] && echo AN || echo AUS)]"
     echo "  8) Zurück"
-    printf "Auswahl [1-8, Enter=8]: "
+    echo "  9) Token löschen"
+    printf "Auswahl [1-9, Enter=8]: "
     read -r c
     # Unterfunktionen in Subshell: ihr evtl. 'exit' beendet nur die Subshell, nicht clau
-    case "${c:-6}" in
+    case "${c:-8}" in
       1) ( tg_token )  || true ;;
       2) ( tg_setup )  || true ;;
       3) ( tg_whoami ) || true ;;
@@ -8096,6 +8103,10 @@ choose_telegram_interactive() {
       5) ( tg_bot )    || true ;;
       6) tg_mirror ;;
       7) ( choose_tg_brain ) || true ;;
+      9) if [[ -n "${CLAU_TG_BOT_TOKEN:-}" ]] && ask_yes_no "Token wirklich löschen?"; then
+           _tg_conf_set CLAU_TG_BOT_TOKEN ""; _tg_conf_set CLAU_TG_BOT_NAME ""; _tg_conf_set CLAU_TG_ENABLED "0"
+           unset CLAU_TG_BOT_TOKEN CLAU_TG_BOT_NAME; echo "Token gelöscht, Telegram aus."
+         fi ;;
       8) return ;;
       *) echo "Ungültige Auswahl." ;;
     esac
@@ -8293,14 +8304,15 @@ choose_bot_menu() {
     echo "  2) Bot starten"
     echo "  3) Bot stoppen"
     echo "  4) Token / Telegram-ID ändern"
+    echo "  5) Token löschen"
     echo "  0) Zurück"
-    printf "Auswahl [0-4]: "
+    printf "Auswahl [0-5]: "
     read -r c
     case "$c" in
       1) python3 "$fi" einrichten || true ;;
-      2|3|4) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] || continue
+      2|3|4|5) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] || continue
          case "$c" in 2) python3 "$fi" starten "$n" || true ;; 3) python3 "$fi" stoppen "$n" || true ;;
-                      4) python3 "$fi" token "$n" || true ;; esac ;;
+                      4) python3 "$fi" token "$n" || true ;; 5) python3 "$fi" token-loeschen "$n" || true ;; esac ;;
       *) return 0 ;;
     esac
   done

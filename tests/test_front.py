@@ -192,6 +192,18 @@ class Token(Basis):
         c = self.config("archivar")
         self.assertEqual(c["channels"]["telegram"]["token"], "MEIN_TOKEN_42")
 
+    def test_token_loeschen_und_liste(self):
+        self.fi("token", "archivar", "--id", "123456", stdin="MEIN_TOKEN_42\n")
+        r = self.fi("liste")
+        self.assertIn("Token ✓", r.stdout)
+        self.assertIn("123456", r.stdout)
+        self.assertNotIn("MEIN_TOKEN_42", r.stdout + r.stderr)
+        r = self.fi("token-loeschen", "archivar")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tg = self.config("archivar")["channels"]["telegram"]
+        self.assertEqual((tg["token"], tg["enabled"]), ("", False))
+        self.assertIn("kein Token", self.fi("liste").stdout)
+
     def test_token_rechte_600(self):
         self.fi("token", "archivar", "--id", "123456", stdin="MEIN_TOKEN_42\n")
         self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)

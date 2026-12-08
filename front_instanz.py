@@ -8,6 +8,7 @@ Befehle:
   starten <name>                 Gateway in tmux clau-front-<name> (nur 127.0.0.1, via front_start.py)
   stoppen <name>                 tmux-Sitzung beenden
   token <name> [--id ID]         Telegram-Token ohne Echo + erlaubte Telegram-ID (allowFrom) eintragen
+  token-loeschen <name>          Telegram-Token entfernen (Telegram aus)
   installieren                   nanobot in eigenes venv (~/.local/share/clau/front/venv) installieren
   einrichten                     geführt: installieren, Persona, Name, Token, Telegram-ID, starten
                                  (clau --bot ruft das auf)
@@ -357,7 +358,16 @@ def liste():
         print("keine Instanzen unter " + FRONT)
         return
     for name, persona in inst.items():
-        print("%-20s %s" % (name, persona or "?"))
+        try:
+            tg = lese_config(name).get("channels", {}).get("telegram", {})
+        except SystemExit:
+            tg = {}
+        laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
+                                capture_output=True).returncode == 0
+        tok = "Token ✓" if tg.get("token") else "kein Token"
+        ids = ", ".join(str(x) for x in tg.get("allowFrom") or []) or "keine"
+        print("%-16s %-12s %-10s erlaubt: %-14s %s" % (name, persona or "?", tok, ids,
+                                                         "läuft" if laeuft else "gestoppt"))
 
 
 def tmux_sitzung(name):
@@ -398,15 +408,44 @@ def stoppen(name):
     print("gestoppt: tmux '%s'" % sitzung)
 
 
+def _handy_token():
+    """(token, botname, erlaubte_ids) aus clau „Telegram / Handy“ (~/.config/clau/telegram.conf) oder leer."""
+    pfad = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
+                        "clau", "telegram.conf")
+    werte = {}
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            for z in f:
+                m = re.match(r'^\s*(CLAU_TG_[A-Z_]+)=("([^"]*)"|(\S*))', z)
+                if m:
+                    werte[m.group(1)] = m.group(3) if m.group(3) is not None else m.group(4)
+    except OSError:
+        pass
+    ids = [i.strip() for i in (werte.get("CLAU_TG_ALLOWED_USER") or "").split(",") if i.strip()]
+    return werte.get("CLAU_TG_BOT_TOKEN", ""), werte.get("CLAU_TG_BOT_NAME", ""), ids
+
+
 def token(name, tg_id=None):
     if not NAMEN_RE.match(name):
         fehler("Name '%s' ungültig" % name)
     cfg = lese_config(name)
-    tok = getpass.getpass("Telegram-Token für '%s' (von @BotFather, wird nicht angezeigt): " % name)
-    if not tok.strip():
-        fehler("leerer Token — nichts geschrieben")
     tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
     erlaubt = [str(x) for x in (tg.get("allowFrom") or [])]
+    tok = ""
+    h_tok, h_name, h_ids = _handy_token()
+    if h_tok and sys.stdin.isatty():
+        w = input("Token aus „Telegram / Handy“ übernehmen (Bot %s)? [J/n]: "
+                  % ("@" + h_name if h_name else "schon gespeichert")).strip().lower()
+        if w in ("", "j", "ja", "y", "yes"):
+            tok = h_tok
+            print("Hinweis: Ein Token kann nur von EINEM Programm gleichzeitig abgefragt werden —"
+                  " „Bot starten“ unter Telegram/Handy dann nicht parallel laufen lassen.")
+            if tg_id is None and not erlaubt and h_ids:
+                tg_id = h_ids[0]
+    if not tok:
+        tok = getpass.getpass("Telegram-Token für '%s' (von @BotFather, wird nicht angezeigt): " % name)
+    if not tok.strip():
+        fehler("leerer Token — nichts geschrieben")
     if tg_id is None and not erlaubt:
         print("Wer darf mit dem Bot schreiben? Deine Telegram-ID (Zahl) bekommst du z.B. von @userinfobot.")
         tg_id = input("Telegram-ID: ").strip()
@@ -421,8 +460,19 @@ def token(name, tg_id=None):
     tg["allowFrom"] = erlaubt
     tg["enabled"] = True
     schreib_config(name, cfg)
-    print("Telegram für '%s' eingerichtet (Rechte 600); erlaubt: %s" % (name, ", ".join(erlaubt)))
-    print("Nur diese ID bekommt Antworten. Weitere: token %s --id <ID>" % name)
+    print("✅ Token OK — Telegram für '%s' eingerichtet (Datei 600); erlaubt: %s" % (name, ", ".join(erlaubt)))
+    print("Nur diese ID bekommt Antworten. Weitere: clau --bot token %s --id <ID>" % name)
+
+
+def token_loeschen(name):
+    if not NAMEN_RE.match(name):
+        fehler("Name '%s' ungültig" % name)
+    cfg = lese_config(name)
+    tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
+    tg["token"] = ""
+    tg["enabled"] = False
+    schreib_config(name, cfg)
+    print("Token von '%s' gelöscht, Telegram aus. Läuft der Bot noch: clau --bot stoppen %s" % (name, name))
 
 
 def installieren():
@@ -469,7 +519,7 @@ def einrichten():
     installieren()
     vorh = vorhandene()
     if vorh:
-        print("Vorhandene Bots: " + ", ".join(n for n, _ in vorh))
+        print("Vorhandene Bots: " + ", ".join(vorh))
     ps = personas()
     print("Personas: " + ", ".join(ps))
     persona = _frage("Persona", "verwalter" if "verwalter" in ps else (ps[0] if ps else None))
@@ -512,6 +562,9 @@ def main(argv=None):
     k.add_argument("name")
     k.add_argument("--id", default=None, help="erlaubte Telegram-ID (Zahl)")
 
+    kl = sub.add_parser("token-loeschen", help="Telegram-Token entfernen (Telegram aus)")
+    kl.add_argument("name")
+
     sub.add_parser("installieren", help="nanobot in eigenes venv installieren")
     sub.add_parser("einrichten", help="geführte Einrichtung (installieren, anlegen, Token, starten)")
 
@@ -528,6 +581,8 @@ def main(argv=None):
         stoppen(arg.name)
     elif arg.befehl == "token":
         token(arg.name, arg.id)
+    elif arg.befehl == "token-loeschen":
+        token_loeschen(arg.name)
     elif arg.befehl == "installieren":
         installieren()
     elif arg.befehl == "einrichten":
