@@ -359,7 +359,44 @@ def vertrag_pruefen(ordner):
         fehler.append("schalter muss mit CLAU_ beginnen (ist %r)" % (schalter,))
     fehler.extend(_einrichtung_pruefen(d, ordner))
     fehler.extend(_agent_pruefen(d, ordner))
+    if isinstance(mcp, str) and mcp and _im_ordner(ordner, mcp) and os.path.isfile(os.path.join(ordner, mcp)):
+        fehler.extend(mcp_antwortet(os.path.join(ordner, mcp)))
     return d, fehler
+
+
+MCP_PFLICHT = ("tools/list", "resources/list", "prompts/list")
+
+
+def mcp_antwortet(skript, zeit=15):
+    """Startet den MCP-Server kurz und prüft: Jede Anfrage bekommt eine Antwort (Ergebnis oder Fehler).
+    Clients wie nanobot fragen beim Start resources/list und prompts/list ab und warten sonst ewig.
+    Startet der Server ohne Einrichtung gar nicht (z. B. fehlende URL), wird nicht bemängelt."""
+    zeilen = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                          "clientInfo": {"name": "clau-vertrag", "version": "1"}}},
+              {"jsonrpc": "2.0", "method": "notifications/initialized"}]
+    zeilen += [{"jsonrpc": "2.0", "id": i + 2, "method": m} for i, m in enumerate(MCP_PFLICHT)]
+    eingabe = "".join(json.dumps(z) + "\n" for z in zeilen)
+    try:
+        r = subprocess.run([sys.executable, skript], input=eingabe, capture_output=True, text=True,
+                           timeout=zeit, cwd=os.path.dirname(skript))
+        ausgabe = r.stdout
+    except subprocess.TimeoutExpired as e:
+        ausgabe = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+    except OSError:
+        return []
+    ids = set()
+    for z in ausgabe.splitlines():
+        try:
+            o = json.loads(z)
+        except ValueError:
+            continue
+        if isinstance(o, dict) and ("result" in o or "error" in o):
+            ids.add(o.get("id"))
+    if 1 not in ids:
+        return []   # startet ohne Einrichtung nicht → kein Urteil
+    return ["MCP antwortet nicht auf %s (muss Ergebnis oder JSON-RPC-Fehler liefern, sonst hängt z. B. "
+            "der Telegram-Bot beim Start)" % m for i, m in enumerate(MCP_PFLICHT) if i + 2 not in ids]
 
 
 def _einrichtung_pruefen(d, ordner):

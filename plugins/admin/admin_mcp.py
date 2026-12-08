@@ -671,6 +671,12 @@ def handle(req):
         except Exception as e:  # noqa: BLE001
             txt, bad = "Fehler: %s" % e, True
         return {"content": [{"type": "text", "text": txt}], "isError": bad}
+    if method == "resources/list":
+        return {"resources": []}
+    if method == "resources/templates/list":
+        return {"resourceTemplates": []}
+    if method == "prompts/list":
+        return {"prompts": []}
     if method == "ping":
         return {}
     return None
@@ -684,8 +690,15 @@ def main():
         except ValueError:
             continue
         res = handle(req)
-        if res is not None and req.get("id") is not None:
-            print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": res}, ensure_ascii=False), flush=True)
+        if req.get("id") is None:
+            continue   # Benachrichtigung: keine Antwort
+        if res is None:
+            # Unbekannte Methode (resources/list, prompts/list …): Fehler zurück, sonst wartet der Client ewig
+            out = {"jsonrpc": "2.0", "id": req["id"],
+                   "error": {"code": -32601, "message": "Methode nicht unterstützt: %s" % req.get("method")}}
+        else:
+            out = {"jsonrpc": "2.0", "id": req["id"], "result": res}
+        print(json.dumps(out, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

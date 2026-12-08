@@ -6,6 +6,7 @@ Jedes Plugin ist ein Ordner `plugins/<name>/` und **in sich geschlossen**, damit
 ## Vertrag
 - `plugin.json` mit `name`, `titel`, `schalter` (`CLAU_<NAME>`, Standard `0`), `mcp` (Skript **im Plugin-Ordner**, kein `../`), `konfig` (Liste der Einstellungen), `dienst` (oder `null`).
 - `persona` (optional): Datei **im Plugin-Ordner** (Pfadprüfung wie `mcp`, kein `../`, ≤ 1500 Zeichen). Sie beschreibt, was der Bot mit dem Plugin kann, und wird von `front_instanz.py` in den Fähigkeiten-Block der nanobot-Frontend-Persona übernommen (siehe `docs/FRONTEND.md`). Aufbau: `### <Titel>`, „Wofür", „Was ich damit kann" (Werkzeugnamen nennen), 1–2 Beispiel-Fragen, Grenzen.
+- Das MCP-Skript muss **jede Anfrage beantworten**: `initialize`, `tools/list`, `tools/call`, `ping` und auch `resources/list`, `prompts/list` (leere Listen genügen). Unbekannte Methoden → JSON-RPC-Fehler `-32601`, nie schweigen. nanobot (Telegram-Bot) fragt beim Start alles davon ab und wartet sonst ewig. Der Vertrag prüft das beim Installieren und Aktualisieren.
 - Das MCP-Skript (stdio, JSON-RPC) nutzt nur die Standardbibliothek. Gemeinsamer Repo-Code (z. B. Paket `brain/`) kommt über `PYTHONPATH` (setzt `plugins.py` auf die Repo-Wurzel).
 - Eigene Tests liegen in `tests/test_<name>*.py`, eigene Doku in `docs/` oder im Plugin-Ordner.
 - Ausgaben, die fremden Text enthalten, stehen in `<untrusted_data>…</untrusted_data>`; Plugins schreiben nichts ohne ausdrückliche Freigabe.
