@@ -1335,8 +1335,11 @@ for uid, name in seen.items():
   read -r pick
   pick="$(printf '%s' "$pick" | tr -d '[:space:]')"
   if [[ -n "$pick" ]]; then
-    _tg_conf_set CLAU_TG_ALLOWED_USER "$pick"
-    echo "✅ Gespeichert: CLAU_TG_ALLOWED_USER=\"$pick\""
+    local _id
+    for _id in ${pick//,/ }; do   # ergänzt die Liste, statt sie zu überschreiben
+      CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$CLAU_DIR/tg_nutzer.py" hinzufuegen handy "$_id" \
+        "$(printf '%s\n' "$out" | awk -F'\t' -v i="$_id" '$1==i{print $2}')" || true
+    done
   else
     echo "Übersprungen. Später: CLAU_TG_ALLOWED_USER in $CLAU_TG_CONF eintragen."
   fi
@@ -8079,13 +8082,14 @@ choose_telegram_interactive() {
     echo
     echo "Telegram / Handy   [Status: $st]"
     if [[ -n "${CLAU_TG_BOT_TOKEN:-}" ]]; then
-      echo "   Token: ✓ gespeichert${CLAU_TG_BOT_NAME:+ (Bot @$CLAU_TG_BOT_NAME)} · Gruppe: ${CLAU_TG_GROUP_ID:-fehlt} · erlaubt: ${CLAU_TG_ALLOWED_USER:-niemand festgelegt}"
+      echo "   Token: ✓ gespeichert${CLAU_TG_BOT_NAME:+ (Bot @$CLAU_TG_BOT_NAME)} · Gruppe: ${CLAU_TG_GROUP_ID:-fehlt}"
+      echo "   Erlaubt: $(CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$CLAU_DIR/tg_nutzer.py" liste handy 2>/dev/null | awk -F'\t' '{printf "%s%s%s", (NR>1?", ":""), $1, ($2!=""?" ("$2")":"")}' | grep . || echo "niemand festgelegt")"
     else
       echo "   Token: fehlt"
     fi
     echo "  1) Bot-Token eingeben / ändern (einfach reinpasten)"
     echo "  2) Gruppe verbinden (Gruppen-ID ermitteln)"
-    echo "  3) Meine User-ID anzeigen & Allowlist setzen"
+    echo "  3) Erlaubte Nutzer (User-IDs) anzeigen / hinzufügen / entfernen"
     echo "  4) Testnachricht senden"
     echo "  5) Bot starten – vom Handy entwickeln (Vordergrund, Strg-C beendet)"
     echo "  6) LIVE-Session starten (Bildschirm + Telegram parallel, tmux)"
@@ -8098,7 +8102,7 @@ choose_telegram_interactive() {
     case "${c:-8}" in
       1) ( tg_token )  || true ;;
       2) ( tg_setup )  || true ;;
-      3) ( tg_whoami ) || true ;;
+      3) _tg_nutzer_menu handy ;;
       4) ( tg_test )   || true ;;
       5) ( tg_bot )    || true ;;
       6) tg_mirror ;;
@@ -8293,6 +8297,49 @@ interactive_start() {
   esac
 }
 
+# Erlaubte Telegram-Nutzer: $1 = handy | bot:<name>  (tg_nutzer.py)
+_tg_nutzer_menu() {
+  local q="$1" tn="$CLAU_DIR/tg_nutzer.py" c v n zeilen
+  while true; do
+    echo
+    echo "Erlaubte Telegram-Nutzer ($([[ "$q" == handy ]] && echo "Telegram / Handy" || echo "Bot ${q#bot:}")) — nur diese bekommen Antworten:"
+    zeilen="$(CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" liste "$q" 2>&1)"
+    if [[ -n "$zeilen" ]]; then
+      printf '%s\n' "$zeilen" | while IFS=$'\t' read -r v n; do printf '     %-14s %s\n' "$v" "$n"; done
+    else
+      echo "     (noch niemand)"
+    fi
+    echo "  So findet jemand seine User-ID: in Telegram @userinfobot öffnen und /start senden – die Antwort"
+    echo "  zeigt „Id: 123456789“. Diese Zahl schickt er dir. Oder er schreibt dem Bot (bzw. in die Gruppe)"
+    echo "  und du wählst ihn unten mit 2 aus."
+    if [[ "$q" == handy ]]; then echo "  1) User-ID hinzufügen (Zahl eintippen)"
+    else echo "  1) User-ID hinzufügen (Zahl eintippen; notfalls auch @Benutzername)"; fi
+    echo "  2) Hinzufügen aus den letzten Nachrichten an den Bot / in der Gruppe"
+    echo "  3) User-ID entfernen"
+    echo "  0) Zurück"
+    printf "Auswahl [0-3]: "
+    read -r c
+    case "$c" in
+      1) printf "User-ID (Zahl): "; read -r v; [[ -n "$v" ]] || continue
+         printf "Name (zur Erinnerung, optional): "; read -r n
+         CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" hinzufuegen "$q" "$v" "$n" || true ;;
+      2) echo "Hat die Person dem Bot gerade geschrieben? Dann [Enter] …"; read -r _
+         zeilen="$(CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" absender "$q")" || continue
+         [[ -n "$zeilen" ]] || { echo "Keine neuen Nachrichten gefunden – die Person soll dem Bot schreiben, dann erneut."; continue; }
+         local -a ids=() nms=(); local i=0
+         while IFS=$'\t' read -r v n; do ids+=("$v"); nms+=("$n"); i=$((i+1)); printf '  %d) %-14s %s\n' "$i" "$v" "$n"; done <<< "$zeilen"
+         printf "Wen erlauben? [Nummer, mehrere mit Leerzeichen, Enter=keinen]: "; read -r v
+         for i in $v; do
+           [[ "$i" =~ ^[0-9]+$ && "$i" -ge 1 && "$i" -le "${#ids[@]}" ]] || continue
+           CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" hinzufuegen "$q" "${ids[$((i-1))]}" "${nms[$((i-1))]}" || true
+         done ;;
+      3) printf "Welche User-ID entfernen? "; read -r v; [[ -n "$v" ]] || continue
+         CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" entfernen "$q" "$v" || true ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
 # Persönlicher Telegram-Bot (nanobot mit Persona, front_instanz.py) — dasselbe wie clau --bot
 choose_bot_menu() {
   local fi="$CLAU_DIR/front_instanz.py" c n
@@ -8305,11 +8352,13 @@ choose_bot_menu() {
     echo "  3) Bot stoppen"
     echo "  4) Token / Telegram-ID ändern"
     echo "  5) Token löschen"
+    echo "  6) Erlaubte Nutzer (User-IDs) anzeigen / hinzufügen / entfernen"
     echo "  0) Zurück"
-    printf "Auswahl [0-5]: "
+    printf "Auswahl [0-6]: "
     read -r c
     case "$c" in
       1) python3 "$fi" einrichten || true ;;
+      6) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] && _tg_nutzer_menu "bot:$n" ;;
       2|3|4|5) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] || continue
          case "$c" in 2) python3 "$fi" starten "$n" || true ;; 3) python3 "$fi" stoppen "$n" || true ;;
                       4) python3 "$fi" token "$n" || true ;; 5) python3 "$fi" token-loeschen "$n" || true ;; esac ;;
