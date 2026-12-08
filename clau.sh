@@ -3238,29 +3238,58 @@ CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_M
 _endpoints_abfragen() {
   local force="${1:-0}"
   if [[ "$force" != "1" ]]; then
-    [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || return 0
+    # Nachfragen, wenn noch keine Adresse da ist – oder die gespeicherte gar keine sein kann (Tippfehler)
+    [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || ! _qq_adresse_pruefen "$OWL_BASE_URL" >/dev/null || return 0
+    [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || echo "⚠️  Gespeicherte QuiteQue-Adresse „$OWL_BASE_URL“ ist ungültig."
     [[ "${CLAU_OFFLINE:-0}" == "1" ]] && return 0
   fi
   if ! [[ -t 0 && -t 1 ]]; then
     [[ "$force" == "1" ]] || echo "ℹ️  clau: keine QuiteQue-Adresse hinterlegt – einmal 'clau --setup-endpoints' im Terminal ausführen." >&2
     return 0
   fi
-  local u cur=""; [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || cur="$OWL_BASE_URL"
+  local u cur="" ja versuch
+  [[ "$OWL_BASE_URL" == "$CLAU_QQ_PLATZHALTER" ]] || cur="$OWL_BASE_URL"
   echo
   echo "QuiteQue/owlAPI-Adresse (Basis-URL, z.B. http://rechner:7077) – gespeichert in $CLAU_GLOBAL_CONF"
-  printf "Adresse%s: " "${cur:+ [$cur]}"
-  IFS= read -r u || return 0
-  u="${u:-$cur}"; u="${u%/}"
-  if [[ -z "$u" ]]; then echo "  Übersprungen – später: clau --setup-endpoints"; return 0; fi
-  if [[ -n "$u" && "$u" != *://* && "$u" =~ ^[A-Za-z0-9._-]+(:[0-9]+)?$ ]]; then
-    [[ "$u" == *:* ]] || u="$u:7077"
-    u="http://$u"; echo "  Verwende $u"
+  for versuch in 1 2 3; do
+    printf "Adresse%s: " "${cur:+ [$cur]}"
+    IFS= read -r u || return 0
+    u="${u:-$cur}"
+    if [[ -z "$u" ]]; then echo "  Übersprungen – später: clau --setup-endpoints"; return 0; fi
+    if ! u="$(_qq_adresse_pruefen "$u")"; then
+      echo "  Das ist keine gültige Adresse (z. B. 11.0.0.13, rechner:7077 oder http://rechner:7077) – bitte neu eingeben."
+      continue
+    fi
+    echo "  Verwende $u"
+    if curl -s -m 5 -o /dev/null "$u/v1/models" 2>/dev/null; then
+      OWL_BASE_URL="$u"; _global_conf_schreiben
+      echo "  ✓ gespeichert, QuiteQue antwortet."; return 0
+    fi
+    printf "  QuiteQue antwortet unter %s nicht. Trotzdem speichern? [j/N]: " "$u"
+    IFS= read -r ja || return 0
+    if [[ "$ja" == [jJyY]* ]]; then
+      OWL_BASE_URL="$u"; _global_conf_schreiben
+      echo "  Gespeichert (ändern: clau --setup-endpoints)."; return 0
+    fi
+    echo "  Nicht gespeichert – bitte neu eingeben (leer = überspringen)."
+  done
+  echo "  Nichts gespeichert – später: clau --setup-endpoints"
+}
+
+# Prüft und vervollständigt eine QuiteQue-Adresse: „rechner“, „rechner:7077“, „11.0.0.13“, „http(s)://…“.
+# Ausgabe: http(s)://host[:port] ohne Schrägstrich am Ende; rc 1 bei Unsinn (z. B. „11.o.0“, Leerzeichen).
+_qq_adresse_pruefen() {
+  local u="${1%/}" rest host
+  [[ "$u" == *://* ]] || { [[ "$u" =~ :[0-9]+$ ]] || u="$u:7077"; u="http://$u"; }
+  [[ "$u" =~ ^https?://([A-Za-z0-9._-]+)(:[0-9]{1,5})?(/[^[:space:]]*)?$ ]] || return 1
+  host="${BASH_REMATCH[1]}"
+  # Nur Ziffern und Punkte, oder eine Ziffernfolge mit Punkt (wie 11.o.0): dann muss es eine echte IPv4 sein
+  if [[ "$host" =~ ^[0-9.]+$ || "$host" =~ ^[0-9]+\. ]]; then
+    [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    for rest in "${BASH_REMATCH[@]:1}"; do [[ "$rest" -le 255 ]] || return 1; done
   fi
-  if ! [[ "$u" =~ ^https?://[^[:space:]]+$ ]]; then echo "  Das sieht nicht wie eine URL aus (http://… erwartet) – nichts gespeichert."; return 0; fi
-  OWL_BASE_URL="$u"
-  _global_conf_schreiben
-  if curl -sf -m 3 -o /dev/null "$u/v1/models" 2>/dev/null; then echo "  ✓ gespeichert, QuiteQue antwortet."
-  else echo "  Gespeichert (QuiteQue antwortet unter dieser Adresse gerade nicht)."; fi
+  [[ "$host" != .* && "$host" != *. && "$host" != *..* ]] || return 1
+  echo "$u"
 }
 
 # Merkt sich den geladenen Stand der globalen Werte
