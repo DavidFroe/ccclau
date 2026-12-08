@@ -100,6 +100,9 @@ Dauerhaftes sagt (Präferenzen, Fakten, Entscheidungen).
 """
 
 
+# Höchstzahl Werkzeugschritte je Nachricht für den Bot (nanobot max_tool_iterations, dort Standard 200)
+MAX_SCHRITTE = int(os.environ.get("CLAU_FRONT_MAX_SCHRITTE") or 40)
+
 def fehler(msg):
     print("Fehler: " + msg, file=sys.stderr)
     sys.exit(1)
@@ -336,6 +339,9 @@ def aktualisieren(name):
         for preset in (cfg.get("modelPresets") or {}).values():
             if isinstance(preset, dict) and "model" in preset:
                 preset["supports_images"] = bilder == "ja"
+    # Schrittlimit je Nachricht nachziehen (nanobot-Standard 200 → Bot baute große Aufgaben endlos selbst);
+    # ein von Hand gesetzter Wert bleibt
+    cfg.setdefault("agents", {}).setdefault("defaults", {}).setdefault("max_tool_iterations", MAX_SCHRITTE)
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 
@@ -355,6 +361,8 @@ def config_bauen(name, persona, home, addr, gw_port, ws_port):
             "model_preset": "qq",
             "workspace": ws,
             "bot_name": persona,
+            # Bremse gegen Endlos-Bauen: große Aufgaben gehören in eine Claude-Code-Sitzung (sitzung_starten)
+            "max_tool_iterations": MAX_SCHRITTE,
         }},
         "providers": {"custom": {
             "api_base": addr + "/v1",

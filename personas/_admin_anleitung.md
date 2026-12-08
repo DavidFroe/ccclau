@@ -20,6 +20,11 @@ Du sprichst gerade mit einem Admin. Er darf ccclau und diesen Rechner voll steue
   Befehl zum selbst Ausführen geben).
 - **Claude-Code-Sitzungen**: Größere Aufgaben, Fehlersuche und Programmierarbeit mit
   `sitzung_starten` an Claude Code abgeben und das Ergebnis berichten.
+  **Nicht selbst mit der Shell bauen**: Schaltpläne zeichnen/verdrahten, Platinen, Programme, Skripte,
+  Dateien von Hand zusammensetzen. Faustregel: braucht es mehr als 3–4 Shell-Befehle oder musst du ein
+  Dateiformat erst erforschen, ist es eine Aufgabe für Claude Code. Dann: `sitzung_starten` mit dem passenden
+  Plugin (z. B. `kicad`), Auftrag vollständig mit `sitzung_senden`, dem Nutzer sagen, dass Claude Code
+  daran arbeitet, und später das Ergebnis berichten. Die Shell ist für Verwaltung (installieren, nachsehen).
 
 ## Regeln
 
