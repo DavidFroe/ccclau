@@ -1001,7 +1001,7 @@ _tg_load() {
   : "${CLAU_TG_EVENTS:=notification,stop,sessionend}"
   # Concierge ("Bot-Hirn"): kleines Modell auf der vorhandenen QuiteQue-Infrastruktur
   : "${CLAU_TG_BRAIN:=1}"
-  : "${CLAU_TG_BRAIN_MODEL:=gemma-12b-chat}"
+  : "${CLAU_TG_BRAIN_MODEL:=222}"   # 222 = Universal: nimmt das gerade geladene lokale Modell
   : "${CLAU_TG_PROJECT_ROOT:=$HOME}"
 }
 
@@ -1353,7 +1353,7 @@ for uid, name in seen.items():
 _tg_bot_state() { echo "${CLAU_TG_STATE_DIR}/chat-${1:-0}"; }
 
 # ── Concierge ("Bot-Hirn") ──────────────────────────────────────────────────
-# Kleines Modell auf der vorhandenen QuiteQue-Infrastruktur (Default gemma-12b-chat).
+# Kleines Modell auf der vorhandenen QuiteQue-Infrastruktur (Default 222 = Universal).
 # Es plaudert, navigiert und entscheidet, wann an den grossen Claude uebergeben wird.
 # Kein Extra-Stack: gleiche Base-URL/Auth wie alle owl-Modelle.
 
@@ -1367,7 +1367,7 @@ _tg_projects() {
 # Fragt das Concierge-Modell; gibt JSON auf stdout aus (leer bei Fehler)
 _tg_brain() {  # $1=userText $2=dir $3=sid
   local user="$1" dir="$2" sid="$3"
-  local model="${CLAU_TG_BRAIN_MODEL:-gemma-12b-chat}"
+  local model="${CLAU_TG_BRAIN_MODEL:-222}"
   local projects; projects="$(_tg_projects | paste -sd'; ' -)"
   # QuiteQue verlangt X-Request-Context/X-Agent-Tool/X-Project inzwischen als
   # Pflicht-Header (GPU-Last-Zuordnung) -- ohne die schlägt jede Anfrage mit
@@ -3765,7 +3765,7 @@ Telegram / Handy:
     CLAU_TG_ENABLED=1  CLAU_TG_BOT_TOKEN=...  CLAU_TG_GROUP_ID=...
     CLAU_TG_EVENTS="notification,stop,sessionend"  (welche Events melden)
     CLAU_TG_ALLOWED_USER="<id>"  (nur diese Telegram-ID darf per Bot Code ausführen)
-    CLAU_TG_BRAIN=1  CLAU_TG_BRAIN_MODEL="gemma-12b-chat"  (Concierge: kleines Modell,
+    CLAU_TG_BRAIN=1  CLAU_TG_BRAIN_MODEL="222"  (Concierge: kleines Modell,
       das plaudert/navigiert und Coding-Aufträge an Claude weiterreicht; 0 = aus)
     CLAU_TG_PROJECT_ROOT="$HOME"  (wo nach Projekten gesucht wird)
 
@@ -8054,7 +8054,7 @@ choose_tg_brain() {
   echo
   echo "Concierge-Modell (das 'Hirn' des Bots, läuft über QuiteQue):"
   echo "  aktuell: ${CLAU_TG_BRAIN_MODEL}  (${CLAU_TG_BRAIN:-1} = 1:an / 0:aus)"
-  echo "  1) gemma-12b-chat    lokal, DE-optimiert, schnell   [Standard]"
+  echo "  1) 222               lokal, Universal: nimmt das gerade geladene Modell   [Standard]"
   echo "  2) owl:free          Router, gratis"
   echo "  3) claude-opus-5-5   stark, aber teuer fürs Plaudern"
   echo "  4) eigene Modell-ID eingeben"
@@ -8063,7 +8063,7 @@ choose_tg_brain() {
   printf "Auswahl [1-6, Enter=6]: "
   read -r b
   case "${b:-6}" in
-    1) _tg_conf_set CLAU_TG_BRAIN_MODEL "gemma-12b-chat"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ gemma-12b-chat" ;;
+    1) _tg_conf_set CLAU_TG_BRAIN_MODEL "222"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ 222 (Universal)" ;;
     2) _tg_conf_set CLAU_TG_BRAIN_MODEL "free";           _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ free (Router)" ;;
     3) _tg_conf_set CLAU_TG_BRAIN_MODEL "claude-opus-5-5"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ claude-opus-5-5" ;;
     4) printf "Modell-ID (wie auf QuiteQue): "; read -r mid
@@ -8093,7 +8093,7 @@ choose_telegram_interactive() {
     echo "  4) Testnachricht senden"
     echo "  5) Bot starten – vom Handy entwickeln (Vordergrund, Strg-C beendet)"
     echo "  6) LIVE-Session starten (Bildschirm + Telegram parallel, tmux)"
-    echo "  7) Concierge-Modell  [${CLAU_TG_BRAIN_MODEL:-gemma-12b-chat}, $([[ "${CLAU_TG_BRAIN:-1}" == "1" ]] && echo AN || echo AUS)]"
+    echo "  7) Concierge-Modell  [${CLAU_TG_BRAIN_MODEL:-222}, $([[ "${CLAU_TG_BRAIN:-1}" == "1" ]] && echo AN || echo AUS)]"
     echo "  8) Zurück"
     echo "  9) Token löschen"
     printf "Auswahl [1-9, Enter=8]: "
@@ -8288,7 +8288,7 @@ interactive_start() {
     p|P) choose_panel; interactive_start ;;
     i|I) _menu_run choose_import_md_interactive; interactive_start ;;
     t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
-    f|F) choose_remote_menu; interactive_start ;;
+    f|F) choose_bot_menu; interactive_start ;;   # Fernsteuerung = der Telegram-Bot (nanobot)
     e|E) choose_settings_menu; interactive_start ;;
     d|D) _daemon_restart; interactive_start ;;
     reboot) _reboot_machine || interactive_start ;;
@@ -8340,28 +8340,28 @@ _tg_nutzer_menu() {
   done
 }
 
-# Persönlicher Telegram-Bot (nanobot mit Persona, front_instanz.py) — dasselbe wie clau --bot
+# Telegram-Bot: ein nanobot pro clau (front_instanz.py) — dasselbe wie clau --bot
 choose_bot_menu() {
   local fi="$CLAU_DIR/front_instanz.py" c n
   while true; do
     echo
-    echo "Persönlicher Bot (nanobot mit Persona, antwortet nur erlaubten Telegram-IDs)"
-    python3 "$fi" liste 2>/dev/null | sed 's/^/    /'
-    echo "  1) Neuen Bot einrichten (geführt: Installation, Persona, Token, Telegram-ID, Start)"
-    echo "  2) Bot starten"
-    echo "  3) Bot stoppen"
-    echo "  4) Token / Telegram-ID ändern"
-    echo "  5) Token löschen"
-    echo "  6) Erlaubte Nutzer (User-IDs) anzeigen / hinzufügen / entfernen"
+    echo "Telegram-Bot (nanobot, einer pro clau — antwortet nur erlaubten Telegram-Nutzern)"
+    python3 "$fi" status 2>/dev/null
+    echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
+    echo "  2) Starten / Stoppen"
+    echo "  3) Erlaubte Nutzer (User-IDs)   anzeigen / hinzufügen / entfernen"
+    echo "  4) Token löschen"
     echo "  0) Zurück"
-    printf "Auswahl [0-6]: "
+    printf "Auswahl [0-4]: "
     read -r c
+    n="$(python3 "$fi" namen 2>/dev/null | head -1)"
     case "$c" in
       1) python3 "$fi" einrichten || true ;;
-      6) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] && _tg_nutzer_menu "bot:$n" ;;
-      2|3|4|5) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] || continue
-         case "$c" in 2) python3 "$fi" starten "$n" || true ;; 3) python3 "$fi" stoppen "$n" || true ;;
-                      4) python3 "$fi" token "$n" || true ;; 5) python3 "$fi" token-loeschen "$n" || true ;; esac ;;
+      2) python3 "$fi" umschalten || true ;;
+      3) if [[ -n "$n" ]]; then _tg_nutzer_menu "bot:$n"; else echo "Erst 1) einrichten."; fi ;;
+      4) if [[ -n "$n" ]] && ask_yes_no "Token wirklich löschen? Der Bot ist dann aus."; then
+           python3 "$fi" stoppen >/dev/null 2>&1 || true; python3 "$fi" token-loeschen || true
+         fi ;;
       *) return 0 ;;
     esac
   done

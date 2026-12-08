@@ -248,7 +248,7 @@ def aktualisieren(name):
     Fremde mcp_servers-Einträge (ohne Präfix clau-) bleiben; Einträge deaktivierter Plugins
     (clau-<plugin>) werden entfernt. Läuft bei anlegen und vor starten automatisch."""
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig" % name)
+        fehler("Name ungültig (nur a-z, 0-9, _ und -)")
     cfg = lese_config(name)
     home = instanz_ordner(name)
     aktive = [n for n, _ in plugins.aktive_plugins(_pairs())]
@@ -299,7 +299,8 @@ def config_bauen(name, persona, home, addr, gw_port, ws_port):
             "mcp_servers": {},
         },
         "modelPresets": {"qq": {
-            "model": "123",
+            # 222 = Universal: nimmt das gerade geladene lokale Modell (CLAU_FRONT_MODELL überschreibt)
+            "model": os.environ.get("CLAU_FRONT_MODELL") or "222",
             "provider": "custom",
             "supports_images": False,
             "context_window_tokens": 94000,
@@ -327,7 +328,7 @@ def anlegen(persona, name=None):
         fehler("unbekannte Persona '%s' (verfügbar: %s)" % (persona, ", ".join(personas()) or "keine"))
     name = persona if name is None else name
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig (nur [a-z0-9_-], 1 bis 40 Zeichen)" % name)
+        fehler("Name ungültig (nur a-z, 0-9, _ und -, 1 bis 40 Zeichen)")
     home = instanz_ordner(name)
     if os.path.exists(os.path.join(home, "config.json")):
         fehler("Instanz '%s' existiert bereits" % name)
@@ -376,7 +377,7 @@ def tmux_sitzung(name):
 
 def starten(name):
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig" % name)
+        fehler("Name ungültig (nur a-z, 0-9, _ und -)")
     aktualisieren(name)
     cfg = lese_config(name)
     home = instanz_ordner(name)
@@ -399,7 +400,7 @@ def starten(name):
 
 def stoppen(name):
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig" % name)
+        fehler("Name ungültig (nur a-z, 0-9, _ und -)")
     sitzung = tmux_sitzung(name)
     if subprocess.run(["tmux", "has-session", "-t", "=" + sitzung],
                       capture_output=True).returncode != 0:
@@ -425,15 +426,17 @@ def _handy_token():
     return werte.get("CLAU_TG_BOT_TOKEN", ""), werte.get("CLAU_TG_BOT_NAME", ""), ids
 
 
-def token(name, tg_id=None):
+def token(name, tg_id=None, tok=""):
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig" % name)
+        fehler("Name ungültig (nur a-z, 0-9, _ und -)")
     cfg = lese_config(name)
     tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
     erlaubt = [str(x) for x in (tg.get("allowFrom") or [])]
-    tok = ""
     h_tok, h_name, h_ids = _handy_token()
-    if h_tok and sys.stdin.isatty():
+    if tok:
+        if tg_id is None and not erlaubt and h_ids:
+            tg_id = h_ids[0]
+    elif h_tok and sys.stdin.isatty():
         w = input("Token aus „Telegram / Handy“ übernehmen (Bot %s)? [J/n]: "
                   % ("@" + h_name if h_name else "schon gespeichert")).strip().lower()
         if w in ("", "j", "ja", "y", "yes"):
@@ -459,6 +462,9 @@ def token(name, tg_id=None):
     tg["token"] = tok.strip()
     tg["allowFrom"] = erlaubt
     tg["enabled"] = True
+    bn = _telegram_botname(tok.strip())
+    if bn:
+        cfg.setdefault("clau", {})["bot_name"] = bn
     schreib_config(name, cfg)
     print("✅ Token OK — Telegram für '%s' eingerichtet (Datei 600); erlaubt: %s" % (name, ", ".join(erlaubt)))
     print("Nur diese ID bekommt Antworten. Weitere: clau --bot token %s --id <ID>" % name)
@@ -466,7 +472,7 @@ def token(name, tg_id=None):
 
 def token_loeschen(name):
     if not NAMEN_RE.match(name):
-        fehler("Name '%s' ungültig" % name)
+        fehler("Name ungültig (nur a-z, 0-9, _ und -)")
     cfg = lese_config(name)
     tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
     tg["token"] = ""
@@ -507,6 +513,66 @@ def installieren():
            "setzt fort, schon geladene Pakete bleiben im Cache)")
 
 
+def der_bot():
+    """Ein Bot pro clau: der vorhandene (bei mehreren der erste), sonst 'bot'."""
+    vorh = list(vorhandene())
+    return vorh[0] if vorh else "bot"
+
+
+def status():
+    """Kurzstatus für das Menü (Token wird nie ausgegeben)."""
+    name = der_bot()
+    if not os.path.exists(instanz_config(name)):
+        print("   noch nicht eingerichtet — 1) wählen, nur der Token von @BotFather nötig")
+        return
+    cfg = lese_config(name)
+    tg = cfg.get("channels", {}).get("telegram", {})
+    laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
+                            capture_output=True).returncode == 0
+    bn = cfg.get("clau", {}).get("bot_name")
+    namen = cfg.get("clau", {}).get("nutzer_namen") or {}
+    ids = ", ".join("%s%s" % (i, " (%s)" % namen[str(i)] if namen.get(str(i)) else "")
+                    for i in tg.get("allowFrom") or []) or "niemand"
+    persona = ""
+    try:
+        with open(os.path.join(instanz_ordner(name), "PERSONA"), encoding="utf-8") as f:
+            persona = f.read().strip()
+    except OSError:
+        pass
+    modell = cfg.get("modelPresets", {}).get("qq", {}).get("model", "?")
+    print("   %s · Token %s · %s · Persona %s · Modell %s" % (
+        "Bot @" + bn if bn else "Bot", "✓" if tg.get("token") else "fehlt",
+        "läuft ●" if laeuft else "gestoppt ○", persona or "?", modell))
+    print("   Erlaubt: " + ids)
+
+
+def umschalten():
+    name = der_bot()
+    if not os.path.exists(instanz_config(name)):
+        fehler("noch kein Bot eingerichtet")
+    if subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
+                      capture_output=True).returncode == 0:
+        stoppen(name)
+    else:
+        starten(name)
+
+
+def _telegram_botname(tok):
+    """@-Name des Bots per getMe (None bei falschem Token/keiner Verbindung). Token wird nie ausgegeben."""
+    import urllib.request
+    import urllib.error
+    if not re.match(r"^[0-9]{5,20}:[A-Za-z0-9_-]{20,}$", tok or ""):
+        return None
+    if os.environ.get("CLAU_TELEGRAM_OFFLINE") == "1":   # Tests: kein Netz
+        return "testbot"
+    try:
+        with urllib.request.urlopen("https://api.telegram.org/bot%s/getMe" % tok, timeout=20) as r:
+            d = json.load(r)
+        return (d.get("result") or {}).get("username") if d.get("ok") else None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
 def _frage(text, standard=None):
     w = input("%s%s: " % (text, " [%s]" % standard if standard else "")).strip()
     return w or (standard or "")
@@ -517,18 +583,31 @@ def einrichten():
     if not qq_adresse():
         fehler("keine QuiteQue-Adresse (OWL_BASE_URL) — erst clau einrichten")
     installieren()
-    vorh = vorhandene()
-    if vorh:
-        print("Vorhandene Bots: " + ", ".join(vorh))
-    ps = personas()
-    print("Personas: " + ", ".join(ps))
-    persona = _frage("Persona", "verwalter" if "verwalter" in ps else (ps[0] if ps else None))
-    name = _frage("Name des Bots (a-z, 0-9, -)", persona)
+    name = der_bot()
+    # 1) Token: übernehmen oder einfügen; Telegram bestätigt ihn
+    tok = ""
+    h_tok, h_name, _ = _handy_token()
+    if h_tok:
+        w = _frage("Token aus der alten Telegram-Einrichtung übernehmen (Bot %s)? (j/n)"
+                   % ("@" + h_name if h_name else "schon gespeichert"), "j").lower()
+        if w.startswith(("j", "y")):
+            tok = h_tok
+    if not tok:
+        tok = getpass.getpass("Bot-Token von @BotFather einfügen (wird nicht angezeigt): ").strip()
+    if not tok:
+        fehler("kein Token — nichts geändert")
+    botname = _telegram_botname(tok)
+    if not botname:
+        fehler("Telegram kennt diesen Token nicht (oder keine Verbindung) — Token bei @BotFather prüfen")
+    print("✅ Token OK — Bot @%s" % botname)
     if not os.path.exists(instanz_config(name)):
+        ps = personas()
+        print("Persona = Art, wie der Bot spricht: " + ", ".join(ps))
+        persona = _frage("Persona", "verwalter" if "verwalter" in ps else (ps[0] if ps else None))
+        if persona not in ps:
+            fehler("unbekannte Persona")
         anlegen(persona, name)
-    else:
-        print("Bot '%s' gibt es schon — nur Token/ID und Start." % name)
-    token(name)
+    token(name, tok=tok)
     if _frage("Jetzt starten? (j/n)", "j").lower().startswith("j"):
         laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
                                 capture_output=True).returncode == 0
@@ -536,7 +615,7 @@ def einrichten():
             stoppen(name)
         starten(name)
         print("Schreib dem Bot jetzt in Telegram. Log: tmux attach -t %s (raus: Strg+b d)" % tmux_sitzung(name))
-    print("Später: clau --bot liste | starten %s | stoppen %s | token %s" % (name, name, name))
+    print("Später: clau --bot (Menü) · clau --bot starten | stoppen | status")
 
 
 def main(argv=None):
@@ -548,31 +627,42 @@ def main(argv=None):
     a.add_argument("--name", default=None)
 
     sub.add_parser("liste", help="Instanzen auflisten")
+    sub.add_parser("status", help="Kurzstatus des Bots (ein Bot pro clau)")
+    sub.add_parser("namen", help="Namen der Instanzen (eine Zeile je Instanz)")
+    sub.add_parser("umschalten", help="Bot starten, wenn gestoppt – sonst stoppen")
 
     u = sub.add_parser("aktualisieren", help="Aktive Plugins in MCP-Server + Fähigkeiten-Block spiegeln")
     u.add_argument("name")
 
     s = sub.add_parser("starten", help="Gateway in tmux starten")
-    s.add_argument("name")
+    s.add_argument("name", nargs="?", default=None)
 
     t = sub.add_parser("stoppen", help="tmux-Sitzung beenden")
-    t.add_argument("name")
+    t.add_argument("name", nargs="?", default=None)
 
     k = sub.add_parser("token", help="Telegram-Token + erlaubte Telegram-ID eintragen")
-    k.add_argument("name")
+    k.add_argument("name", nargs="?", default=None)
     k.add_argument("--id", default=None, help="erlaubte Telegram-ID (Zahl)")
 
     kl = sub.add_parser("token-loeschen", help="Telegram-Token entfernen (Telegram aus)")
-    kl.add_argument("name")
+    kl.add_argument("name", nargs="?", default=None)
 
     sub.add_parser("installieren", help="nanobot in eigenes venv installieren")
     sub.add_parser("einrichten", help="geführte Einrichtung (installieren, anlegen, Token, starten)")
 
     arg = p.parse_args(argv)
+    if arg.befehl in ("starten", "stoppen", "token", "token-loeschen", "aktualisieren") and arg.name is None:
+        arg.name = der_bot()   # ein Bot pro clau: Name darf fehlen
     if arg.befehl == "anlegen":
         anlegen(arg.persona, arg.name)
     elif arg.befehl == "liste":
         liste()
+    elif arg.befehl == "status":
+        status()
+    elif arg.befehl == "namen":
+        print("\n".join(vorhandene()))
+    elif arg.befehl == "umschalten":
+        umschalten()
     elif arg.befehl == "aktualisieren":
         aktualisieren(arg.name)
     elif arg.befehl == "starten":

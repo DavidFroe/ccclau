@@ -1075,7 +1075,7 @@ tmux new -d -s clau-bot 'clau --tg-bot'
 
 **Der Bot hat ein eigenes Hirn (Concierge).** Du musst dir keine Befehle merken —
 schreib einfach normal. Ein kleines Modell auf der vorhandenen QuiteQue-Infrastruktur
-(Default `gemma-12b-chat`, lokal & DE-optimiert) plaudert mit dir, listet Projekte,
+(Default `222` = Universal: nimmt das gerade geladene lokale Modell) plaudert mit dir, listet Projekte,
 wechselt Ordner, holt deine PC-Session — und reicht **echte Coding-Aufträge an den
 großen Claude weiter**. So kostet das Navigieren nichts.
 
@@ -1089,7 +1089,7 @@ Konfigurierbar (auch im Menü unter *Telegram → Concierge-Modell*):
 
 ```bash
 CLAU_TG_BRAIN="1"                      # 0 = aus, dann geht alles direkt an Claude
-CLAU_TG_BRAIN_MODEL="gemma-12b-chat"   # jede QuiteQue-Modell-ID, z.B. free, claude-opus-5
+CLAU_TG_BRAIN_MODEL="222"              # jede QuiteQue-Modell-ID, z.B. free, claude-opus-5
 CLAU_TG_PROJECT_ROOT="$HOME"           # wo nach Projekten gesucht wird
 ```
 

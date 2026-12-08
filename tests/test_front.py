@@ -87,6 +87,10 @@ class Anlegen(Basis):
         self.assertFalse(c["channels"]["telegram"]["enabled"])
         self.assertEqual(c["channels"]["telegram"]["allowFrom"], [])
 
+    def test_standardmodell_222(self):
+        self.fi("anlegen", "archivar")
+        self.assertEqual(self.config("archivar")["modelPresets"]["qq"]["model"], "222")
+
     def test_rechte_600(self):
         self.fi("anlegen", "archivar")
         self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)
