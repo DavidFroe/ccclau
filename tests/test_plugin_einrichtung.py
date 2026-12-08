@@ -231,6 +231,27 @@ class Einrichtung(unittest.TestCase):
         self.assertIn("owl:42", zeile)
         self.assertIn("--effort", zeile)
 
+    def test_clau_plugin_agent_trocken(self):
+        # Ganzer Weg über clau.sh (Argumente parsen unter set -u), nur Trockenlauf
+        arw = self.t + "/arbeit3"
+        os.makedirs(arw)
+        o = self.plugin("agt3",
+                        einrichtung=[{"key": "CLAU_AGT3_DIR", "frage": "Ordner", "art": "ordner",
+                                      "standard": arw}],
+                        agent={"harness": "claude", "modell": "owl:7",
+                               "arbeitsordner": "CLAU_AGT3_DIR", "auftrag": "agent.md"},
+                        konfig=["CLAU_AGT3_DIR"])
+        with open(o + "/agent.md", "w") as f:
+            f.write("# Test\n")
+        aufruf(self.env, "einrichten", "agt3", "--setze", "CLAU_AGT3_DIR=" + arw,
+               "--setze", "CLAU_AGT3_AGENT_EFFORT=low")
+        env = dict(self.env, CLAU_PLUGIN_AGENT_TROCKEN="1", CLAU_OFFLINE="1", CLAU_SKIP_SETUP="1")
+        r = subprocess.run(["bash", REPO + "/clau.sh", "--plugin-agent", "agt3"], cwd=self.t, env=env,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, (r.stdout + r.stderr)[-600:])
+        self.assertIn("owl:7", r.stdout)
+        self.assertIn("low", r.stdout)
+
     def test_agent_modell_ueberschreibung(self):
         arw = self.t + "/arbeit2"
         os.makedirs(arw)

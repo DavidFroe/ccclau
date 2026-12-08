@@ -42,5 +42,6 @@ I18N_UK["clau.menu.settings.update_claude"]='  8) Оновити Claude Code (cl
 I18N_UK["clau.menu.settings.user"]='  9) Користувач (Quiteque)       : %s   (ccclau = звичайний, master = найвищий пріоритет)'
 I18N_UK["clau.panel.header"]='clau panel — running sessions (updated %s)'
 I18N_UK["clau.panel.keys"]='  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)'
-I18N_UK["clau.panel.none"]='No running clau tmux sessions.'
+I18N_UK["clau.panel.none"]='No running clau sessions.'
+I18N_UK["clau.panel.ohne_tmux"]='Without tmux (headless, plugin agents, terminal) – display only:'
 I18N_UK["clau.panel.progress"]='Progress'

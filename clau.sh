@@ -6979,7 +6979,8 @@ _panel_dauer() {
 # Panel: laufende clau-Sitzungen (alle Ordner) mit Status, Modell, Ordner und Fortschritt, alle 3 s neu.
 # 1-9 = Sitzung öffnen (in tmux: umschalten, sonst anhängen; Loslösen Strg-b d), r = neu laden, q = zurück.
 choose_panel() {
-  _have tmux || { echo "Panel: tmux fehlt."; return 0; }
+  # ohne tmux zeigt das Panel nur die Läufe ohne tmux (Headless, Plugin-Agenten, Terminal)
+  local mit_tmux=1; _have tmux || mit_tmux=0
   local -a sess=(); local tn st d k i row mdl fort nm ph frame nl=$'\n' el=$'\033[K'
   # Eigener Bildschirmpuffer, Cursor aus; das Bild wird erst komplett aufgebaut und dann in einem Rutsch
   # über das alte gezeichnet (Zeilenende löschen statt Bildschirm leeren) → kein Flackern.
@@ -6988,8 +6989,9 @@ choose_panel() {
   trap 'printf "%s" "$off"; trap - INT; return 0' INT
   local t0 wait
   while true; do
-    t0="${EPOCHREALTIME/./}"
-    mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
+    t0="${EPOCHREALTIME//[.,]/}"   # deutsches Gebietsschema: Komma statt Punkt
+    sess=()
+    [[ "$mit_tmux" -eq 1 ]] && mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
     local -A state=() dirs=() prow=()
     while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
     # Modell + Fortschritt aller Sitzungen in EINEM Python-Aufruf (statt einer je Zeile) → schnell genug für Sekundentakt
@@ -7007,7 +7009,7 @@ choose_panel() {
     sys="$(python3 "$CLAU_DIR/clau_proz.py" zeile 2>/dev/null || true)"
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
     [[ -n "$sys" ]] && frame+="  ${sys}${el}${nl}"
-    frame+="$(printf '  %-3s %-9s %-12s %-20s %-10s %-6s %-7s %-26s %s' Nr Status Phase Name Modell RAM Zeit Ordner "$(t clau.panel.progress)")${el}${nl}"
+    frame+="$(printf '  %-3s %-9s %-12s %-20s %-18s %-6s %-7s %-26s %s' Nr Status Phase Name Modell RAM Zeit Ordner "$(t clau.panel.progress)")${el}${nl}"
     i=0; local _sum=0 _sek _zeit
     for tn in "${sess[@]}"; do
       i=$((i+1))
@@ -7023,14 +7025,24 @@ choose_panel() {
         (( _sek < 0 )) && _sek=0
         _sum=$(( _sum + _sek )); _zeit="$(_panel_dauer "$_sek")"
       fi
-      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-10.10s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
+      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
     done
-    [[ "$i" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
-    [[ "$i" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
+    # Claude-Prozesse ohne clau-tmux-Sitzung: Headless-Läufe, Plugin-Agenten, normale Terminals (nur Anzeige)
+    local o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir o_n=0
+    while IFS=$'\t' read -r o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir; do
+      [[ -n "$o_pid" ]] || continue
+      [[ "$o_n" -gt 0 ]] || frame+="  $(t clau.panel.ohne_tmux)${el}${nl}"
+      o_n=$((o_n+1))
+      o_dir="${o_dir/#$HOME/~}"; [[ "${#o_dir}" -le 26 ]] || o_dir="…${o_dir: -25}"
+      [[ "$o_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + o_sek )); o_sek="$(_panel_dauer "$o_sek")"; }
+      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$o_st" "$o_art" "$o_name" "$o_mdl" "$o_ram" "$o_sek" "$o_dir" "pid $o_pid")${el}${nl}"
+    done < <(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)
+    [[ "$i" -gt 0 || "$o_n" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
+    [[ "$i" -gt 0 || "$o_n" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
     frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
     printf '\033[H%s\033[J' "$frame"            # Cursor oben links, Bild zeichnen, Rest darunter löschen
     # Takt: 1 s ab Beginn des Bildes (Rechenzeit abziehen), mindestens 0,1 s auf eine Taste warten
-    wait=$(( 1000000 - (${EPOCHREALTIME/./} - t0) )); (( wait < 100000 )) && wait=100000
+    wait=$(( 1000000 - (${EPOCHREALTIME//[.,]/} - t0) )); (( wait < 100000 )) && wait=100000
     printf -v wait '%d.%06d' $(( wait / 1000000 )) $(( wait % 1000000 ))
     k=""; read -r -s -n1 -t "$wait" k || true
     case "$k" in
@@ -8717,7 +8729,7 @@ parse_args() {
       --plugin-agent)
         # clau --plugin-agent <name> [-m MODELL] [--harness claude]
         shift
-        local _an _am="" _ah=""
+        local _an="" _am="" _ah=""
         while [[ $# -gt 0 ]]; do
           case "$1" in
             -m) _am="${2:-}"; shift 2 ;;

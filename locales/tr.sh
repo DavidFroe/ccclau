@@ -42,5 +42,6 @@ I18N_TR["clau.menu.settings.update_claude"]='  8) Claude Code'\''u güncelle (cl
 I18N_TR["clau.menu.settings.user"]='  9) Kullanıcı (Quiteque)       : %s   (ccclau = normal, master = en yüksek öncelik)'
 I18N_TR["clau.panel.header"]='clau panel — running sessions (updated %s)'
 I18N_TR["clau.panel.keys"]='  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)'
-I18N_TR["clau.panel.none"]='No running clau tmux sessions.'
+I18N_TR["clau.panel.none"]='No running clau sessions.'
+I18N_TR["clau.panel.ohne_tmux"]='Without tmux (headless, plugin agents, terminal) – display only:'
 I18N_TR["clau.panel.progress"]='Progress'

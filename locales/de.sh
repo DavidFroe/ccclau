@@ -42,5 +42,6 @@ I18N_DE["clau.menu.settings.update_claude"]='  8) Claude Code aktualisieren (cla
 I18N_DE["clau.menu.settings.user"]='  9) Benutzer (Quiteque)       : %s   (ccclau = normal, master = höchste Priorität)'
 I18N_DE["clau.panel.header"]='clau Panel — laufende Sitzungen (Stand %s)'
 I18N_DE["clau.panel.keys"]='  1-9 Sitzung öffnen · r neu laden · q zurück   (andere Rechner: clau --overlord, geplant)'
-I18N_DE["clau.panel.none"]='Keine laufenden clau-tmux-Sitzungen.'
+I18N_DE["clau.panel.none"]='Keine laufenden clau-Sitzungen.'
+I18N_DE["clau.panel.ohne_tmux"]='Ohne tmux (Headless, Plugin-Agenten, Terminal) – nur Anzeige:'
 I18N_DE["clau.panel.progress"]='Fortschritt'

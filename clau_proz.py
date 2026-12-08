@@ -4,6 +4,8 @@
   clau_proz.py sitzungen ID...   je ID mit laufendem Claude Code: ID<TAB>ort<TAB>speicher<TAB>zustand<TAB>anzahl
                                  ort = tmux | term, speicher = z. B. 313M (Prozess + Kindprozesse),
                                  zustand = arbeitet | bereit. ID darf ein Anfang der Sitzungs-ID sein (z. B. 8 Zeichen).
+  clau_proz.py ohne-tmux         Claude-Prozesse ohne clau-tmux-Sitzung (Headless, Plugin-Agent, Terminal):
+                                 pid<TAB>art<TAB>name<TAB>modell<TAB>speicher<TAB>sekunden<TAB>zustand<TAB>ordner
   clau_proz.py system            eine Zeile: cpu%<TAB>ram_used_kb<TAB>ram_total_kb<TAB>swap_used_kb<TAB>swap_total_kb<TAB>load1
   clau_proz.py zeile             lesbar: "CPU 12%  RAM 5.1/15.6 GB (33%)  Swap 0.4/2.0 GB"
 
@@ -166,10 +168,73 @@ def zeile():
     return s
 
 
+def _cmdline(pid):
+    roh = _lies("/proc/%d/cmdline" % pid)
+    return [a for a in roh.split("\0") if a]
+
+
+def _clau_aufruf(pid, baum):
+    """Nächster Vorfahr, der clau ist (clau.sh oder Link 'clau'): seine Argumente, sonst []."""
+    p, n = baum.get(pid, (0,))[0], 0
+    while p > 1 and n < 8:
+        args = _cmdline(p)
+        if any(os.path.basename(a) in ("clau", "clau.sh") for a in args[:2]):
+            i = next(i for i, a in enumerate(args[:2]) if os.path.basename(a) in ("clau", "clau.sh"))
+            return args[i + 1:]
+        p, n = baum.get(p, (0,))[0], n + 1
+    return []
+
+
+def _art_und_modell(clau_args, claude_args):
+    art = "headless" if ("-p" in claude_args or "--print" in claude_args) else "terminal"
+    modell = ""
+    for i, a in enumerate(clau_args):
+        if a in ("-m", "--mdl", "--model") and i + 1 < len(clau_args):
+            modell = clau_args[i + 1]
+        elif a == "--plugin-agent" and i + 1 < len(clau_args):
+            art = "plugin:" + clau_args[i + 1]
+    if not modell:
+        for i, a in enumerate(claude_args):
+            if a == "--model" and i + 1 < len(claude_args):
+                modell = claude_args[i + 1]
+    return art, modell.replace("owl:", "") or "?"
+
+
+def ohne_tmux(jetzt_ms=None):
+    """Laufende Claude-Code-Prozesse OHNE clau-tmux-Sitzung (Headless, Plugin-Agenten, normales Terminal).
+    Quelle: ~/.claude/sessions/<pid>.json; Modell/Art aus dem aufrufenden clau-Befehl.
+    Je Eintrag: (pid, art, name, modell, speicher, sekunden, zustand, ordner)."""
+    baum = prozessbaum()
+    if not baum:
+        return []
+    jetzt_ms = jetzt_ms or int(time.time() * 1000)
+    aus = []
+    for pfad in sorted(glob.glob(os.path.join(CLAUDE_DIR, "sessions", "*.json"))):
+        try:
+            d = json.loads(_lies(pfad))
+            pid = int(d["pid"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if pid not in baum or "claude" not in baum[pid][2].lower() and "node" not in baum[pid][2].lower():
+            continue
+        tm = d.get("tmux") or ""
+        if tm.startswith("clau-"):
+            continue                                    # steht schon als tmux-Sitzung im Panel
+        art, modell = _art_und_modell(_clau_aufruf(pid, baum), _cmdline(pid))
+        name = d.get("name") or (d.get("sessionId") or "")[:8]
+        sek = max(0, (jetzt_ms - int(d.get("startedAt") or jetzt_ms)) // 1000)
+        zustand = "arbeitet" if d.get("status") == "busy" else "bereit"
+        aus.append((pid, art, name, modell, mb(baum_rss(pid, baum)), sek, zustand, d.get("cwd") or ""))
+    return aus
+
+
 if __name__ == "__main__":
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if cmd == "sitzungen":
         for z in sitzungen(args):
+            print("\t".join(str(x) for x in z))
+    elif cmd == "ohne-tmux":
+        for z in ohne_tmux():
             print("\t".join(str(x) for x in z))
     elif cmd == "system":
         c, ru, rt, su, st, last = system()
