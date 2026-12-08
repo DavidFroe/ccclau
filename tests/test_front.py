@@ -204,7 +204,7 @@ class Kopplung(Basis):
             d = json.load(f)
         self.assertEqual(d["approved"]["telegram"], ["222|anna"])
         self.assertNotIn("NEUE-1111", d["pending"])
-        self.assertIn("ALTE-0000", d["pending"])          # alte Anfrage zählt nicht
+        self.assertNotIn("ALTE-0000", d["pending"])       # alte Anfragen werden beim Scharfschalten verworfen
 
     def test_gruppenmodus_umschalten(self):
         self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)

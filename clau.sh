@@ -8356,7 +8356,7 @@ choose_bot_menu() {
     echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
     echo "  2) Starten / Stoppen"
     echo "  3) Erlaubte Nutzer (User-IDs)   anzeigen / hinzufügen / entfernen"
-    echo "  4) Kopplung öffnen   (10 Min.: wer dem Bot zuerst schreibt, bekommt Zugriff — z. B. jemandem den Bot schicken)"
+    echo "  4) Freischalten scharf schalten (wie WPS, 10 Min.): der nächste neue Nutzer, der dem Bot schreibt, ist drin"
     echo "  5) Gruppen: nur bei @Erwähnung ↔ auf alle Nachrichten antworten"
     echo "  6) Token löschen"
     echo "  0) Zurück"

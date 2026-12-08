@@ -583,6 +583,22 @@ def _koppeln_laufend(name, bis, t0):
     Freigabe bei jeder Nachricht neu, kein Neustart nötig)."""
     import time
     pfad = os.path.join(instanz_ordner(name), "pairing.json")
+    # Scharf schalten: alte offene Anfragen verwerfen — sonst bekäme jemand, der schon vorher geschrieben
+    # hat, keinen neuen Eintrag (nanobot verwendet seinen alten Code weiter)
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            d = json.load(f)
+        alt = {c: i for c, i in (d.get("pending") or {}).items()
+               if i.get("channel") == "telegram" and float(i.get("created_at") or 0) < t0}
+        if alt:
+            for c in alt:
+                d["pending"].pop(c, None)
+            fd = os.open(pfad + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=2)
+            os.replace(pfad + ".tmp", pfad)
+    except (OSError, ValueError):
+        pass
     while time.time() < bis:
         try:
             with open(pfad, encoding="utf-8") as f:
@@ -618,6 +634,8 @@ def _koppeln_gestoppt(name, bis):
     if not tok:
         fehler("kein Token — erst einrichten")
     basis = "https://api.telegram.org/bot%s/" % tok
+    schon = {str(x).split("|")[0].lstrip("@").lower() for x in
+             lese_config(name).get("channels", {}).get("telegram", {}).get("allowFrom") or []}
     offset = None
     try:   # alte Nachrichten überspringen: nur was ab jetzt kommt, zählt
         with urllib.request.urlopen(basis + "getUpdates?timeout=0&offset=-1", timeout=20) as r:
@@ -647,6 +665,8 @@ def _koppeln_gestoppt(name, bis):
             fr = m.get("from") or {}
             if not fr.get("id") or fr.get("is_bot"):
                 continue
+            if str(fr["id"]) in schon or (fr.get("username") or "").lower() in schon:
+                continue   # schon eingetragen: zählt nicht, Fenster bleibt offen
             ch = m.get("chat") or {}
             anz = " ".join(x for x in (fr.get("first_name"), fr.get("last_name")) if x)
             if fr.get("username"):
@@ -670,8 +690,8 @@ def koppeln(minuten=10):
     bis = t0 + 60 * max(1, int(minuten))
     meta = meta_lesen(instanz_ordner(name))
     bn = meta.get("bot_name")
-    print("Kopplung offen für %d Minuten: wer jetzt als Erster %s schreibt, bekommt Zugriff." % (
-        minuten, ("@" + bn) if bn else "dem Bot"))
+    print("🔓 Scharf geschaltet für %d Minuten (wie WPS): der nächste NEUE Nutzer, der %s schreibt, "
+          "wird freigeschaltet. Schon eingetragene zählen nicht." % (minuten, ("@" + bn) if bn else "dem Bot"))
     if _bot_laeuft(name):
         print("(Bot läuft: bitte im DIREKTCHAT schreiben — Gruppen gehen nur bei gestopptem Bot.)", flush=True)
         uid, anz = _koppeln_laufend(name, bis, t0)
@@ -680,7 +700,7 @@ def koppeln(minuten=10):
         print("(Direktchat oder Gruppe, in der der Bot Mitglied ist.)", flush=True)
         uid, anz, gruppe = _koppeln_gestoppt(name, bis)
     if not uid:
-        print("Kopplung abgelaufen — niemand hat geschrieben.")
+        print("Zeit abgelaufen — kein neuer Nutzer hat geschrieben. Nichts geändert.")
         return
     _erlauben(name, uid, anz)
     if gruppe:
@@ -688,7 +708,7 @@ def koppeln(minuten=10):
         meta.setdefault("gruppen", {})[gruppe[0]] = gruppe[1]
         meta_schreiben(instanz_ordner(name), meta)
         print("✅ Gruppe gemerkt: %s %s" % gruppe)
-    print("Kopplung geschlossen. Die Person kann dem Bot jetzt schreiben.")
+    print("🔒 Wieder zu. Die Person kann dem Bot jetzt schreiben.")
 
 
 def gruppenmodus(modus=None):
