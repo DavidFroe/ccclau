@@ -1819,13 +1819,23 @@ _pi_sub_server_json() {
   _pi_sync_config 2>/dev/null || true
   local marg; marg="$(CLAU_PI_AGENT_DIR="$CLAU_PI_HOME/agent" python3 "$PI_SETUP_SCRIPT" model-arg "$mdl" 2>/dev/null)"
   if [[ -z "$marg" ]]; then echo "pi-Subagenten: Modell $mdl nicht auflösbar." >&2; return 0; fi
+  # Optional ein stärkeres Modell für schwierige Teilaufgaben (CLAU_PI_SUB_GROSS, z. B. owl:270)
+  local gross="${CLAU_PI_SUB_GROSS:-}" garg=""
+  [[ -z "$gross" || "$gross" == owl:* ]] || gross="owl:$gross"
+  if [[ -n "$gross" ]]; then
+    garg="$(CLAU_PI_AGENT_DIR="$CLAU_PI_HOME/agent" python3 "$PI_SETUP_SCRIPT" model-arg "$gross" 2>/dev/null)"
+    [[ -n "$garg" ]] || { echo "pi-Subagenten: großes Modell $gross nicht auflösbar – nur $mdl." >&2; gross=""; }
+  fi
   python3 -c '
 import json, sys
 a = sys.argv[1:]
-print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [a[0]], "env": {
-    "CLAU_PI_BIN": a[1], "PI_CODING_AGENT_DIR": a[2], "CLAU_PI_SUB_MODEL": a[3], "CLAU_PI_SUB_LABEL": a[4],
-    "CLAU_PI_SUB_MAX": a[5], "CLAU_PI_SUB_TIMEOUT": a[6], "PATH": a[7], "HOME": a[8]}}))' \
-    "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-2}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME"
+env = {"CLAU_PI_BIN": a[1], "PI_CODING_AGENT_DIR": a[2], "CLAU_PI_SUB_MODEL": a[3], "CLAU_PI_SUB_LABEL": a[4],
+       "CLAU_PI_SUB_MAX": a[5], "CLAU_PI_SUB_TIMEOUT": a[6], "PATH": a[7], "HOME": a[8]}
+if a[9]:
+    env.update({"CLAU_PI_SUB_GROSS_MODEL": a[9], "CLAU_PI_SUB_GROSS_LABEL": a[10]})
+print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3",
+                  "args": [a[0]], "env": env}))' \
+    "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-2}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME" "$garg" "$gross"
 }
 
 # ── Gitea: eine gemeinsame lokale Instanz für alle clau-Sessions (gitea_mgr.py) ─────────────────────────────
@@ -3783,6 +3793,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --anbieter <befehl>            Anbieter verwalten: anmelden|abmelden|testen|entfernen|liste|katalog [text]
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
+  clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
                                   nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
 
@@ -8937,6 +8948,16 @@ parse_args() {
       --rollen)
         shift
         exec python3 "$CLAU_DIR/rollen.py" "$@"
+        ;;
+      --pi-install)
+        # nur pi holen (GitHub-Release, SHA256 geprüft) – für pi-Subagenten, ohne clau neu zu installieren
+        _ensure_pi; exit $?
+        ;;
+      --pi-sub-json)
+        # Für den Sitzungsdienst: MCP-Eintrag pi-Subagenten (Modell, optional großes Modell) als JSON
+        shift
+        CLAU_PI_SUB=1 CLAU_PI_SUB_MODEL="${1:-}" CLAU_PI_SUB_GROSS="${2:-}" _pi_sub_server_json
+        exit $?
         ;;
       --fortschritt)
         shift

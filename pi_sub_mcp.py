@@ -29,6 +29,9 @@ import time
 PI_BIN = os.environ.get("CLAU_PI_BIN", "pi")
 MODEL = os.environ.get("CLAU_PI_SUB_MODEL", "")
 LABEL = os.environ.get("CLAU_PI_SUB_LABEL", MODEL)
+# optional: stärkeres Modell für schwierige Teilaufgaben (Werkzeug-Parameter gross=true)
+GROSS = os.environ.get("CLAU_PI_SUB_GROSS_MODEL", "")
+GROSS_LABEL = os.environ.get("CLAU_PI_SUB_GROSS_LABEL", GROSS)
 MAX_PAR = max(1, int(os.environ.get("CLAU_PI_SUB_MAX", "2") or 2))
 TIMEOUT = int(os.environ.get("CLAU_PI_SUB_TIMEOUT", "1800") or 1800)
 LOG_DIR = os.environ.get("CLAU_PI_SUB_LOG_DIR",
@@ -48,7 +51,10 @@ TOOLS = [
                      "alle nacheinander starten, dann EINMAL pi_agent_abwarten aufrufen."),
      "inputSchema": {"type": "object", "properties": {
          "auftrag": {"type": "string"},
-         "nur_lesen": {"type": "boolean", "description": "true = darf nichts ändern (Recherche, Review, Tests lesen)"}},
+         "nur_lesen": {"type": "boolean", "description": "true = darf nichts ändern (Recherche, Review, Tests lesen)"},
+         **({"gross": {"type": "boolean", "description":
+             f"true = stärkeres Modell ({GROSS_LABEL}) statt {LABEL or 'Standard'} – nur für schwierige Teilaufgaben, "
+             "es kostet mehr"}} if GROSS else {})},
          "required": ["auftrag"]}},
     {"name": "pi_agent_abwarten",
      "description": "Wartet, bis die angegebenen Aufträge (ohne ids: alle offenen) fertig sind, und liefert je Auftrag Status, Dauer, Bericht.",
@@ -69,14 +75,17 @@ _n = [0]
 
 
 class Job:
-    def __init__(self, jid, auftrag, nur_lesen):
+    def __init__(self, jid, auftrag, nur_lesen, gross=False):
         self.id, self.auftrag, self.nur_lesen = jid, auftrag, nur_lesen
+        self.modell = GROSS if (gross and GROSS) else MODEL
+        self.label = GROSS_LABEL if (gross and GROSS) else LABEL
         self.status, self.rc, self.t0, self.t1, self.out = "wartet", None, None, None, ""
         self.done = threading.Event()
         self.logname = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{jid}.log"
 
     def info(self, bericht=False):
-        d = {"id": self.id, "status": self.status, "modus": "nur lesen" if self.nur_lesen else "darf ändern"}
+        d = {"id": self.id, "status": self.status, "modus": "nur lesen" if self.nur_lesen else "darf ändern",
+             "modell": self.label or "Standard"}
         if self.t0:
             d["dauer_s"] = round((self.t1 or time.time()) - self.t0)
         if bericht:
@@ -90,8 +99,8 @@ class Job:
         with _sem:
             self.status, self.t0 = "läuft", time.time()
             cmd = [PI_BIN, "-p", "--no-session", "-ne", "-ns", "-np"]
-            if MODEL:
-                cmd += ["--model", MODEL]
+            if self.modell:
+                cmd += ["--model", self.modell]
             cmd += ["--tools", RO_TOOLS if self.nur_lesen else RW_TOOLS, "--append-system-prompt", SYS_ADD, "--", self.auftrag]
             try:
                 p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT,
@@ -108,7 +117,7 @@ class Job:
         try:
             os.makedirs(LOG_DIR, exist_ok=True)
             with open(os.path.join(LOG_DIR, self.logname), "w", encoding="utf-8") as f:
-                f.write(f"# {self.id} {MODEL} rc={self.rc} status={self.status}\n## Auftrag\n{self.auftrag}\n\n## Ausgabe\n{self.out}\n")
+                f.write(f"# {self.id} {self.modell} rc={self.rc} status={self.status}\n## Auftrag\n{self.auftrag}\n\n## Ausgabe\n{self.out}\n")
         except OSError:
             pass
         self.done.set()
@@ -120,7 +129,7 @@ def starten(a):
         return {"fehler": "auftrag ist leer"}, True
     with _lock:
         _n[0] += 1
-        job = Job(f"p{_n[0]}", auftrag, bool(a.get("nur_lesen")))
+        job = Job(f"p{_n[0]}", auftrag, bool(a.get("nur_lesen")), bool(a.get("gross")))
         _jobs[job.id] = job
     threading.Thread(target=job.run, daemon=True).start()
     time.sleep(0.05)

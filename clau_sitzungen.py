@@ -219,13 +219,32 @@ def direkt(modell):
     return (modell or "").strip().lower() in DIREKT_MODELLE
 
 
+def _global(schluessel, standard=""):
+    """Wert aus der Umgebung, sonst aus ~/.config/clau/clau.conf. Der Sitzungsdienst läuft als systemd-Dienst
+    ohne clau-Umgebung – ohne das gingen owl-Aufrufe unter „ccclau“ statt unter dem eingestellten Nutzer raus."""
+    v = os.environ.get(schluessel, "")
+    if v:
+        return v
+    pfad = os.environ.get("CLAU_GLOBAL_CONF") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "clau", "clau.conf")
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            for zeile in f:
+                m = re.match(r'^\s*%s=("([^"]*)"|[^\s#]*)' % re.escape(schluessel), zeile.strip())
+                if m:
+                    return (m.group(2) if m.group(2) is not None else m.group(1)) or standard
+    except OSError:
+        pass
+    return standard
+
+
 def proxy_starten(modell):
     """Startet einen owl-Proxy für das Modell. Liefert (proc, port) oder (None, None)."""
     script = os.path.join(CLAU_DIR, "owl_proxy.py")
     if not os.path.isfile(script):
         return None, None
     port = _freier_port()
-    base = os.environ.get("OWL_BASE_URL", "").rstrip("/")
+    base = _global("OWL_BASE_URL").rstrip("/")
     if not base:
         return None, None
     env = dict(os.environ)
@@ -233,7 +252,7 @@ def proxy_starten(modell):
         "OWL_PROXY_PORT": str(port),
         "OWL_MODEL": modell,
         "OWL_BASE_URL": base + "/v1",
-        "OWL_PROXY_USER": os.environ.get("CLAU_QQ_USER", "ccclau"),
+        "OWL_PROXY_USER": _global("CLAU_QQ_USER", "ccclau"),
         "OWL_PROXY_TIMEOUT": os.environ.get("CLAU_OWL_TIMEOUT", "1800"),
     })
     os.makedirs(PROXY_LOG_DIR, exist_ok=True)
@@ -431,6 +450,38 @@ def _plugin_eintrag(name):
     return None
 
 
+def plugin_einstellung(plugin, key):
+    """Wert aus der Einrichtung des Plugins (clau --plugin-setup / plugins.py einrichten), sonst „“.
+    Modelle je Plugin: SITZUNG_MODELL, SUB_HARNESS (pi), SUB_MODELL, SUB_MODELL_GROSS."""
+    try:
+        import plugins
+        for d in plugins._einrichtung_defs(plugin):
+            if d.get("key") == key:
+                return (plugins._aktiver_wert(plugin, d) or "").strip()
+        return (plugins._conf_laden(plugin).get(key) or "").strip()
+    except Exception:
+        return ""
+
+
+def pi_sub_server(plugin):
+    """MCP-Eintrag pi-Subagenten für die Sitzung (SUB_HARNESS=pi), sonst None. Baut clau selbst
+    (pi-Konfiguration, Nutzer-Header) – derselbe Weg wie CLAU_PI_SUB=1 in clau."""
+    if plugin_einstellung(plugin, "SUB_HARNESS") != "pi":
+        return None
+    modell = plugin_einstellung(plugin, "SUB_MODELL")
+    if not modell:
+        return None
+    clau = os.path.join(CLAU_DIR, "clau.sh")
+    env = dict(os.environ, CLAU_QQ_USER=_global("CLAU_QQ_USER", "ccclau"), OWL_BASE_URL=_global("OWL_BASE_URL"))
+    try:
+        r = subprocess.run(["bash", clau, "--pi-sub-json", modell, plugin_einstellung(plugin, "SUB_MODELL_GROSS")],
+                           capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+        zeile = [z for z in r.stdout.splitlines() if z.startswith("{")]
+        return json.loads(zeile[-1]) if zeile else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
 def mcp_server_bauen(plugin, sid):
     """MCP-Server für die Sitzung: nur dieses Plugin (wiederverwendet) + Erlaubnis-MCP."""
     servers = {}
@@ -451,6 +502,9 @@ def mcp_server_bauen(plugin, sid):
         "args": [os.path.join(CLAU_DIR, "sitzung_erlaubnis_mcp.py")],
         "env": {"CLAU_SITZUNGEN_API": api_adresse(), "CLAU_SITZUNG_ID": sid},
     }
+    pi = pi_sub_server(plugin)
+    if pi:
+        servers["pi_sub"] = pi
     return servers
 
 
@@ -487,6 +541,16 @@ def agent_md_pfad_bauen(plugin, sid):
         "Bevor du etwas neu erfindest, schau in den vorhandenen Gitea-Repos (Topic "
         "deines Plugins) nach ähnlichen Projekten, Symbolen, Footprints. Schreibe nur "
         "ins eigene Sitzungs-Repo; andere Repos nur lesen.")
+    if plugin_einstellung(plugin, "SUB_HARNESS") == "pi" and plugin_einstellung(plugin, "SUB_MODELL"):
+        gross = plugin_einstellung(plugin, "SUB_MODELL_GROSS")
+        teile.append(
+            "## Unteragenten (pi)\n"
+            "Abgegrenzte Teilaufgaben (Recherche, Datenblatt auswerten, Dateien prüfen, Routinearbeit) gibst du mit "
+            "`pi_agent_starten` an schlanke Unteragenten (Modell %s) ab, mehrere parallel, danach einmal "
+            "`pi_agent_abwarten`. Das spart Kontext und Kosten.%s Was Überblick über das ganze Projekt braucht, "
+            "machst du selbst." % (plugin_einstellung(plugin, "SUB_MODELL"),
+                                   (" Nur wenn eine Teilaufgabe zu schwer ist: `gross: true` (Modell %s)." % gross)
+                                   if gross else ""))
     pfad = os.path.join(SITZUNGEN_DIR, sid, "agent.md")
     _schreib_600(pfad, "\n\n".join(teile) + "\n")
     return pfad
@@ -568,7 +632,7 @@ class Manager:
             sid = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
             d = {
                 "id": sid, "plugin": plugin, "titel": titel or plugin,
-                "claude_session_id": None, "modell": modell or standard_modell(),
+                "claude_session_id": None, "modell": modell or plugin_einstellung(plugin, "SITZUNG_MODELL") or standard_modell(),
                 "effort": effort or standard_effort(), "zustand": "laeuft",
                 "letzte_aktivitaet": jetzt_iso(), "kontext_tokens": 0,
                 "letzte_antwort": "", "auftraege": 0,
