@@ -165,7 +165,7 @@ def name_in_soul(home, name, bot_name):
     pfad = os.path.join(home, "workspace", "SOUL.md")
     try:
         with open(pfad, encoding="utf-8") as f:
-            text = f.read()
+            text = altext = f.read()
     except OSError:
         return
     block = ("%s\n## Name\n\nIch heiße %s%s. Ich stelle mich mit diesem Namen vor und nenne mich nie "
@@ -173,10 +173,13 @@ def name_in_soul(home, name, bot_name):
                  NAME_START, name, " (Telegram @%s)" % bot_name if bot_name else "", NAME_ENDE))
     text = re.sub(re.escape(NAME_START) + r".*?" + re.escape(NAME_ENDE) + r"\n?", "", text, flags=re.S)
     zeilen = text.split("\n", 1)   # nach der Überschrift einfügen
-    neu = (zeilen[0] + "\n\n" + block + (zeilen[1] if len(zeilen) > 1 else "")) if zeilen[0].startswith("#") \
-        else block + "\n" + text
-    with open(pfad, "w", encoding="utf-8") as f:
-        f.write(neu)
+    # Leerzeilen am Übergang wegnehmen: sonst wächst SOUL.md bei jedem Start um eine Zeile, der Systemprompt
+    # ändert sich und der Prompt-Cache des Modells greift nicht mehr.
+    rest = (zeilen[1] if len(zeilen) > 1 else "").lstrip("\n")
+    neu = (zeilen[0] + "\n\n" + block + "\n" + rest) if zeilen[0].startswith("#") else block + "\n" + text.lstrip("\n")
+    if neu != altext:
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write(neu)
 
 
 def _anhang_erlaubt(pfad, workspace):

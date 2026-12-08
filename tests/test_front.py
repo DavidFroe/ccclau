@@ -251,9 +251,18 @@ class NameUndDeutsch(unittest.TestCase):
         with open(soul, "w") as f:
             f.write("# Verwalter\n\nText\n")
         fs.name_in_soul(t, "Toniki", "Toniki_20251208_bot")
+        with open(soul) as f:
+            erst = f.read()
         fs.name_in_soul(t, "Toniki", "Toniki_20251208_bot")      # zweimal: nur ein Block
+        fs.name_in_soul(t, "Toniki", "Toniki_20251208_bot")
         with open(soul) as f:
             text = f.read()
+        self.assertEqual(text, erst)          # byte-gleich, sonst ändert sich der Systemprompt (Prompt-Cache)
+        with open(soul, "w") as f:            # alte Leerzeilen-Ansammlung wird aufgeräumt
+            f.write(erst.replace(fs.NAME_ENDE + "\n", fs.NAME_ENDE + "\n" + "\n" * 20))
+        fs.name_in_soul(t, "Toniki", "Toniki_20251208_bot")
+        with open(soul) as f:
+            self.assertEqual(f.read(), erst)
         self.assertTrue(text.startswith("# Verwalter\n"))
         self.assertEqual(text.count("Ich heiße Toniki"), 1)
         self.assertIn("Text", text)
