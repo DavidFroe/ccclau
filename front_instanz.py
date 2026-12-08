@@ -680,8 +680,8 @@ def _koppeln_gestoppt(name, bis):
     return None, None, None
 
 
-def koppeln(minuten=10):
-    """Kopplungsfenster: wer dem Bot in den nächsten <minuten> als Erster schreibt, wird erlaubt."""
+def koppeln(minuten=24 * 60):
+    """Kopplungsfenster: wer dem Bot in den nächsten <minuten> (Standard 24 Std.) als Erster schreibt, wird erlaubt."""
     import time
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
@@ -807,7 +807,7 @@ def main(argv=None):
     sub.add_parser("namen", help="Namen der Instanzen (eine Zeile je Instanz)")
     sub.add_parser("umschalten", help="Bot starten, wenn gestoppt – sonst stoppen")
     ko = sub.add_parser("koppeln", help="Kopplungsfenster: wer zuerst schreibt, wird erlaubt")
-    ko.add_argument("--minuten", type=int, default=10)
+    ko.add_argument("--minuten", type=int, default=24 * 60)
     gm = sub.add_parser("gruppen", help="Gruppenmodus: open | mention (ohne Wert: umschalten)")
     gm.add_argument("modus", nargs="?", default=None)
 
