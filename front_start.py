@@ -231,6 +231,22 @@ def versand_einschraenken():
     return True
 
 
+def ziele_abschalten():
+    """Ziel-Funktion von nanobot ganz weglassen: weder create_goal/update_goal noch /goal werden
+    registriert (sie hängen nicht am ToolLoader, sondern an goal.assembly.install_goal)."""
+    try:
+        from nanobot.goal import assembly
+        from nanobot.goal.runtime import GOAL_GENERATION_VOLATILE_KEYS, GoalExecutionPolicy
+    except Exception:
+        return False
+
+    def install_goal_ohne(sessions, bus, tools, commands):
+        sessions.exclude_generation_metadata(GOAL_GENERATION_VOLATILE_KEYS)
+        return GoalExecutionPolicy(sessions.state)
+    assembly.install_goal = install_goal_ohne
+    return True
+
+
 def ziele_aufraeumen(home):
     """Aktive Langzeit-Ziele aus den gespeicherten Sitzungen entfernen (Bot läuft dabei noch nicht).
     Liefert die Zahl der bereinigten Sitzungen. Fehler → 0 (Start geht weiter)."""
@@ -251,6 +267,11 @@ def ziele_aufraeumen(home):
                             m.pop(k, None)
                         con.execute("UPDATE sessions SET metadata=? WHERE key=?", (json.dumps(m), key))
                         n += 1
+                try:   # abgebrochene Züge, die an einem Ziel hingen, nicht wieder aufnehmen
+                    n += con.execute("DELETE FROM checkpoints WHERE record LIKE '%update_goal%' "
+                                     "OR record LIKE '%create_goal%'").rowcount
+                except sqlite3.Error:
+                    pass
             con.close()
         except sqlite3.Error:
             continue
@@ -317,8 +338,12 @@ def main(argv=None):
             print("alte Langzeit-Ziele entfernt: %d Sitzung(en)" % z, file=sys.stderr)
     if "message" in namen or not versand_einschraenken():
         namen = list(dict.fromkeys(namen + ["message"]))
+    ziel_namen = [n for n in namen if n in ("create_goal", "update_goal")]
+    namen = [n for n in namen if n not in ziel_namen]
     try:
         gefunden, fehlt = werkzeuge_sperren(namen)
+        if ziel_namen:
+            (gefunden if ziele_abschalten() else fehlt).extend(ziel_namen)
     except Exception as e:
         print("ABORT: Sperrmechanismus nicht verfügbar (%s) — starte nicht." % e,
               file=sys.stderr)

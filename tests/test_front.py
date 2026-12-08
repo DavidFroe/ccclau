@@ -296,9 +296,12 @@ class Ziele(unittest.TestCase):
         con.execute("INSERT INTO sessions VALUES ('a', ?)", (json.dumps({"goal_state": {"status": "active"},
                                                                          "andere": 1}),))
         con.execute("INSERT INTO sessions VALUES ('b', '{}')")
+        con.execute("CREATE TABLE checkpoints (session_key TEXT, record TEXT)")
+        con.execute("INSERT INTO checkpoints VALUES ('a', '{\"tool\": \"update_goal\"}')")
+        con.execute("INSERT INTO checkpoints VALUES ('b', '{\"tool\": \"anderes\"}')")
         con.commit()
         con.close()
-        self.assertEqual(fs.ziele_aufraeumen(t), 1)
+        self.assertEqual(fs.ziele_aufraeumen(t), 2)
         con = sqlite3.connect(db)
         self.assertEqual(json.loads(con.execute("SELECT metadata FROM sessions WHERE key='a'").fetchone()[0]),
                          {"andere": 1})
