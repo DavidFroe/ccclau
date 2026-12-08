@@ -98,6 +98,42 @@ class Rollen(unittest.TestCase):
         self.assertNotEqual(self.r("preset-weg", "pi-auto").returncode, 0)
         self.assertIn("cc-141", self.r("zeigen").stdout)
 
+    def test_plugin_presets_und_bot(self):
+        # Wegwerf-Plugin mit …_SUB_PRESETS im Benutzer-Ort (nichts Echtes wird angefasst)
+        pl = os.path.join(self.t, "plugins", "testpl")
+        os.makedirs(pl)
+        with open(os.path.join(pl, "plugin.json"), "w") as f:
+            json.dump({"name": "testpl", "titel": "Test", "schalter": "CLAU_TESTPL", "mcp": "t.py",
+                       "konfig": ["CLAU_TESTPL_SUB_PRESETS"],
+                       "einrichtung": [{"key": "CLAU_TESTPL_SUB_PRESETS", "frage": "Presets", "art": "text", "standard": ""}]}, f)
+        open(os.path.join(pl, "t.py"), "w").close()
+        self.env["CLAU_PLUGINS_USER"] = os.path.join(self.t, "plugins")
+        self.env["CLAU_PLUGINS_DIR"] = os.path.join(self.t, "leer")
+        env = dict(self.env, CLAU_BOT_NAME="bot")
+        p = subprocess.Popen([sys.executable, os.path.join(REPO, "verwaltung_mcp.py")], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, text=True, env=env)
+        def ruf(i, name, args):
+            return {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args}}
+        anfragen = [
+            ruf(1, "preset_setzen", {"name": "pi-auto", "harness": "pi", "modell": "owl:279"}),
+            ruf(2, "preset_setzen", {"name": "cc-141", "harness": "claude", "modell": "owl:141", "effort": "low"}),
+            ruf(3, "plugin_presets_setzen", {"plugin": "testpl", "presets": "pi-auto, cc-141"}),
+            ruf(4, "plugin_presets_setzen", {"plugin": "testpl", "presets": "gibtsnicht"}),
+            ruf(5, "preset_entfernen", {"name": "cc-141"}),
+            ruf(6, "presets_liste", {}),
+            ruf(7, "plugin_presets_setzen", {"plugin": "unbekannt", "presets": ""}),
+        ]
+        out, _ = p.communicate("".join(json.dumps(a) + "\n" for a in anfragen), timeout=60)
+        r = {d["id"]: d["result"] for d in map(json.loads, out.splitlines())}
+        for i in (1, 2, 3, 5, 6):
+            self.assertFalse(r[i]["isError"], (i, r[i]))
+        self.assertTrue(r[4]["isError"])
+        self.assertTrue(r[7]["isError"])
+        self.assertIn("pi-auto", r[6]["content"][0]["text"])
+        self.assertNotIn("cc-141", r[6]["content"][0]["text"])
+        with open(os.path.join(self.t, "clau", "plugins", "testpl.conf")) as f:
+            self.assertIn("CLAU_TESTPL_SUB_PRESETS=pi-auto,cc-141", f.read())   # 4 hat nichts überschrieben
+
     def test_clau_sh_rolle(self):
         self.r("setze", "subagent", "modell=haiku")
         skript = ('CLAU_DIR=%s; source <(sed -n "/^_rolle() {/p" %s/clau.sh); _rolle subagent modell; '

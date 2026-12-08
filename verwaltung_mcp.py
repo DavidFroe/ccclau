@@ -52,6 +52,19 @@ TOOLS = [
          "modell": {"type": "string"}, "harness": {"type": "string"}, "effort": {"type": "string"},
          "bilder": {"type": "string", "enum": ["ja", "nein"]}},
          "required": ["rolle"]}},
+    {"name": "presets_liste", "description": "Subagenten-Presets (erlaubte Paare aus Harness und Modell, z. B. pi + owl:279).",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "preset_setzen", "description": "Subagenten-Preset anlegen oder ändern. harness: pi oder claude; modell z. B. owl:279; "
+     "effort: low|medium|high|max (nur claude). Kostenpflichtige Modelle nur nach Rückfrage.",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "harness": {"type": "string", "enum": ["pi", "claude"]},
+                     "modell": {"type": "string"}, "effort": {"type": "string"}, "info": {"type": "string"}},
+                     "required": ["name"]}},
+    {"name": "preset_entfernen", "description": "Subagenten-Preset löschen.",
+     "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
+    {"name": "plugin_presets_setzen", "description": "Welche Presets die Sitzungen eines Plugins als Subagenten nutzen dürfen "
+     "(Namen mit Komma, leer = keine). Das erste ist der Standard. Wirkt bei der nächsten Plugin-Sitzung.",
+     "inputSchema": {"type": "object", "properties": {"plugin": {"type": "string"}, "presets": {"type": "string"}},
+                     "required": ["plugin", "presets"]}},
     {"name": "admin_anleitung", "description": "Anleitung für Admin-Aufgaben (Verwaltung, Software, Sitzungen). "
      "Vor Verwaltungsarbeiten einmal lesen.",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -126,6 +139,15 @@ def werkzeug(name, a):
         if not paare:
             return "Nichts zu setzen – modell, harness oder effort angeben.", True
         return py("rollen.py", "setze", a["rolle"], *paare)
+    if name == "presets_liste":
+        return py("rollen.py", "presets")
+    if name == "preset_setzen":
+        paare = ["%s=%s" % (k, a[k]) for k in ("harness", "modell", "effort", "info") if k in a]
+        return py("rollen.py", "preset", str(a["name"]), *paare)
+    if name == "preset_entfernen":
+        return py("rollen.py", "preset-weg", str(a["name"]))
+    if name == "plugin_presets_setzen":
+        return py("rollen.py", "plugin-presets", str(a["plugin"]), str(a.get("presets") or ""))
     if name == "admin_anleitung":
         try:
             with open(ANLEITUNG, encoding="utf-8") as f:

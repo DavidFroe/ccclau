@@ -3386,9 +3386,11 @@ _rollen_menu() {
     echo "  1) Agent: Modell     2) Agent: Harness     3) Agent: Denktiefe"
     echo "  4) Subagent: Modell  5) Subagent: Denktiefe"
     echo "  6) Telegram-Bot: Modell (wirkt nach Neustart des Bots)"
+    echo "  7) Subagenten-Presets (erlaubte Harness+Modell-Paare, Zuordnung je Plugin)"
     echo "  0) Zurück"
-    printf "Auswahl [0-6]: "; read -r c
+    printf "Auswahl [0-7]: "; read -r c
     case "$c" in
+      7) _presets_menu; continue ;;
       1) r=agent f=modell ;;    2) r=agent f=harness ;;   3) r=agent f=effort ;;
       4) r=subagent f=modell ;; 5) r=subagent f=effort ;; 6) r=nanobot f=modell ;;
       *) return 0 ;;
@@ -3400,6 +3402,40 @@ _rollen_menu() {
     esac
     printf "Neuer Wert: "; read -r v
     python3 "$CLAU_DIR/rollen.py" setze "$r" "$f=$v" >/dev/null && echo "✅ gespeichert" || true
+  done
+}
+
+# Menü „Subagenten-Presets“: Liste pflegen (rollen.py preset …) und je Plugin erlauben (…_SUB_PRESETS)
+_presets_menu() {
+  local c n h m e i pl liste
+  while true; do
+    echo
+    echo "Subagenten-Presets (Name, Harness, Modell, Denktiefe, Info):"
+    python3 "$CLAU_DIR/rollen.py" presets | sed 's/^/  /'
+    echo "  n) neu/ändern   l) löschen   z) einem Plugin zuordnen   0) Zurück"
+    printf "Auswahl: "; read -r c
+    case "$c" in
+      n|N)
+        printf "Name (a-z, 0-9, -, _): "; read -r n; [[ -n "$n" ]] || continue
+        printf "Harness [pi|claude]: "; read -r h
+        printf "Modell (z. B. owl:279, owl:141): "; read -r m
+        printf "Denktiefe [low|medium|high|max, leer = keine]: "; read -r e
+        printf "Info (kurz, optional): "; read -r i
+        local paare=()
+        [[ -n "$h" ]] && paare+=("harness=$h")
+        [[ -n "$m" ]] && paare+=("modell=$m")
+        [[ -n "$e" ]] && paare+=("effort=$e")
+        [[ -n "$i" ]] && paare+=("info=$i")
+        python3 "$CLAU_DIR/rollen.py" preset "$n" "${paare[@]}" >/dev/null && echo "✅ gespeichert" || true ;;
+      l|L)
+        printf "Preset löschen (Name): "; read -r n; [[ -n "$n" ]] || continue
+        python3 "$CLAU_DIR/rollen.py" preset-weg "$n" >/dev/null && echo "✅ gelöscht" || true ;;
+      z|Z)
+        printf "Plugin (Name, z. B. kicad): "; read -r pl; [[ -n "$pl" ]] || continue
+        printf "Erlaubte Presets (Namen mit Komma, leer = keine): "; read -r liste
+        python3 "$CLAU_DIR/rollen.py" plugin-presets "$pl" "$liste" && echo "✅ gespeichert (wirkt bei der nächsten Sitzung)" || true ;;
+      *) return 0 ;;
+    esac
   done
 }
 
@@ -3874,6 +3910,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
                                   nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
+  clau --rollen presets | preset NAME harness=pi|claude modell=… [effort=…] | preset-weg NAME
+               | plugin-presets PLUGIN a,b     Subagenten-Presets pflegen und je Plugin erlauben (auch Menü r → 7)
 
 Telegram / Handy:
   clau --tg-token                 Bot-Token reinpasten (wird geprüft & gespeichert)

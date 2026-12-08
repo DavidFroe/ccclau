@@ -167,6 +167,28 @@ def preset_entfernen(name):
     return len(vorher) != len(sub["presets"])
 
 
+def plugin_presets_setzen(plugin, namen):
+    """Erlaubte Presets eines Plugins setzen (Einrichtungsfeld …_SUB_PRESETS in der Plugin-conf).
+    namen: Liste oder Text mit Komma; nur vorhandene Presets. Liefert (schlüssel, wert)."""
+    import plugins
+    if isinstance(namen, str):
+        namen = [n for n in namen.replace(" ", ",").split(",") if n.strip()]
+    namen = [n.strip() for n in namen]
+    bekannt = {p["name"] for p in presets()}
+    fehlt = [n for n in namen if n not in bekannt]
+    if fehlt:
+        raise ValueError("unbekannte Presets: %s (vorhanden: %s)" % (", ".join(fehlt), ", ".join(sorted(bekannt)) or "keine"))
+    p = plugins._plugin(plugin)
+    if p is None:
+        raise ValueError("kein Plugin %r" % plugin)
+    schluessel = [d["key"] for d in (p.get("einrichtung") or []) if d.get("key", "").endswith("_SUB_PRESETS")]
+    if not schluessel:
+        raise ValueError("Plugin %r hat kein Feld …_SUB_PRESETS – es nutzt keine Subagenten-Presets" % plugin)
+    wert = ",".join(namen)
+    plugins._conf_schreiben(plugin, {schluessel[0]: wert})
+    return schluessel[0], wert
+
+
 def presets_zeigen():
     p = presets()
     if not p:
@@ -217,6 +239,14 @@ def main(argv):
             print("kein Preset %r" % argv[1], file=sys.stderr)
             return 1
         print(presets_zeigen())
+        return 0
+    if argv[0] == "plugin-presets" and len(argv) in (2, 3):
+        try:
+            k, v = plugin_presets_setzen(argv[1], argv[2] if len(argv) == 3 else "")
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        print("%s=%s" % (k, v))
         return 0
     if argv[0] == "wert" and len(argv) == 3:
         print(wert(argv[1], argv[2]))
