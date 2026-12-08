@@ -51,6 +51,19 @@ FAEH_START = "<!-- clau-faehigkeiten:start -->"
 FAEH_ENDE = "<!-- clau-faehigkeiten:ende -->"
 FAEH_UEBERSCHRIFT = "## Meine Fähigkeiten"
 FAEH_LEER = "Zurzeit sind keine Zusatzfähigkeiten aktiv – ich bin Gesprächspartner."
+FAEH_SITZUNGEN = """### Plugin-Sitzungen (Hintergrund-Claude)
+
+Wofür: Ich steere Claude-Code-Sitzungen im Hintergrund, die in Plugin-Ordnern
+arbeiten (KiCad, MATLAB, …). Ich gebe Aufträge, lese die Ausgabe, reiche Rückfragen
+an den Nutzer weiter und schalte Sitzungen um.
+
+Regeln:
+- Neue Sitzung bei neuem Thema oder anderem Plugin — vorher die alte pausieren und
+  den Nutzer in einem Satz informieren, was gerade pausiert wird.
+- Rückfragen der Sitzung (Erlaubnis, Auswahl) wörtlich mit den Optionen weitergeben
+  und die Antwort des Nutzers zurückleiten.
+- Ergebnisse knapp zusammenfassen; auf Wunsch wörtlich/ausführlich.
+- Vor dem Löschen eines Sitzungs-Repos immer den Nutzer fragen."""
 
 USER_VORLAGE = """# User Profile
 
@@ -204,12 +217,14 @@ def _persona_text(name):
 
 
 def _faehigkeiten_block(aktive):
-    """Marker-Block: Ueberschrift + persona.md-Texte der aktiven Plugins (oder Leersatz)."""
+    """Marker-Block: Ueberschrift + Sitzungs-Absatz (immer) + persona.md-Texte der
+    aktiven Plugins (oder Leersatz)."""
+    teile = [FAEH_SITZUNGEN]
     if aktive:
-        teile = [t for t in (_persona_text(n) for n in aktive) if t]
-        inhalt = "\n\n".join(teile) if teile else FAEH_LEER
+        teile += [t for t in (_persona_text(n) for n in aktive) if t]
     else:
-        inhalt = FAEH_LEER
+        teile.append(FAEH_LEER)
+    inhalt = "\n\n".join(teile)
     return "%s\n\n%s\n\n%s\n\n%s" % (FAEH_START, FAEH_UEBERSCHRIFT, inhalt, FAEH_ENDE)
 
 

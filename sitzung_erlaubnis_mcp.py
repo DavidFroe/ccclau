@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""sitzung_erlaubnis_mcp.py — MCP-Server (stdio): Rückfragen/Erlaubnis für eine Sitzung.
+
+Werkzeug `erlaubnis`: Claude Code fragt den Nutzer (Erlaubnis, Multiple Choice).
+Der Server legt die Frage als „offene Frage" der Sitzung ab und wartet (blockierend,
+Zeitlimit) auf die Antwort des Nutzers über den Bot, die er dann zurückgibt.
+
+Die Sitzung wird über die Umgebung CLAU_SITZUNG_ID bestimmt (vom Dienst gesetzt).
+Nur Python-Standardbibliothek.
+"""
+import json
+import os
+import sys
+import urllib.request
+
+API = os.environ.get("CLAU_SITZUNGEN_API", "http://127.0.0.1:17777")
+SID = os.environ.get("CLAU_SITZUNG_ID", "")
+ZEITLIMIT = int(os.environ.get("CLAU_SITZUNG_FRAGE_ZEITLIMIT", 1800) or 1800)
+
+TOOLS = [
+    ("erlaubnis",
+     "Frage den Nutzer (Erlaubnis oder Auswahl). Nutze dies, wenn du etwas tun willst, "
+     "das du nicht selbst entscheiden darfst, oder eine Wahl brauchst. "
+     "Gib die Frage klar an und bei Auswahl die Optionen als nummerierte Liste. "
+     "Die Antwort des Nutzers kommt zurück; bei Zeitlimit wird abgelehnt.",
+     {"frage": {"type": "string"},
+      "optionen": {"type": "array", "items": {"type": "string"}},
+      "standard": {"type": "string"}},
+     ["frage"]),
+]
+
+
+# Zugangsschlüssel der lokalen API: ohne ihn könnte jede Webseite im Browser dieses Rechners
+# (Anfragen an 127.0.0.1) oder ein fremder lokaler Benutzer Aufträge an Claude-Sitzungen schicken.
+TOKEN_HEADER = "X-Clau-Sitzungen-Token"
+
+
+def token_datei():
+    return os.environ.get("CLAU_SITZUNGEN_TOKEN_DATEI") or os.path.join(
+        os.environ.get("CLAU_SITZUNGEN_DIR",
+                       os.path.join(os.path.expanduser("~"), ".local", "share", "clau", "sitzungen")),
+        "api.token")
+
+
+def api_token():
+    try:
+        with open(token_datei(), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _post(pfad, daten):
+    url = API + pfad
+    req = urllib.request.Request(
+        url, data=json.dumps(daten).encode("utf-8"),
+        headers={"Content-Type": "application/json", TOKEN_HEADER: api_token()}, method="POST")
+    with urllib.request.urlopen(req, timeout=ZEITLIMIT + 60) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def run(name, a):
+    if name != "erlaubnis":
+        return "Unbekanntes Werkzeug: %s" % name, True
+    frage = {
+        "frage": a.get("frage", ""),
+        "optionen": a.get("optionen") or [],
+        "standard": a.get("standard", ""),
+    }
+    if not frage["frage"]:
+        return "Fehler: 'frage' fehlt.", True
+    try:
+        r = _post("/frage_warten", {"id": SID, "frage": frage, "zeitlimit_s": ZEITLIMIT})
+    except Exception as e:
+        return "Fehler: Dienst nicht erreichbar (%r). Ablehnen." % e, True
+    antwort = r.get("antwort", "")
+    return antwort or "Ablehnen.", False
+
+
+def reply(i, res=None, err=None):
+    m = {"jsonrpc": "2.0", "id": i}
+    m["error" if err else "result"] = err or res
+    sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+for line in sys.stdin:
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    m, i = r.get("method"), r.get("id")
+    if m == "initialize":
+        reply(i, {"protocolVersion": r["params"].get("protocolVersion", "2024-11-05"),
+                  "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "clau_sitzung", "version": "1.0"}})
+    elif m == "tools/list":
+        reply(i, {"tools": [{"name": n, "description": d,
+                             "inputSchema": {"type": "object", "properties": p, "required": req}}
+                            for n, d, p, req in TOOLS]})
+    elif m == "tools/call":
+        try:
+            txt, bad = run(r["params"]["name"], r["params"].get("arguments") or {})
+        except Exception as e:
+            txt, bad = "Fehler: %r" % e, True
+        reply(i, {"content": [{"type": "text", "text": txt}], "isError": bad})
+    elif i is not None:
+        reply(i, err={"code": -32601, "message": "unbekannt"})

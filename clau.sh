@@ -3741,7 +3741,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --panel                    Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
   clau --systemstatus             Systemspezifikation messen & speichern (system.json)
   clau --gateway [start|stop|status]  lokales OpenAI-Gateway (routet nach Modell-ID)
-  clau --anbieter <befehl>            Anbieter verwalten: anmelden|testen|entfernen|liste|katalog [text]
+  clau --anbieter <befehl>            Anbieter verwalten: anmelden|abmelden|testen|entfernen|liste|katalog [text]
+                                      anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
 
 Telegram / Handy:
@@ -3818,6 +3819,9 @@ Telegram-Bot (nanobot):
   clau --bot                      Geführt einrichten: nanobot installieren, Persona, Token, Telegram-ID, starten
   clau --bot liste|starten N|stoppen N|token N [--id ID]
                                   Bots verwalten (nur Antworten an erlaubte Telegram-IDs)
+  clau --sitzungen                Plugin-Sitzungen des Sitzungsdienstes (die der Bot im Hintergrund führt)
+  clau --sitzungen-dienst install|status|stop
+                                  Sitzungsdienst als systemd-Benutzerdienst (nur 127.0.0.1, mit Schlüssel)
 
 Delegation / Overlord (Aufträge an andere Rechner):
   clau --delegate <start|status|result|wait|more|stop|list> ...
@@ -7089,13 +7093,33 @@ choose_panel() {
 _spawn_list() {
   local -a sess=()
   mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
-  [[ "${#sess[@]}" -gt 0 ]] || { echo "Keine clau-tmux-Sitzungen."; return 0; }
   local line tn st
   declare -A state=()
   while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
   for tn in "${sess[@]}"; do
     printf '%-14s %-10s %-22s %s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")" "$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
   done
+  # Plugin-Sitzungen des Sitzungsdienstes mit Kennzeichen [<plugin>]
+  python3 "$CLAU_DIR/clau_sitzungen.py" liste 2>/dev/null \
+    | python3 -c '
+import sys, json
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+sitz = d.get("sitzungen") if isinstance(d, dict) else d
+if not isinstance(sitz, list):
+    sys.exit(0)
+for s in sitz:
+    if not isinstance(s, dict):
+        continue
+    if s.get("zustand") == "beendet":
+        continue
+    pl = s.get("plugin", "?")
+    ti = (s.get("titel") or s.get("id") or "")[:22]
+    print("%-14s %-10s %-22s %s" % ("[%s]" % pl[:13], s.get("zustand", "?"), ti, (s.get("repo_url") or "")))
+' 2>/dev/null || true
+  [[ "${#sess[@]}" -gt 0 ]] || echo "Keine clau-tmux-Sitzungen."
 }
 
 _spawn_stop() {  # $1 = clau-<id8> | <id8> | Anzeigename — beendet nur diese eine tmux-Sitzung
@@ -7109,6 +7133,46 @@ _spawn_stop() {  # $1 = clau-<id8> | <id8> | Anzeigename — beendet nur diese e
   done < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
   [[ -n "$hit" ]] || { echo "--spawn-stop: keine Sitzung '$want'" >&2; return 1; }
   tmux kill-session -t "=$hit" && echo "✓ Beendet: $hit"
+}
+
+# Sitzungsdienst als systemd-Userdienst verwalten: install | status | stop
+_sitzungen_dienst() {
+  local aktion="${1:-}" unit="clau-sitzungen"
+  local unitdir="$HOME/.config/systemd/user"
+  local unitfile="$unitdir/$unit.service"
+  case "$aktion" in
+    install)
+      mkdir -p "$unitdir"
+      cat > "$unitfile" <<EOF
+[Unit]
+Description=clau Sitzungsdienst (Plugin-Sitzungen für den nanobot)
+After=network.target
+
+[Service]
+WorkingDirectory=$CLAU_DIR
+ExecStart=/usr/bin/env python3 $CLAU_DIR/clau_sitzungen.py dienst
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+      systemctl --user daemon-reload
+      systemctl --user enable --now "$unit"
+      echo "✓ $unit installiert und gestartet."
+      ;;
+    status)
+      systemctl --user status "$unit" --no-pager 2>/dev/null || echo "Dienst $unit läuft nicht."
+      ;;
+    stop)
+      systemctl --user disable --now "$unit" 2>/dev/null
+      echo "✓ $unit gestoppt und deaktiviert."
+      ;;
+    *)
+      echo "Nutzung: clau --sitzungen-dienst install|status|stop" >&2
+      return 1
+      ;;
+  esac
 }
 
 # Zustand laufender tmux-Sitzungen, am Bildschirm abgelesen. Je Argument eine Zeile "name|zustand":
@@ -8732,6 +8796,17 @@ parse_args() {
         ;;
       --spawn-stop)
         _spawn_stop "${2:-}"
+        exit $?
+        ;;
+      --sitzungen)
+        # clau --sitzungen [liste] → Plugin-Sitzungen des Sitzungsdienstes
+        shift
+        exec python3 "$CLAU_DIR/clau_sitzungen.py" liste "$@"
+        ;;
+      --sitzungen-dienst)
+        # clau --sitzungen-dienst install|status|stop → systemd-Userdienst
+        shift
+        _sitzungen_dienst "$@"
         exit $?
         ;;
       --plugin-add)
