@@ -468,6 +468,11 @@ class Rollen(unittest.TestCase):
         class Registry:
             def prepare_call(self, name, params):
                 return "werkzeug", params, None
+
+            def get_definitions(self):
+                return [{"type": "function", "function": {"name": n}} for n in
+                        ("read_file", "exec", "message", "mcp_clau-kicad_projekte",
+                         "mcp_clau-sitzungen_sitzung_starten", "mcp_clau-verwaltung_rolle_setzen")]
         self.ctx = {"c": None}
         reg = types.ModuleType("nanobot.agent.tools.registry")
         reg.ToolRegistry = Registry
@@ -518,6 +523,19 @@ class Rollen(unittest.TestCase):
         self.assertIsNotNone(self.reg.prepare_call("exec", {})[2])
         self.assertIsNone(self.ruf("exec", kanal="websocket", sender=None)[2])
         self.assertIsNotNone(self.ruf("exec", sender="")[2])
+
+    def namen(self, sender, kanal="telegram"):
+        import types
+        self.ctx["c"] = types.SimpleNamespace(channel=kanal, sender_id=sender)
+        return [d["function"]["name"] for d in self.reg.get_definitions()]
+
+    def test_nutzer_sieht_nur_seine_werkzeuge(self):
+        """Kleiner Kontext: Admin-Werkzeuge stehen für Nutzer gar nicht erst in der Liste."""
+        self.assertEqual(self.namen("222|wil"), ["read_file", "message", "mcp_clau-kicad_projekte"])
+        self.assertEqual(len(self.namen("111|david")), 6)
+        self.assertEqual(len(self.namen(None, kanal="websocket")), 6)
+        self.ctx["c"] = None
+        self.assertEqual(len(self.reg.get_definitions()), 6)          # ohne Anfrage (Start): alles
 
     def test_admins_aus(self):
         self.assertEqual(front_start.admins_aus({}, ["5", "6"]), ["5"])

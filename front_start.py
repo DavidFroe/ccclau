@@ -291,9 +291,11 @@ def ist_admin(sender_id, admins):
 
 
 def werkzeug_rechte(home):
-    """Sperre je Absender: Admin-Werkzeuge nur für Admins (User-ID). Greift in ToolRegistry.prepare_call –
-    über diese Stelle laufen alle Werkzeugaufrufe; das Modell kann sie nicht umgehen.
-    Lokale Kanäle (WebUI/CLI auf diesem Rechner) gelten als Admin, ein Aufruf ohne Absender nicht."""
+    """Rollen je Absender (User-ID). Zweck: Nutzer bleiben bei ihrer Aufgabe, der Kontext bleibt klein.
+    1. ToolRegistry.get_definitions: Nutzer bekommen die Admin-Werkzeuge gar nicht erst angeboten
+       (weniger Tokens, keine Ablenkung). Ohne Anfragekontext (Start, Unteragenten) bleibt die volle Liste.
+    2. ToolRegistry.prepare_call: Rückfall, falls doch ein Admin-Werkzeug aufgerufen wird.
+    Lokale Kanäle (WebUI/CLI auf diesem Rechner) gelten als Admin."""
     try:
         from nanobot.agent.tools.registry import ToolRegistry
         from nanobot.agent.tools.context import current_request_context
@@ -313,17 +315,30 @@ def werkzeug_rechte(home):
             pass
         return stand["admins"]
     original = ToolRegistry.prepare_call
+    original_defs = ToolRegistry.get_definitions
+
+    def admin_anfrage(ctx):
+        return ctx.channel not in ("telegram",) or ist_admin(ctx.sender_id, admins())
+
+    def get_definitions(self):
+        defs = original_defs(self)
+        ctx = current_request_context()
+        if ctx is None or admin_anfrage(ctx):
+            return defs
+        return [d for d in defs if not nur_admin(ToolRegistry._schema_name(d) if hasattr(ToolRegistry, "_schema_name")
+                                                 else (d.get("function") or d).get("name"))]
 
     def prepare_call(self, name, params):
         if nur_admin(name):
             ctx = current_request_context()
-            erlaubt = ctx is not None and (ctx.channel not in ("telegram",) or ist_admin(ctx.sender_id, admins()))
+            erlaubt = ctx is not None and admin_anfrage(ctx)
             if not erlaubt:
                 return None, params, ("Error: %s ist nur für Admins. Diese Person ist als Nutzer freigeschaltet "
                                       "(Plugins und Chat). Freundlich sagen, dass das nur der Admin darf – "
                                       "nicht anders versuchen." % name)
         return original(self, name, params)
     ToolRegistry.prepare_call = prepare_call
+    ToolRegistry.get_definitions = get_definitions
     return True
 
 
