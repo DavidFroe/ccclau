@@ -3392,7 +3392,7 @@ load_config() {
   [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
-  : "${CLAU_MODEL_FAVS:=270 274 278 120 350 351 382 399 513}"
+  : "${CLAU_MODEL_FAVS:=270 274 278 279 120 350 351 382 399 513}"
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"
@@ -3970,6 +3970,27 @@ _zugang_label() {
   esac
 }
 
+# Nachtrabatt im Qwen-Abo (15–01 Uhr deutsche Zeit): weniger Credits. owls usage.cost rechnet trotzdem
+# immer mit dem Tagespreis – die Anzeige hier ist nur ein Hinweis. Liste: CLAU_QWEN_RABATT ("id:prozent …").
+_rabatt_prozent() {
+  local e
+  for e in ${CLAU_QWEN_RABATT:-279:40 280:40 281:40 278:50 283:50 284:50 285:50}; do
+    [[ "${e%%:*}" == "$1" ]] && { echo "${e#*:}"; return 0; }
+  done
+  return 1
+}
+
+# 0 = Rabattzeit läuft gerade (15:00–00:59 Europe/Berlin)
+_rabatt_jetzt() {
+  local h; h="$(TZ=Europe/Berlin date +%H 2>/dev/null)"; h=$((10#${h:-12}))
+  [[ "$h" -ge 15 || "$h" -lt 1 ]]
+}
+
+_rabatt_hinweis() {
+  local p; p="$(_rabatt_prozent "$1")" || return 0
+  if _rabatt_jetzt; then echo "  −${p}% JETZT (Nacht 15–01)"; else echo "  −${p}% ab 15 Uhr"; fi
+}
+
 model_from_number() {
   case "${1:-}" in
     1) CLAU_MODEL="haiku" ;;
@@ -4208,7 +4229,7 @@ choose_model_interactive() {
             if [[ "$ctx" -ge 1000000 ]]; then ctxs="$((ctx / 1000000))M"; else ctxs="$((ctx / 1000))k"; fi
             short="${name%% (*}"; short="${short#Anthropic }"; short="${short#Google }"; short="${short#OpenAI }"
             price="${price//\$/}"; [[ "$price" == "GRATIS" ]] && price="gratis"
-            printf '  %4s  %-28.28s %-18s %5s  %s\n' "$id" "$short" "$(_zugang_label "$own" "$price")" "$ctxs" "$price"
+            printf '  %4s  %-28.28s %-18s %5s  %s%s\n' "$id" "$short" "$(_zugang_label "$own" "$price")" "$ctxs" "$price" "$(_rabatt_hinweis "$id")"
             break
           done
         done
