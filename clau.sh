@@ -977,26 +977,43 @@ if not ev:
     sys.exit(0)
 def n(x):
     return f"{int(x):,}".replace(",", ".")
+def cache_teil(e):
+    """Aus dem Prompt-Cache bediente Eingabe; None = Backend meldet nichts."""
+    c = e.get("cached")
+    return int(c) if isinstance(c, (int, float)) else None
 tot, last = {}, {}
 for e in ev:
     m = e["model"]
-    t = tot.setdefault(m, [0, 0, 0, 0])
+    t = tot.setdefault(m, [0, 0, 0, 0, 0, 0])   # Anfragen, ein, aus, geschätzt, Cache, Eingabe mit Cache-Angabe
     t[0] += 1; t[1] += e["in"]; t[2] += e["out"]
     if not e.get("real", True):
         t[3] += 1
+    if cache_teil(e) is not None:
+        t[4] += cache_teil(e); t[5] += e["in"]
     last[m] = e
+def cache_text(c, basis):
+    if not basis:
+        return "–"
+    return f"{n(c)} ({round(100 * c / basis)}%)"
 start = max((i for i, e in enumerate(ev) if e.get("action")), default=0)
 act = {}
 for e in ev[start:]:
-    a = act.setdefault(e["model"], [0, 0, 0])
+    a = act.setdefault(e["model"], [0, 0, 0, 0, 0])
     a[0] += 1; a[1] += e["in"]; a[2] += e["out"]
+    if cache_teil(e) is not None:
+        a[3] += cache_teil(e); a[4] += e["in"]
 print(f"Token-Verbrauch Session {os.path.basename(f)[:-6]}:")
-print(f"  {'Modell':<10}{'Anfragen':>9}{'Eingabe':>12}{'Ausgabe':>10}{'Summe':>12}   aktuell (letzte Anfrage)")
-for m, (c, i, o, est) in tot.items():
+print(f"  {'Modell':<10}{'Anfragen':>9}{'Eingabe':>12}{'davon Cache':>19}{'Ausgabe':>12}{'Summe':>12}   aktuell (letzte Anfrage)")
+for m, (c, i, o, est, ca, cb) in tot.items():
     l = last[m]
-    print(f"  owl:{m:<6}{c:>9}{n(i):>12}{n(o):>10}{n(i+o):>12}   Kontext {n(l['in'])} / Ausgabe {n(l['out'])}{'  (~geschätzt)' if est else ''}")
-for m, (c, i, o) in act.items():
-    print(f"  Letzte Aktion owl:{m}: {c} Anfragen, {n(i)} ein / {n(o)} aus = {n(i+o)} Token")
+    lc = cache_teil(l)
+    print(f"  owl:{m:<6}{c:>9}{n(i):>12}{cache_text(ca, cb):>19}{n(o):>12}{n(i+o):>12}   Kontext {n(l['in'])}"
+          f"{f' (Cache {n(lc)})' if lc is not None else ''} / Ausgabe {n(l['out'])}{'  (~geschätzt)' if est else ''}")
+for m, (c, i, o, ca, cb) in act.items():
+    print(f"  Letzte Aktion owl:{m}: {c} Anfragen, {n(i)} ein"
+          f"{f' (davon Cache {cache_text(ca, cb)})' if cb else ''} / {n(o)} aus = {n(i+o)} Token")
+if any(t[5] for t in tot.values()) and any(t[5] < t[1] for t in tot.values()):
+    print("  Cache-Anteil nur über Anfragen, bei denen das Backend den Cache meldet.")
 PYEOF
 }
 
