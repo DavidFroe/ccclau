@@ -3432,6 +3432,12 @@ load_config() {
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
   : "${CLAU_MODEL_FAVS:=$CLAU_MODEL_FAVS_STANDARD}"
+  # Frühere Werkseinstellungen wurden in .clau.conf mitgespeichert und blieben dort nach Updates stehen.
+  # Unveränderte alte Standardlisten → neue Standardliste; selbst angepasste Listen bleiben.
+  case " ${CLAU_MODEL_FAVS} " in
+    " 120 350 351 41 42 46 382 399 45 513 "|" 270 274 278 120 350 351 382 399 513 "|\
+    " 270 274 278 279 120 350 351 382 399 513 ") CLAU_MODEL_FAVS="$CLAU_MODEL_FAVS_STANDARD" ;;
+  esac
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"

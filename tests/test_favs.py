@@ -47,6 +47,17 @@ class Favs(unittest.TestCase):
         r = self.sh('load_config; echo "neu geladen=$CLAU_MODEL_FAVS"')     # neuer Start liest es wieder
         self.assertIn("neu geladen=270 274 277 278 279 281 282", r.stdout)
 
+    def test_alte_werkseinstellung_wird_ersetzt(self):
+        with open(os.path.join(self.proj, ".clau.conf"), "w") as f:
+            f.write('CLAU_MODEL_FAVS="120 350 351 41 42 46 382 399 45 513"\n')
+        r = self.sh('load_config; echo "favs=$CLAU_MODEL_FAVS"')
+        self.assertIn("favs=270 274 277 278 279 281", r.stdout)
+        shutil.rmtree(os.path.join(self.t, "config"), ignore_errors=True)    # frischer Rechner
+        with open(os.path.join(self.proj, ".clau.conf"), "w") as f:            # eigene Liste bleibt
+            f.write('CLAU_MODEL_FAVS="41 42 45"\n')
+        r = self.sh('load_config; echo "favs=$CLAU_MODEL_FAVS"')
+        self.assertIn("favs=41 42 45", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
