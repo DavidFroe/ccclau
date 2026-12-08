@@ -45,11 +45,12 @@ TOOLS = [
      "subagent (Arbeiter + Plugin-Sitzungen) und nanobot (diesen Telegram-Bot).",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "modell_fuer_rolle_setzen", "description": "Modell/Harness/Denktiefe für eine Rolle setzen. agent: modell, harness "
-     "(claude|nano|opencode|atomic|pi), effort; subagent: modell, effort; nanobot: modell (wirkt nach bot_neustarten). "
+     "(claude|nano|opencode|atomic|pi), effort; subagent: modell, effort; nanobot: modell, bilder (ja = Modell versteht Bilder; wirkt nach bot_neustarten). "
      "Leerer Wert = Standard. Modelle z. B. sonnet, opus, haiku, owl:<ID>. Kostenpflichtige Modelle nur nach Rückfrage.",
      "inputSchema": {"type": "object", "properties": {
          "rolle": {"type": "string", "enum": ["agent", "subagent", "nanobot"]},
-         "modell": {"type": "string"}, "harness": {"type": "string"}, "effort": {"type": "string"}},
+         "modell": {"type": "string"}, "harness": {"type": "string"}, "effort": {"type": "string"},
+         "bilder": {"type": "string", "enum": ["ja", "nein"]}},
          "required": ["rolle"]}},
     {"name": "admin_anleitung", "description": "Anleitung für Admin-Aufgaben (Verwaltung, Software, Sitzungen). "
      "Vor Verwaltungsarbeiten einmal lesen.",
@@ -121,7 +122,7 @@ def werkzeug(name, a):
     if name == "modelle_je_rolle":
         return py("rollen.py", "zeigen")
     if name == "modell_fuer_rolle_setzen":
-        paare = ["%s=%s" % (k, a[k]) for k in ("modell", "harness", "effort") if k in a]
+        paare = ["%s=%s" % (k, a[k]) for k in ("modell", "harness", "effort", "bilder") if k in a]
         if not paare:
             return "Nichts zu setzen – modell, harness oder effort angeben.", True
         return py("rollen.py", "setze", a["rolle"], *paare)

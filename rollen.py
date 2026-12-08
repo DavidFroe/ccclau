@@ -14,7 +14,7 @@ Aufruf:
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
   rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text]   Preset anlegen/ändern
   rollen.py preset-weg <name>              Preset entfernen
-Felder: modell, harness, effort
+Felder: modell, harness, effort; beim Telegram-Bot modell und bilder (ja|nein: Modell versteht Bilder)
 
 Subagenten-Presets: die Kombinationen Harness + Modell, die Unteragenten benutzen dürfen
 (z. B. pi-auto = pi + owl:279, cc-141 = claude + owl:141). Plugins wählen daraus
@@ -33,11 +33,11 @@ EFFORTS = ("low", "medium", "high", "max")
 STANDARD = {
     "agent": {"modell": "(Anbieter-Start, sonst owl:222)", "harness": "claude", "effort": "(Modell-Standard)"},
     "subagent": {"modell": "sonnet (Plugin-Sitzungen) / Pflichtangabe -m (spawn)", "harness": "claude", "effort": "medium"},
-    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-"},
+    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein"},
 }
 # Welche Felder je Rolle überhaupt wirken
 # Subagenten (spawn, Plugin-Sitzungen) laufen immer mit Claude Code – dort wirkt kein anderer Harness.
-ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort"), "nanobot": ("modell",)}
+ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort"), "nanobot": ("modell", "bilder")}
 BESCHREIBUNG = {"agent": "Hauptsitzung (clau)", "subagent": "Arbeiter (--spawn) + Plugin-Sitzungen",
                 "nanobot": "Telegram-Bot"}
 
@@ -74,6 +74,8 @@ def pruefen(rolle, feld, v):
         return "Harness muss einer von %s sein" % ", ".join(HARNESSE)
     if feld == "effort" and v not in EFFORTS:
         return "Effort muss einer von %s sein" % ", ".join(EFFORTS)
+    if feld == "bilder" and v not in ("ja", "nein"):
+        return "bilder muss ja oder nein sein"
     return None
 
 

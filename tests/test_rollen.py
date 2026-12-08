@@ -55,6 +55,16 @@ class Rollen(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, a)
         self.assertFalse(os.path.exists(os.path.join(self.t, "clau", "rollen.json")))
 
+    def test_nanobot_bilder(self):
+        self.assertEqual(self.r("setze", "nanobot", "bilder=ja").returncode, 0)
+        self.assertNotEqual(self.r("setze", "nanobot", "bilder=vielleicht").returncode, 0)
+        self.assertNotEqual(self.r("setze", "agent", "bilder=ja").returncode, 0)
+        import front_instanz
+        with open(front_instanz.__file__, encoding="utf-8") as f:
+            q = f.read()
+        self.assertIn('preset["supports_images"] = bilder == "ja"', q)
+        self.assertIn('"supports_images": rollen.wert("nanobot", "bilder") == "ja"', q)
+
     def test_nanobot_ohne_owl_praefix(self):
         self.r("setze", "nanobot", "modell=owl:271")
         self.assertEqual(self.r("wert", "nanobot", "modell").stdout.strip(), "271")

@@ -331,6 +331,11 @@ def aktualisieren(name):
         for preset in (cfg.get("modelPresets") or {}).values():
             if isinstance(preset, dict) and "model" in preset:
                 preset["model"] = m[4:] if m.startswith("owl:") else m
+    bilder = rollen.wert("nanobot", "bilder")      # ja/nein: Modell versteht Bilder (owl meldet das nicht)
+    if bilder:
+        for preset in (cfg.get("modelPresets") or {}).values():
+            if isinstance(preset, dict) and "model" in preset:
+                preset["supports_images"] = bilder == "ja"
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 
@@ -376,7 +381,7 @@ def config_bauen(name, persona, home, addr, gw_port, ws_port):
             # 222 = Universal: nimmt das gerade geladene lokale Modell (CLAU_FRONT_MODELL überschreibt)
             "model": os.environ.get("CLAU_FRONT_MODELL") or rollen.wert("nanobot", "modell") or "222",
             "provider": "custom",
-            "supports_images": False,
+            "supports_images": rollen.wert("nanobot", "bilder") == "ja",
             "context_window_tokens": 94000,
             "max_tokens": 8192,
             "temperature": 0.4,
