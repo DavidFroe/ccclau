@@ -8356,7 +8356,11 @@ choose_bot_menu() {
     echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
     echo "  2) Starten / Stoppen"
     echo "  3) Erlaubte Nutzer (User-IDs)   anzeigen / hinzufügen / entfernen"
-    echo "  4) Freischalten scharf schalten (wie WPS, 10 Min.): der nächste neue Nutzer, der dem Bot schreibt, ist drin"
+    if tmux has-session -t "=clau-koppeln" 2>/dev/null; then
+      echo "  4) 🔓 Freischalten ist SCHARF — abschalten"
+    else
+      echo "  4) Freischalten scharf schalten (wie WPS): der nächste neue Nutzer, der dem Bot schreibt, ist drin"
+    fi
     echo "  5) Gruppen: nur bei @Erwähnung ↔ auf alle Nachrichten antworten"
     echo "  6) Token löschen"
     echo "  0) Zurück"
@@ -8368,17 +8372,21 @@ choose_bot_menu() {
       2) python3 "$fi" umschalten || true ;;
       3) if [[ -n "$n" ]]; then _tg_nutzer_menu "bot:$n"; else echo "Erst 1) einrichten."; fi ;;
       4) [[ -n "$n" ]] || { echo "Erst 1) einrichten."; continue; }
-         if ask_yes_no "Im Hintergrund laufen lassen (du kannst weiterarbeiten)?"; then
-           if _have tmux; then
-             tmux kill-session -t "=clau-koppeln" 2>/dev/null || true
-             tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln; sleep 600"
-             echo "Kopplung läuft im Hintergrund (tmux clau-koppeln). Ergebnis: oben in der Statuszeile „Erlaubt“."
-           else
-             nohup python3 "$fi" koppeln >/dev/null 2>&1 &
-             echo "Kopplung läuft im Hintergrund. Ergebnis: oben in der Statuszeile „Erlaubt“."
+         if tmux has-session -t "=clau-koppeln" 2>/dev/null; then
+           if ask_yes_no "Freischalten ist scharf. Jetzt abschalten?"; then
+             tmux kill-session -t "=clau-koppeln" 2>/dev/null; echo "🔒 Abgeschaltet."
            fi
+           continue
+         fi
+         printf "Wie lange scharf? [Stunden, Enter=24]: "; read -r v
+         [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 ]] || v=24
+         if _have tmux; then
+           tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln --minuten $((v*60)); sleep 3600"
+           echo "🔓 Scharf für $v Std. im Hintergrund. Schick jetzt den Bot-Link (t.me/…) weiter."
+           echo "   Du kannst normal weiter mit dem Bot chatten — eingetragene Nutzer zählen nicht."
+           echo "   Ergebnis: oben bei „Erlaubt“. Nochmal 4) = abschalten."
          else
-           python3 "$fi" koppeln || true
+           echo "tmux fehlt — läuft im Vordergrund (Strg+C bricht ab)."; python3 "$fi" koppeln --minuten $((v*60)) || true
          fi ;;
       5) [[ -n "$n" ]] && { python3 "$fi" gruppen || true; } ;;
       6) if [[ -n "$n" ]] && ask_yes_no "Token wirklich löschen? Der Bot ist dann aus."; then

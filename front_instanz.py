@@ -690,8 +690,9 @@ def koppeln(minuten=10):
     bis = t0 + 60 * max(1, int(minuten))
     meta = meta_lesen(instanz_ordner(name))
     bn = meta.get("bot_name")
-    print("🔓 Scharf geschaltet für %d Minuten (wie WPS): der nächste NEUE Nutzer, der %s schreibt, "
-          "wird freigeschaltet. Schon eingetragene zählen nicht." % (minuten, ("@" + bn) if bn else "dem Bot"))
+    dauer = ("%d Std." % (minuten // 60)) if minuten >= 60 and minuten % 60 == 0 else ("%d Min." % minuten)
+    print("🔓 Scharf geschaltet für %s (wie WPS): der nächste NEUE Nutzer, der %s schreibt, "
+          "wird freigeschaltet. Schon eingetragene zählen nicht." % (dauer, ("@" + bn) if bn else "dem Bot"))
     if _bot_laeuft(name):
         print("(Bot läuft: bitte im DIREKTCHAT schreiben — Gruppen gehen nur bei gestopptem Bot.)", flush=True)
         uid, anz = _koppeln_laufend(name, bis, t0)
