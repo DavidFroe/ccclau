@@ -3366,7 +3366,7 @@ load_config() {
   [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
-  : "${CLAU_MODEL_FAVS:=120 350 351 41 42 46 382 399 45 513}"
+  : "${CLAU_MODEL_FAVS:=270 274 278 120 350 351 41 42 46 382 399 45 513}"
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"
