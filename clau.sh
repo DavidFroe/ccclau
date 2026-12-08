@@ -8305,11 +8305,17 @@ _tg_nutzer_menu() {
     echo
     echo "Erlaubte Telegram-Nutzer ($([[ "$q" == handy ]] && echo "Telegram / Handy" || echo "Bot ${q#bot:}")) — nur diese bekommen Antworten:"
     zeilen="$(CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" liste "$q" 2>&1)"
-    local -a e_ids=(); local k=0
+    local -a e_ids=(); local k=0 rl=""
+    [[ "$q" == bot:* ]] && rl="$(python3 "$tn" rollen "$q" 2>/dev/null)"
     if [[ -n "$zeilen" ]]; then
       while IFS=$'\t' read -r v n; do
         [[ -n "$v" ]] || continue
-        k=$((k+1)); e_ids+=("$v"); printf '    %2d. %-24s %s\n' "$k" "${n:-(ohne Namen)}" "$v"
+        local r=""
+        if [[ -n "$rl" ]]; then
+          r="$(awk -F'\t' -v id="$v" '$1==id{print $2}' <<< "$rl")"
+          [[ "$r" == admin ]] && r="👑 Admin" || r="Nutzer"
+        fi
+        k=$((k+1)); e_ids+=("$v"); printf '    %2d. %-24s %-14s %s\n' "$k" "${n:-(ohne Namen)}" "$v" "$r"
       done <<< "$zeilen"
     else
       echo "     (noch niemand)"
@@ -8321,8 +8327,11 @@ _tg_nutzer_menu() {
     else echo "  1) User-ID hinzufügen (Zahl eintippen; notfalls auch @Benutzername)"; fi
     echo "  2) Hinzufügen aus den letzten Nachrichten an den Bot / in der Gruppe"
     echo "  3) Nutzer entfernen (per Nummer)"
+    if [[ "$q" == bot:* ]]; then
+      echo "  4) Rolle umschalten (per Nummer): Admin = ccclau voll steuern (Sitzungen, Plugins, System) ↔ Nutzer = Plugins + Chat"
+    fi
     echo "  0) Zurück"
-    printf "Auswahl [0-3]: "
+    printf "Auswahl [0-%d]: " "$([[ "$q" == bot:* ]] && echo 4 || echo 3)"
     read -r c
     case "$c" in
       1) printf "User-ID (Zahl): "; read -r v; [[ -n "$v" ]] || continue
@@ -8342,6 +8351,14 @@ _tg_nutzer_menu() {
          printf "Wen entfernen? [Nummer 1-%d, Enter=keinen]: " "${#e_ids[@]}"; read -r v
          [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 && "$v" -le "${#e_ids[@]}" ]] || continue
          CLAU_TG_CONF="$CLAU_TG_CONF" python3 "$tn" entfernen "$q" "${e_ids[$((v-1))]}" || true ;;
+      4) [[ "$q" == bot:* && "${#e_ids[@]}" -gt 0 ]] || continue
+         printf "Wessen Rolle umschalten? [Nummer 1-%d, Enter=keinen]: " "${#e_ids[@]}"; read -r v
+         [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 && "$v" -le "${#e_ids[@]}" ]] || continue
+         if [[ "$(awk -F'\t' -v id="${e_ids[$((v-1))]}" '$1==id{print $2}' <<< "$rl")" == admin ]]; then
+           python3 "$tn" rolle "$q" "${e_ids[$((v-1))]}" nutzer || true
+         else
+           python3 "$tn" rolle "$q" "${e_ids[$((v-1))]}" admin || true
+         fi ;;
       *) return 0 ;;
     esac
   done

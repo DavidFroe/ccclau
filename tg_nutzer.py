@@ -12,6 +12,8 @@ Befehle:
   hinzufuegen <quelle> <id> [name]   ID erlauben (nur Zahlen)
   entfernen <quelle> <id>            ID wieder sperren
   absender <quelle>                  wer zuletzt an den Bot / in die Gruppe geschrieben hat (id<TAB>name)
+  rollen bot:<name>                  Rolle je ID (id<TAB>admin|nutzer)
+  rolle bot:<name> <id> admin|nutzer Rolle setzen (Admin = ccclau voll steuern; mindestens ein Admin bleibt)
 
 Nur Standardbibliothek. Der Bot-Token wird nie ausgegeben.
 """
@@ -23,7 +25,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from front_start import meta_lesen, meta_schreiben  # noqa: E402  (clau.json je Bot)
+from front_start import meta_lesen, meta_schreiben, admins_aus  # noqa: E402  (clau.json je Bot)
 
 ID_RE = re.compile(r"^-?[0-9]{3,20}$")
 BENUTZERNAME_RE = re.compile(r"^@?([A-Za-z][A-Za-z0-9_]{4,31})$")
@@ -162,6 +164,10 @@ def hinzufuegen(quelle, uid, name=""):
         raise SystemExit("Die User-ID ist eine Zahl (z. B. 123456789) – die Person bekommt sie von "
                          "@userinfobot (Start drücken).")
     ids, namen, _ = _lesen(quelle)
+    if quelle.startswith("bot:") and "admins" not in meta_lesen(os.path.dirname(_bot_pfad(quelle[4:]))):
+        # Rollen festschreiben: wer bisher als Erster drinstand (Besitzer), bleibt Admin; neue sind Nutzer.
+        # Ist noch niemand eingetragen, wird der erste Nutzer Admin.
+        _admins_schreiben(quelle, ids[:1] or [uid])
     if uid not in ids:
         ids.append(uid)
     if _name_sauber(name):
@@ -174,9 +180,57 @@ def entfernen(quelle, uid):
     ids, namen, _ = _lesen(quelle)
     if uid not in ids:
         raise SystemExit("%s ist nicht erlaubt – nichts zu tun." % uid)
+    if quelle.startswith("bot:"):
+        adm = _admins(quelle, ids)
+        if uid in adm and len([a for a in adm if a in ids]) <= 1:
+            raise SystemExit("%s ist der letzte Admin – erst jemand anderen zum Admin machen." % uid)
     ids.remove(uid)
     _schreiben(quelle, ids, namen)
+    if quelle.startswith("bot:"):
+        _admins_schreiben(quelle, [a for a in _admins(quelle, ids + [uid]) if a != uid])
     print("✅ entfernt: %s" % uid)
+
+
+# ── Rollen (nur persönlicher Bot) ─────────────────────────────────────────────
+
+def _admins(quelle, ids):
+    return admins_aus(meta_lesen(os.path.dirname(_bot_pfad(quelle[4:]))), ids)
+
+
+def _admins_schreiben(quelle, admins):
+    d = os.path.dirname(_bot_pfad(quelle[4:]))
+    meta = meta_lesen(d)
+    meta["admins"] = sorted(set(admins))
+    meta_schreiben(d, meta)
+
+
+def rollen(quelle):
+    if not quelle.startswith("bot:"):
+        raise SystemExit("Rollen gibt es nur beim Telegram-Bot (bot:<name>)")
+    ids, _, _ = _lesen(quelle)
+    adm = _admins(quelle, ids)
+    for i in ids:
+        print("%s\t%s" % (i, "admin" if i in adm else "nutzer"))
+
+
+def rolle(quelle, uid, neu):
+    if not quelle.startswith("bot:"):
+        raise SystemExit("Rollen gibt es nur beim Telegram-Bot (bot:<name>)")
+    if neu not in ("admin", "nutzer"):
+        raise SystemExit("Rolle muss admin oder nutzer sein")
+    ids, namen, _ = _lesen(quelle)
+    if uid not in ids:
+        raise SystemExit("%s ist nicht freigeschaltet – erst hinzufügen." % uid)
+    adm = [a for a in _admins(quelle, ids) if a in ids]
+    if neu == "admin":
+        adm.append(uid)
+    else:
+        if uid in adm and len(adm) <= 1:
+            raise SystemExit("%s ist der einzige Admin – es muss immer einen geben." % uid)
+        adm = [a for a in adm if a != uid]
+    _admins_schreiben(quelle, adm)
+    print("✅ %s%s ist jetzt %s" % (uid, (" (%s)" % namen[uid]) if namen.get(uid) else "",
+                                    "Admin" if neu == "admin" else "Nutzer"))
 
 
 def absender(quelle):
@@ -221,6 +275,10 @@ def main(argv):
         entfernen(quelle, argv[2])
     elif bef == "absender":
         absender(quelle)
+    elif bef == "rollen":
+        rollen(quelle)
+    elif bef == "rolle" and len(argv) >= 4:
+        rolle(quelle, argv[2], argv[3])
     else:
         print(__doc__)
         return 1

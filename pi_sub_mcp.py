@@ -194,6 +194,7 @@ def _safe(req):
 
 def main():
     log(f"bereit: pi={PI_BIN}, Modell {LABEL}, max {MAX_PAR} parallel, cwd={os.getcwd()}")
+    laufend = []
     for line in sys.stdin:
         line = line.strip()
         if line:
@@ -201,7 +202,12 @@ def main():
                 req = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            threading.Thread(target=_safe, args=(req,), daemon=True).start()
+            t = threading.Thread(target=_safe, args=(req,), daemon=True)
+            t.start()
+            laufend.append(t)
+    # Eingabe zu Ende: kurze Antworten (ping, Listen) noch abschicken, lange Aufträge nicht abwarten
+    for t in laufend:
+        t.join(timeout=2)
 
 
 if __name__ == "__main__":

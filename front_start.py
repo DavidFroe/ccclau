@@ -266,6 +266,67 @@ def freigabe_live(home):
     return True
 
 
+# ── Rollen: Admin (ccclau voll steuern) und Nutzer (Plugins, Chat) ─────────────────────────────────
+# Admin-Werkzeuge: Claude-Code-Sitzungen, Verwaltung von ccclau, Shell, Dateien schreiben, fremde Chats.
+ADMIN_PRAEFIXE = ("mcp_clau-sitzungen_", "mcp_clau-verwaltung_")
+ADMIN_WERKZEUGE = {"exec", "exec_session", "list_exec_sessions", "apply_patch", "write_file", "edit_file", "my",
+                   "run_cli_app", "read_session", "search_sessions", "send_session_message", "subagent", "cron"}
+
+
+def nur_admin(werkzeug):
+    return werkzeug in ADMIN_WERKZEUGE or str(werkzeug).startswith(ADMIN_PRAEFIXE)
+
+
+def admins_aus(meta, erlaubt):
+    """Admin-IDs: meta["admins"], sonst (alte Einrichtung) der erste Eintrag der Erlaubt-Liste = Besitzer."""
+    a = meta.get("admins")
+    if isinstance(a, list):
+        return [str(x) for x in a]
+    return [str(x) for x in (erlaubt or [])[:1]]
+
+
+def ist_admin(sender_id, admins):
+    sid, _, name = str(sender_id or "").partition("|")
+    return bool(sid) and (sid in admins or (name and (name in admins or "@" + name in admins)))
+
+
+def werkzeug_rechte(home):
+    """Sperre je Absender: Admin-Werkzeuge nur für Admins (User-ID). Greift in ToolRegistry.prepare_call –
+    über diese Stelle laufen alle Werkzeugaufrufe; das Modell kann sie nicht umgehen.
+    Lokale Kanäle (WebUI/CLI auf diesem Rechner) gelten als Admin, ein Aufruf ohne Absender nicht."""
+    try:
+        from nanobot.agent.tools.registry import ToolRegistry
+        from nanobot.agent.tools.context import current_request_context
+    except Exception:
+        return False
+    stand = {"mtime": None, "admins": []}
+
+    def admins():
+        try:
+            mt = (os.stat(meta_pfad(home)).st_mtime_ns if os.path.exists(meta_pfad(home)) else 0,
+                  os.stat(os.path.join(home, "config.json")).st_mtime_ns)
+            if mt != stand["mtime"]:
+                with open(os.path.join(home, "config.json"), encoding="utf-8") as f:
+                    erlaubt = json.load(f)["channels"]["telegram"].get("allowFrom") or []
+                stand.update(mtime=mt, admins=admins_aus(meta_lesen(home), erlaubt))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return stand["admins"]
+    original = ToolRegistry.prepare_call
+
+    def prepare_call(self, name, params):
+        if nur_admin(name):
+            ctx = current_request_context()
+            erlaubt = ctx is not None and (ctx.channel not in ("telegram",) or ist_admin(ctx.sender_id, admins()))
+            if not erlaubt:
+                return None, params, ("Error: %s ist nur für Admins. Diese Person ist als Nutzer freigeschaltet "
+                                      "(Plugins und Chat). Freundlich sagen, dass das nur der Admin darf – "
+                                      "nicht anders versuchen." % name)
+        return original(self, name, params)
+    ToolRegistry.prepare_call = prepare_call
+    return True
+
+
 def ziele_abschalten():
     """Ziel-Funktion von nanobot ganz weglassen: weder create_goal/update_goal noch /goal werden
     registriert (sie hängen nicht am ToolLoader, sondern an goal.assembly.install_goal)."""
@@ -432,6 +493,10 @@ def main(argv=None):
 
     deutsch_und_name(home)
     hinweise_deutsch()
+    if not werkzeug_rechte(home):
+        print("ABORT: Rollen-Sperre (Admin/Nutzer) nicht möglich (andere nanobot-Version?) — starte nicht.",
+              file=sys.stderr)
+        return 2
     if not freigabe_live(home):
         print("Hinweis: Erlaubt-Liste wird nicht live nachgeladen (andere nanobot-Version?) — "
               "Änderungen erst nach Neustart des Bots", file=sys.stderr)

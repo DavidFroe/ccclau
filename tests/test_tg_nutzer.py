@@ -95,6 +95,34 @@ class Bot(Basis):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("userinfobot", r.stderr)
 
+    def test_rollen(self):
+        meta = os.path.join(os.path.dirname(self.bot), "clau.json")
+        # alte Einrichtung ohne "admins": erster Eintrag (Besitzer) gilt als Admin
+        self.assertEqual(self.tn("rollen", "bot:mbot").stdout, "222\tadmin\n")
+        self.assertEqual(self.tn("hinzufuegen", "bot:mbot", "555", "Carla").returncode, 0)
+        self.assertEqual(self.tn("rollen", "bot:mbot").stdout, "222\tadmin\n555\tnutzer\n")
+        with open(meta) as f:
+            self.assertEqual(json.load(f)["admins"], ["222"])               # festgeschrieben
+        r = self.tn("rolle", "bot:mbot", "222", "nutzer")
+        self.assertNotEqual(r.returncode, 0)                               # einziger Admin bleibt
+        self.assertIn("einzige Admin", r.stderr)
+        self.assertNotEqual(self.tn("entfernen", "bot:mbot", "222").returncode, 0)
+        self.assertEqual(self.tn("rolle", "bot:mbot", "555", "admin").returncode, 0)
+        self.assertEqual(self.tn("rolle", "bot:mbot", "222", "nutzer").returncode, 0)
+        self.assertEqual(self.tn("rollen", "bot:mbot").stdout, "222\tnutzer\n555\tadmin\n")
+        self.assertNotEqual(self.tn("rolle", "bot:mbot", "999", "admin").returncode, 0)   # nicht freigeschaltet
+        self.assertNotEqual(self.tn("rollen", "handy").returncode, 0)
+
+    def test_menue_rolle_umschalten(self):
+        self.assertEqual(self.tn("hinzufuegen", "bot:mbot", "555", "Carla").returncode, 0)
+        skript = ('source <(sed -n "/^_tg_nutzer_menu() {/,/^}/p" %s/clau.sh); CLAU_DIR=%s; '
+                  'CLAU_TG_CONF=%s; _tg_nutzer_menu bot:mbot' % (REPO, REPO, self.conf))
+        r = subprocess.run(["bash", "-c", skript], input="4\n2\n0\n", env=self.env,
+                           capture_output=True, text=True, timeout=30)
+        self.assertIn("Admin", r.stdout)
+        self.assertIn("✅ 555 (Carla) ist jetzt Admin", r.stdout)
+        self.assertEqual(self.tn("rollen", "bot:mbot").stdout, "222\tadmin\n555\tadmin\n")
+
     def test_ungueltiger_botname(self):
         self.assertNotEqual(self.tn("liste", "bot:../x").returncode, 0)
 

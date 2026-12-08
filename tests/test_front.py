@@ -109,10 +109,14 @@ class Anlegen(Basis):
             self.fi("anlegen", "archivar")
             c = self.config("archivar")
         t = c["tools"]
-        for k in ("exec", "file", "web", "cli_apps", "my"):
+        for k in ("web", "cli_apps", "my"):
             self.assertFalse(t[k]["enable"], k)
         self.assertFalse(t["image_generation"]["enabled"])
-        self.assertTrue(t["restrict_to_workspace"])
+        # Shell/Dateien an – Schreiben/Ausführen sperrt front_start.werkzeug_rechte für Nicht-Admins
+        self.assertTrue(t["exec"]["enable"])
+        self.assertTrue(t["file"]["enable"])
+        self.assertFalse(t["restrict_to_workspace"])
+        self.assertEqual(t["mcp_servers"]["clau-verwaltung"]["env"]["CLAU_BOT_NAME"], "archivar")
 
     def test_gateway_nur_localhost(self):
         self.fi("anlegen", "archivar")
@@ -446,6 +450,80 @@ class Skript(Basis):
                            capture_output=True, text=True, timeout=60)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("keine QuiteQue-Adresse", r.stderr)
+
+
+class Rollen(unittest.TestCase):
+    """Admin-Werkzeuge nur für Admins – Sperre in ToolRegistry.prepare_call (nachgebautes nanobot)."""
+
+    def setUp(self):
+        import types
+        global front_start
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        import front_start
+        self.t = tempfile.mkdtemp(prefix="clau-rollen.")
+        self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+        with open(os.path.join(self.t, "config.json"), "w") as f:
+            json.dump({"channels": {"telegram": {"allowFrom": ["111", "222"]}}}, f)
+
+        class Registry:
+            def prepare_call(self, name, params):
+                return "werkzeug", params, None
+        self.ctx = {"c": None}
+        reg = types.ModuleType("nanobot.agent.tools.registry")
+        reg.ToolRegistry = Registry
+        ctxmod = types.ModuleType("nanobot.agent.tools.context")
+        ctxmod.current_request_context = lambda: self.ctx["c"]
+        alt = {k: sys.modules.get(k) for k in ("nanobot.agent.tools.registry", "nanobot.agent.tools.context")}
+        sys.modules["nanobot.agent.tools.registry"] = reg
+        sys.modules["nanobot.agent.tools.context"] = ctxmod
+
+        def zurueck():
+            for k, v in alt.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        self.addCleanup(zurueck)
+        self.assertTrue(front_start.werkzeug_rechte(self.t))
+        self.reg = Registry()
+
+    def ruf(self, name, kanal="telegram", sender="111"):
+        import types
+        self.ctx["c"] = types.SimpleNamespace(channel=kanal, sender_id=sender)
+        return self.reg.prepare_call(name, {})
+
+    def test_admin_darf_alles(self):
+        for w in ("exec", "write_file", "mcp_clau-verwaltung_rolle_setzen", "mcp_clau-sitzungen_sitzung_starten",
+                  "read_file", "mcp_clau-kicad_projekte"):
+            self.assertIsNone(self.ruf(w, sender="111|david")[2], w)    # erster Eintrag = Admin (alt)
+
+    def test_nutzer_nur_plugins_und_lesen(self):
+        for w in ("exec", "write_file", "edit_file", "apply_patch", "read_session",
+                  "mcp_clau-verwaltung_rolle_setzen", "mcp_clau-sitzungen_sitzung_starten"):
+            fehler = self.ruf(w, sender="222|wil")[2]
+            self.assertIn("nur für Admins", fehler or "", w)
+        for w in ("read_file", "list_dir", "message", "mcp_clau-kicad_projekte", "web_search"):
+            self.assertIsNone(self.ruf(w, sender="222")[2], w)
+
+    def test_rolle_aendert_sich_live(self):
+        self.assertIsNotNone(self.ruf("exec", sender="222")[2])
+        with open(os.path.join(self.t, "clau.json"), "w") as f:
+            json.dump({"admins": ["222"]}, f)
+        os.utime(os.path.join(self.t, "clau.json"), ns=(1, 1))
+        self.assertIsNone(self.ruf("exec", sender="222")[2])
+        self.assertIsNotNone(self.ruf("exec", sender="111")[2])
+
+    def test_ohne_absender_gesperrt_lokal_erlaubt(self):
+        self.ctx["c"] = None
+        self.assertIsNotNone(self.reg.prepare_call("exec", {})[2])
+        self.assertIsNone(self.ruf("exec", kanal="websocket", sender=None)[2])
+        self.assertIsNotNone(self.ruf("exec", sender="")[2])
+
+    def test_admins_aus(self):
+        self.assertEqual(front_start.admins_aus({}, ["5", "6"]), ["5"])
+        self.assertEqual(front_start.admins_aus({"admins": []}, ["5"]), [])
+        self.assertTrue(front_start.ist_admin("7|anna", ["@anna"]))
+        self.assertFalse(front_start.ist_admin("7|anna", ["8"]))
 
 
 if __name__ == "__main__":

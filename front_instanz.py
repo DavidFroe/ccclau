@@ -306,8 +306,19 @@ def aktualisieren(name):
     sm = os.path.join(REPO, "sitzungen_mcp.py")
     if os.path.isfile(sm):
         mcp["clau-sitzungen"] = {"type": "stdio", "command": "python3", "args": [sm]}
-    for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive + ["sitzungen"]]:
+    # Verwaltung von ccclau (Nutzer/Rollen, Plugins, Neustart) – nur Admins (Sperre in front_start)
+    vm = os.path.join(REPO, "verwaltung_mcp.py")
+    if os.path.isfile(vm):
+        mcp["clau-verwaltung"] = {"type": "stdio", "command": "python3", "args": [vm],
+                                  "env": {"CLAU_BOT_NAME": name}}
+    for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive + ["sitzungen", "verwaltung"]]:
         del mcp[key]
+    # Shell und Dateiwerkzeuge sind an – aber nur Admins dürfen schreiben/ausführen (front_start.werkzeug_rechte);
+    # Nutzer dürfen lesen (ihr Rechner, alle Informationen sichtbar).
+    t = cfg.setdefault("tools", {})
+    t["exec"] = dict(t.get("exec") or {}, enable=True)
+    t["file"] = dict(t.get("file") or {}, enable=True)
+    t["restrict_to_workspace"] = False
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 
