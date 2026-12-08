@@ -214,6 +214,26 @@ class Kopplung(Basis):
         self.assertEqual(self.config("archivar")["channels"]["telegram"]["groupPolicy"], "mention")
 
 
+class Zugang(Basis):
+    def test_token_und_nutzer_aus_datei_und_conf(self):
+        self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)
+        pr = self.config("archivar")["providers"]["custom"]
+        self.assertEqual((pr["api_key"], pr["extra_headers"]["X-User"]), ("qq-local", "ccclau"))
+        cfgdir = os.path.join(self.t, "cfg", "clau")
+        os.makedirs(cfgdir, exist_ok=True)
+        with open(os.path.join(cfgdir, "owl.token"), "w") as f:
+            f.write("OWL-test-geheim\n")
+        with open(os.path.join(cfgdir, "clau.conf"), "a") as f:
+            f.write('CLAU_QQ_USER="toni"\n')
+        r = self.fi("aktualisieren", "archivar")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("OWL-test-geheim", r.stdout + r.stderr)
+        pr = self.config("archivar")["providers"]["custom"]
+        self.assertEqual(pr["api_key"], "OWL-test-geheim")
+        self.assertEqual(pr["extra_headers"]["X-User"], "toni")
+        self.assertEqual(pr["extra_headers"]["X-OwlTrail-User"], "toni")
+
+
 class NameUndDeutsch(unittest.TestCase):
     def test_rufname_und_soul(self):
         sys.path.insert(0, REPO)

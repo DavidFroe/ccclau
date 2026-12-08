@@ -127,6 +127,46 @@ def qq_adresse():
     return ""
 
 
+def _clau_conf_wert(schluessel):
+    pfad = os.environ.get("CLAU_GLOBAL_CONF") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
+        "clau", "clau.conf")
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            for zeile in f:
+                m = re.match(r'^\s*%s=("([^"]*)"|[^\s#]*)' % re.escape(schluessel), zeile.strip())
+                if m:
+                    return m.group(2) if m.group(2) is not None else m.group(1)
+    except OSError:
+        pass
+    return ""
+
+
+def qq_zugang():
+    """(OWL-Token, QuiteQue-Nutzer). Token: CLAU_OWL_TOKEN oder ~/.config/clau/owl.token (600);
+    Nutzer: CLAU_QQ_USER (Umgebung oder clau.conf), sonst „ccclau“. Token wird nie ausgegeben."""
+    tok = os.environ.get("CLAU_OWL_TOKEN", "").strip()
+    if not tok:
+        pfad = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
+                            "clau", "owl.token")
+        try:
+            with open(pfad, encoding="utf-8") as f:
+                tok = f.read().strip()
+        except OSError:
+            tok = ""
+    nutzer = os.environ.get("CLAU_QQ_USER") or _clau_conf_wert("CLAU_QQ_USER") or "ccclau"
+    return tok, re.sub(r"[^A-Za-z0-9_.@-]", "", nutzer)[:40] or "ccclau"
+
+
+def _zugang_eintragen(cfg):
+    tok, nutzer = qq_zugang()
+    pr = cfg.setdefault("providers", {}).setdefault("custom", {})
+    pr["api_key"] = tok or "qq-local"
+    h = pr.setdefault("extra_headers", {})
+    h["X-User"] = nutzer
+    h["X-OwlTrail-User"] = nutzer
+
+
 def instanz_ordner(name):
     return os.path.join(FRONT, name)
 
@@ -259,6 +299,7 @@ def aktualisieren(name):
         mcp["clau-" + n] = eintrag
     for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive]:
         del mcp[key]
+    _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 
     soul_pfad = os.path.join(home, "workspace", "SOUL.md")
