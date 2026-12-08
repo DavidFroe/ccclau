@@ -214,6 +214,29 @@ class Kopplung(Basis):
         self.assertEqual(self.config("archivar")["channels"]["telegram"]["groupPolicy"], "mention")
 
 
+class NameUndDeutsch(unittest.TestCase):
+    def test_rufname_und_soul(self):
+        sys.path.insert(0, REPO)
+        import front_start as fs
+        self.assertEqual(fs.anzeigename("Toniki_20251208_bot"), "Toniki")
+        self.assertEqual(fs.anzeigename(None), "Assistent")
+        t = tempfile.mkdtemp(prefix="clau-soul.")
+        self.addCleanup(shutil.rmtree, t, ignore_errors=True)
+        os.makedirs(os.path.join(t, "workspace"))
+        soul = os.path.join(t, "workspace", "SOUL.md")
+        with open(soul, "w") as f:
+            f.write("# Verwalter\n\nText\n")
+        fs.name_in_soul(t, "Toniki", "Toniki_20251208_bot")
+        fs.name_in_soul(t, "Toniki", "Toniki_20251208_bot")      # zweimal: nur ein Block
+        with open(soul) as f:
+            text = f.read()
+        self.assertTrue(text.startswith("# Verwalter\n"))
+        self.assertEqual(text.count("Ich heiße Toniki"), 1)
+        self.assertIn("Text", text)
+        self.assertNotIn("Toniki", fs.HILFE)                         # Name kommt per format
+        self.assertIn("Toniki", fs.HILFE.format(name="Toniki"))
+
+
 class Token(Basis):
     """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
 

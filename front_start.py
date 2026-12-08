@@ -21,6 +21,7 @@ Nur Standardbibliothek + nanobot aus dem venv. Kein Token wird ausgegeben.
 """
 import json
 import os
+import re
 import sys
 
 STANDARD_SPERRE = ["subagent", "cron", "send_session_message", "message"]
@@ -127,6 +128,97 @@ def werkzeuge_sperren(namen, klassen=None):
     return gefunden, fehlt
 
 
+def anzeigename(bot_name):
+    """Telegram-Botname → Rufname: Toniki_20251208_bot → Toniki. Ohne Namen: „Assistent“."""
+    n = re.sub(r"(?i)(_?\d+)?_?bot$", "", bot_name or "").strip("_") or ""
+    return (n[:1].upper() + n[1:]) if n else "Assistent"
+
+
+HILFE = """🤖 {name} – so geht's:
+
+Schreib mir einfach ganz normal auf Deutsch, was du wissen oder erledigt haben willst.
+
+Befehle:
+/new – neues Gespräch (ich vergesse den bisherigen Verlauf)
+/stop – laufende Antwort abbrechen
+/status – kurzer Zustand (Modell, Verlauf)
+/help – diese Hilfe
+
+Nur freigeschaltete Telegram-Nutzer bekommen Antworten. Neue Nutzer schaltet der Besitzer
+in clau frei (Menü f → Freischalten)."""
+
+BEFEHLE = [("start", "Begrüßung"), ("new", "Neues Gespräch"), ("stop", "Laufende Antwort abbrechen"),
+           ("status", "Kurzer Zustand"), ("help", "Hilfe")]
+
+NAME_START = "<!-- clau-name:start -->"
+NAME_ENDE = "<!-- clau-name:ende -->"
+
+
+def name_in_soul(home, name, bot_name):
+    """Rufnamen in workspace/SOUL.md eintragen (zwischen Markern, idempotent)."""
+    pfad = os.path.join(home, "workspace", "SOUL.md")
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return
+    block = ("%s\n## Name\n\nIch heiße %s%s. Ich stelle mich mit diesem Namen vor und nenne mich nie "
+             "„nanobot“. Ich antworte immer auf Deutsch.\n%s\n" % (
+                 NAME_START, name, " (Telegram @%s)" % bot_name if bot_name else "", NAME_ENDE))
+    text = re.sub(re.escape(NAME_START) + r".*?" + re.escape(NAME_ENDE) + r"\n?", "", text, flags=re.S)
+    zeilen = text.split("\n", 1)   # nach der Überschrift einfügen
+    neu = (zeilen[0] + "\n\n" + block + (zeilen[1] if len(zeilen) > 1 else "")) if zeilen[0].startswith("#") \
+        else block + "\n" + text
+    with open(pfad, "w", encoding="utf-8") as f:
+        f.write(neu)
+
+
+def deutsch_und_name(home):
+    """nanobot-Texte (Begrüßung, /help, Befehlsmenü, Kopplungsnachricht) deutsch und mit dem
+    Telegram-Namen des Bots statt „nanobot“. Fehlt etwas (andere Version): still überspringen."""
+    meta = meta_lesen(home)
+    name = anzeigename(meta.get("bot_name"))
+    name_in_soul(home, name, meta.get("bot_name"))
+    hilfe = HILFE.format(name=name)
+
+    def hilfe_text(*_a, **_k):
+        return hilfe
+
+    def kopplung(code):
+        return ("Hallo! Ich bin %s. Du bist noch nicht freigeschaltet – ich antworte erst, wenn der "
+                "Besitzer dich freischaltet.\n\n(Kopplungscode: `%s`)" % (name, code))
+    try:
+        from nanobot.command import builtin
+        builtin.build_help_text = hilfe_text
+    except Exception:
+        pass
+    try:
+        from nanobot.channels import base
+        base.format_pairing_reply = kopplung
+    except Exception:
+        pass
+    try:
+        from nanobot.channels.telegram import runtime
+        from telegram import BotCommand
+        runtime.build_help_text = hilfe_text
+        runtime.TelegramChannel.BOT_COMMANDS = [BotCommand(c, t) for c, t in BEFEHLE]
+
+        async def _on_start(self, update, context):
+            if not update.message or not update.effective_user:
+                return
+            user = update.effective_user
+            sid = self._sender_id(user)
+            if not self.is_allowed(sid):
+                await self._send_pairing_code_if_private(sid, update.message, user)
+                return
+            await update.message.reply_text(
+                "👋 Hallo %s! Ich bin %s.\n\nSchreib mir einfach, was du brauchst. /help zeigt die Befehle."
+                % (user.first_name or "", name))
+        runtime.TelegramChannel._on_start = _on_start
+    except Exception as e:
+        print("Hinweis: Telegram-Texte bleiben englisch (%s)" % e, file=sys.stderr)
+
+
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     home = home_aus(args)
@@ -148,6 +240,7 @@ def main(argv=None):
         print("WARNUNG: Werkzeug '%s' nicht gefunden (andere nanobot-Version?) — "
               "BLEIBT AKTIV!" % n, file=sys.stderr)
 
+    deutsch_und_name(home)
     from nanobot.cli.entry import main as nanobot_main
     return nanobot_main()
 
