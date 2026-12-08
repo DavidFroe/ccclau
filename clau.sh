@@ -3366,7 +3366,7 @@ load_config() {
   [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
-  : "${CLAU_MODEL_FAVS:=270 274 278 120 350 351 41 42 46 382 399 45 513}"
+  : "${CLAU_MODEL_FAVS:=270 274 278 120 350 351 382 399 513}"
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"
@@ -3735,7 +3735,7 @@ clau.sh - Interaktiver & Headless-Wrapper für Claude Code mit per-Ordner-Config
 Verwendung (interaktiv):
   clau                            Interaktiver Start: Session/Modell auswählen
   clau 122                        Schnellstart: Session-Nr (fest, wie in den Listen), dann je ein Zeichen Modell
-                                  (wie im Modellmenü: 1=haiku 2=sonnet 3=opus 4=fable, 5-9 a b 0 = owl),
+                                  (wie im Modellmenü: 1=haiku 2=sonnet 3=opus 4=fable, 9=owl:222 c=owl:141 0=free),
                                   Harness (1=claude 2=Qode 3=opencode 4=atomic 5=pi). 231 = Session 2, opus,
                                   Claude Code. Qode/atomic/pi nur mit owl-Modellen (z.B. 182)
   clau --list                     Öffnet den Claude-Resume-Picker
@@ -3874,7 +3874,7 @@ Delegation / Overlord (Aufträge an andere Rechner):
 
 Model-Mappings:
   Claude Code (agentisch):  1=haiku(4.5)  2=sonnet(5)  3=opus(5.5)  4=fable(5)
-  owlAPI (für --model N):   b=owl:129 (35B schnell)  5=owl:122 (Turbo 27B)  6=owl:121 (Flash GSQ 2×97k MTP)  7=owl:126 (Flash Q3 1×261k kein MTP)  a=owl:139 (Flash Q3 1×97k MTP)  8=owl:137 (Coder)  c=owl:141 (Sabi 27B)  9=owl:222 (Universal ab 96k, Standard)  0=owl:free
+  owlAPI (für --model N):   c=owl:141 (Sabi 27B, lokal)  9=owl:222 (Universal ab 96k, Standard)  0=owl:free
   owlAPI direkt:            -m owl:350  oder  -m 350   (interaktiv: Live-Liste der owlAPI)
 
 Token-Optimierung (in .clau.conf konfigurierbar):
@@ -3929,23 +3929,31 @@ Token-Optimierung (in .clau.conf konfigurierbar):
 HELP_EOF
 }
 
+# Über welchen Zugang ein owlAPI-Modell läuft (Spalte in „Häufig genutzt“): Abo vs. API-Key vs. lokal
+_zugang_label() {
+  case "$1" in
+    qwenplan) echo "Qwen-Plan (Abo)" ;;
+    alibaba) echo "Alibaba API-Key" ;;
+    deepseek) echo "DeepSeek API-Key" ;;
+    openrouter) echo "OpenRouter" ;;
+    propellera|lokal|local) echo "lokal" ;;
+    google*|gemini) echo "Google" ;;
+    claude|anthropic) echo "Claude" ;;
+    *) [[ "${2:-}" == "GRATIS" || "${2:-}" == "gratis" ]] && echo "gratis" || echo "${1:-?}" ;;
+  esac
+}
+
 model_from_number() {
   case "${1:-}" in
     1) CLAU_MODEL="haiku" ;;
     2) CLAU_MODEL="sonnet" ;;
     3) CLAU_MODEL="opus" ;;
     4) CLAU_MODEL="fable" ;;     # Claude Fable 5
-    5) CLAU_MODEL="owl:122" ;;   # Qwen3.8 27B Turbo (schnell, Vision)
-    6) CLAU_MODEL="owl:121" ;;   # Flash-Next GSQ, 2 Sessions à 97k, MTP
-    7) CLAU_MODEL="owl:126" ;;   # Flash-Next Q3_K_XL, 261k, 1 Session, ohne MTP
-    a|A) CLAU_MODEL="owl:139" ;; # Flash-Next Q3_K_XL, 97k, 1 Session, MTP
-    b|B) CLAU_MODEL="owl:129" ;; # Qwen3.8-35B-A3B lokal (32k, schnell, Bilder)
     9) CLAU_MODEL="owl:222" ;;   # Universal: beliebiges geladenes Modell ab 96k
-    8) CLAU_MODEL="owl:137" ;;   # Kolibri Coder-Flash (agentisches Coden)
-    c|C) CLAU_MODEL="owl:141" ;; # Sabi Noema 27B (unzensiert, Vision)
+    c|C) CLAU_MODEL="owl:141" ;; # Sabi Noema 27B (lokal, Vision, Tools)
     0) CLAU_MODEL="owl:free" ;;  # free Router gratis
     *)
-      echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1-4=Claude CLI, 5/6/7/a/b/c/8/9/0=owlAPI, sonst -m owl:<ID>)" >&2
+      echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1-4=Claude CLI, 9=owl:222, c=owl:141, 0=owl:free, sonst -m owl:<ID>)" >&2
       exit 1
       ;;
   esac
@@ -4111,7 +4119,7 @@ _print_cols() {
 }
 
 # Feste Presets (auch ohne owlAPI-Verbindung): Taste → owl-ID
-declare -gA OWL_PRESETS=( ["5"]="122" ["6"]="121" ["7"]="126" ["a"]="139" ["b"]="129" ["8"]="137" ["c"]="141" ["9"]="222" ["0"]="free" )
+declare -gA OWL_PRESETS=( ["c"]="141" ["9"]="222" ["0"]="free" )
 
 choose_model_interactive() {
   # owlAPI-Liste (gecacht, 3 s Timeout), ohne Presets und ohne Kleinst-Kontext
@@ -4160,9 +4168,7 @@ choose_model_interactive() {
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' "" "Name" "ID" "Ctx" "Sessions" "Info"
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' \
       "9)" "Universal"  "owl:222"  "96k+" "-"       "beliebiges geladenes Modell ab 96k, lädt nie um, Modell wechselt je nach Auslastung  [Enter]" \
-      "8)" "Coder 27B"  "owl:137"  "97k"  "1"       "Kolibri (Qwopus3.8 Coder-Flash) · Tools, Denken, keine Vision" \
       "c)" "Sabi 27B"   "owl:141"  "97k"  "1"       "Sabi Noema (Qwen3.8 27B) · unzensiert · Vision, Tools, Denken" \
-      "b)" "35B schnell" "owl:129"  "32k"  "3"       "Qwen3.8-35B-A3B · Such-Set, Tools, Vision, ~110 Tok/s" \
       "0)" "Free-Plan"  "owl:free" "-"    "-"       "QuiteQue-Router, gratis"
     local cells=() i=1 m grp prev="" ctxs short fid
     if [[ "$show_more" -eq 0 ]]; then
@@ -4175,7 +4181,7 @@ choose_model_interactive() {
             if [[ "$ctx" -ge 1000000 ]]; then ctxs="$((ctx / 1000000))M"; else ctxs="$((ctx / 1000))k"; fi
             short="${name%% (*}"; short="${short#Anthropic }"; short="${short#Google }"; short="${short#OpenAI }"
             price="${price//\$/}"; [[ "$price" == "GRATIS" ]] && price="gratis"
-            printf '  %4s  %-32.32s %5s  %s\n' "$id" "$short" "$ctxs" "$price"
+            printf '  %4s  %-28.28s %-18s %5s  %s\n' "$id" "$short" "$(_zugang_label "$own" "$price")" "$ctxs" "$price"
             break
           done
         done
@@ -4190,7 +4196,7 @@ choose_model_interactive() {
         for line in "${rows[@]}"; do
           IFS=$'\t' read -r id st own ctx price name <<< "$line"
           case "$own" in
-            openrouter) grp="OpenRouter" ;; alibaba) grp="Alibaba" ;; xai) grp="xAI" ;;
+            openrouter) grp="OpenRouter" ;; alibaba) grp="Alibaba (API-Key)" ;; qwenplan) grp="Qwen-Plan (Abo)" ;; xai) grp="xAI" ;;
             deepseek) grp="DeepSeek" ;; claude|anthropic) grp="Claude" ;;
             *) [[ "$price" == "GRATIS" ]] && grp="gratis" || grp="$own" ;;
           esac
@@ -4227,7 +4233,7 @@ choose_model_interactive() {
       2) CLAU_MODEL="sonnet"; break ;;
       3) CLAU_MODEL="opus"; break ;;
       4) CLAU_MODEL="fable"; break ;;
-      8|9|b|B|c|C|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
+      9|c|C|0) CLAU_MODEL="owl:${OWL_PRESETS[${choice,,}]}"; break ;;
       m|M) show_more=$((1 - show_more)); continue ;;
       k|K)
         python3 "$CLAU_DIR/providers.py" setup || true
@@ -8202,7 +8208,7 @@ run_quick_start() {
   [[ "$backend" =~ ^(nano|atomic|pi)$ ]] && model="$(_claude_alias_owl "$model")"
   if [[ "$backend" =~ ^(nano|atomic|pi)$ ]] && ! is_owl_model "$model"; then
     echo "Schnellstart $spec: $hname läuft nicht mit dem Claude-Abo-Modell $model." >&2
-    echo "  $model mit Claude Code: clau $snr${mkey}1   ·   $hname mit einem owl-Modell, z.B.: clau ${snr}8$hkey (Coder 27B)" >&2
+    echo "  $model mit Claude Code: clau $snr${mkey}1   ·   $hname mit einem owl-Modell, z.B.: clau ${snr}c$hkey (Sabi 27B)" >&2
     return 1
   fi
   if [[ "$sid" == *.json && "$backend" != "nano" ]]; then

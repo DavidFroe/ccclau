@@ -74,7 +74,7 @@ eine noch laufende Session nur mit `d<Nr>!`.
 | Modell (vorletztes Zeichen) | 1 haiku · 2 sonnet · 3 opus · 4 fable · 5–9, a, b, 0 = owl-Modelle wie im Modellmenü |
 | Harness (letztes Zeichen) | 1 Claude Code · 2 Qode · 3 opencode · 4 atomic · 5 pi |
 
-Beispiele: `clau 121` (Session 1, sonnet, Claude Code), `clau 122` (Session 1, sonnet, Qode), `clau 231` (Session 2, opus, Claude Code), `clau 1782` (Session 17, Coder 27B, Qode).
+Beispiele: `clau 121` (Session 1, sonnet, Claude Code), `clau 122` (Session 1, sonnet, Qode), `clau 231` (Session 2, opus, Claude Code), `clau 17c2` (Session 17, Sabi 27B, Qode).
 Die Claude-Kurznamen (1–4) laufen in Qode/atomic/pi über die Abo-Modelle in QuiteQue (nie die `-api`-Varianten), z.B. `clau 122` = Session 1, Sonnet, Qode. Läuft die Session schon in tmux, hängt sich clau nur an.
 
 ## Session-Menü
