@@ -3131,6 +3131,7 @@ run_owl_headless_via_claude() {
   local tool_args=()
   while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args; _overlord_claude_args)
   while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args headless)
+  [[ "${HEADLESS_WEITER:-0}" == "1" ]] && tool_args+=(--continue)
   # Zusatzargumente je Aufruf (clau_delegate.py): NUL-getrennte Datei
   if [[ -n "${CLAU_HEADLESS_ARGS_FILE:-}" && -r "$CLAU_HEADLESS_ARGS_FILE" ]]; then
     local _xa
@@ -3169,6 +3170,7 @@ EFFORT_LEVEL=""
 MAX_TURNS=""
 MAX_BUDGET_USD=""
 DANGEROUS_SKIP=0
+HEADLESS_WEITER=0   # --weiter: letzte Sitzung in diesem Ordner fortsetzen (claude --continue)
 CLI_MODEL_OVERRIDE=""
 CLI_BACKEND_OVERRIDE=""
 IMPORT_MD_FILE=""
@@ -3778,6 +3780,9 @@ Headless-Optionen:
                                   per-Verzeichnis in .clau.conf gespeichert via Menü
                                   "CLI-Harness wechseln").
       --effort LEVEL              low | medium | high | max
+      --weiter                    Letzte Sitzung in diesem Ordner fortsetzen statt neu anfangen.
+                                  Faustregel: gleiches Projekt + Folgeaufgabe → --weiter,
+                                  neues Thema → ohne (neue Sitzung, kleiner Kontext).
       --max-turns N               Max. agentische Schritte
       --max-budget-usd USD        Kostenlimit
       --dangerously-skip-permissions
@@ -7816,6 +7821,8 @@ build_headless_cmd() {
     CLAUDE_CMD+=(--dangerously-skip-permissions)
   fi
 
+  [[ "${HEADLESS_WEITER:-0}" == "1" ]] && CLAUDE_CMD+=(--continue)
+
   CLAUDE_CMD+=(-p)
 
   if [[ -z "${PROMPT_TEXT:-}" ]]; then
@@ -8924,6 +8931,11 @@ parse_args() {
           *) echo "--effort erwartet low|medium|high|max" >&2; exit 1 ;;
         esac
         shift 2
+        ;;
+      --weiter)
+        # Folgeaufgabe im selben Projekt: letzte Sitzung im Ordner fortsetzen (Kontext + Cache bleiben)
+        HEADLESS_WEITER=1
+        shift
         ;;
       --max-turns)
         MAX_TURNS="${2:-}"

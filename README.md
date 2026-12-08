@@ -222,7 +222,10 @@ clau --compact                # Session extern komprimieren (QuiteQue) + fortset
 clau -m fable                 # Mit Claude Fable 5.1 starten
 clau -m opus                  # Mit Claude Opus 5.5 starten
 clau -m owl:120               # Mit eigenem Modell (QuiteQue) starten
-clau --headless -p "Prompt"   # Headless-Modus
+clau --headless -p "Prompt"   # Headless-Modus (neue Sitzung)
+clau --headless --weiter -p "Folgeaufgabe"   # letzte Sitzung im Ordner fortsetzen
+                              # Faustregel: gleiches Projekt + Folgeaufgabe → --weiter (Kontext und Cache
+                              # bleiben, nichts wird neu gelesen); neues Thema → neue Sitzung (kleiner Kontext)
 clau --current                # Aktuelle Config anzeigen
 clau --setup-providers        # Anbieter/API-Keys einrichten
 clau -m owl:or-kimi-k3        # Mit Modell eines eigenen Anbieters starten
