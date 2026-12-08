@@ -3,7 +3,7 @@
 overlord.py — clau --overlord: mehrere clau-Systeme auf anderen Rechnern per SSH steuern.
 
 Zwei Seiten:
-  Overlord (steuernder Rechner):  add / list / remove / test / authline / run / status-all
+  Overlord (steuernder Rechner):  add / list / remove / test / authline / run / status-all / panel
   Gegenstelle (Zielrechner):      agent <befehl> '<json>'   (festes Befehlsmenge, JSON-Ausgabe)
 
 Zustand (nie im Repo):
@@ -48,7 +48,7 @@ def clau_bin():
     return os.environ.get("CLAU_BIN") or os.path.join(ROOT, "clau.sh")
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
-AGENT_BEFEHLE = ("status", "sessions", "spawn", "send", "lesen", "stop", "update")
+AGENT_BEFEHLE = ("status", "sessions", "panel", "spawn", "send", "lesen", "stop", "update")
 # Zerstörende Aktionen: der Overlord verlangt vor dem Aufruf eine Bestätigung des Menschen.
 ZERSTOEREND = ("stop", "update")
 
@@ -201,6 +201,62 @@ def agent_sessions(_a):
         out.append({"sitzung": s, "ordner": pfad})
     return {"ok": True, "sessions": out}
 
+def agent_panel(_a):
+    """Nur lesend: alles, was clau --panel auf diesem Rechner zeigt — clau-Sitzungen (clau --spawn-list),
+    Läufe ohne tmux (Headless, Plugin-Agenten, Terminal) und Systemlast."""
+    erg = {"ok": True, "clau": _clau_release(), "revision": _clau_revision()}
+    try:
+        p = subprocess.run([clau_bin(), "--spawn-list"], capture_output=True, text=True, timeout=20,
+                           env=dict(os.environ, CLAU_LANG=os.environ.get("CLAU_LANG", "de"), NO_COLOR="1"))
+        erg["sitzungen"] = [z.rstrip() for z in p.stdout.splitlines()
+                            if z.strip() and not z.lstrip().startswith(("Name", "Keine", "No "))][:40]
+    except Exception as e:
+        erg["sitzungen"], erg["fehler_sitzungen"] = [], str(e)[:200]
+    try:
+        sys.path.insert(0, ROOT)
+        import clau_proz
+        erg["ohne_tmux"] = [list(z) for z in clau_proz.ohne_tmux()][:40]
+        c, ru, rt, su, st, last = clau_proz.system()
+        erg["system"] = {"cpu": round(c), "ram_mb": ru // 1024, "ram_gesamt_mb": rt // 1024,   # system() liefert kB
+                         "last": round(last, 2)}
+    except Exception as e:
+        erg["ohne_tmux"], erg["fehler_proz"] = [], str(e)[:200]
+    return erg
+
+
+def panel_parallel(names=None, timeout=8):
+    """panel aller (oder der genannten) Rechner parallel; [{name, ok, ...}] in Listenreihenfolge."""
+    d = load()
+    sel = [n for n in (names or list(d)) if n in d]
+    res = {}
+    if sel:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(sel)) as ex:
+            fut = {ex.submit(run_remote, n, "panel", {}, timeout): n for n in sel}
+            for f in concurrent.futures.as_completed(fut):
+                res[fut[f]] = f.result()[1]
+    return [dict(res.get(n, {}), name=n, beschreibung=d[n].get("beschreibung", "")) for n in sel]
+
+
+def cmd_panel(js=False, timeout=8):
+    alle = panel_parallel(timeout=timeout)
+    if js:
+        print(json.dumps(alle, ensure_ascii=False)); return 0
+    for r in alle:
+        if not r.get("ok"):
+            print(f"── {r['name']}: nicht erreichbar ({str(r.get('fehler') or '')[:80]})"); continue
+        sy = r.get("system") or {}
+        print(f"── {r['name']}  clau {r.get('clau')} · {r.get('revision')}  CPU {sy.get('cpu', '?')}%  "
+              f"RAM {sy.get('ram_mb', 0) / 1024:.1f}/{sy.get('ram_gesamt_mb', 0) / 1024:.1f} GB")
+        for z in r.get("sitzungen") or []:
+            print("   " + z)
+        for z in r.get("ohne_tmux") or []:
+            pid, art, name, modell, ram, sek, zustand, ordner = (list(z) + [""] * 8)[:8]
+            print(f"   ohne tmux  {zustand:9} {art:12} {name:20} {modell:18} {ram:6} {ordner}  pid {pid}")
+        if not (r.get("sitzungen") or r.get("ohne_tmux")):
+            print("   (keine laufenden Sitzungen)")
+    return 0
+
+
 def agent_spawn(a):
     auftrag = str(a.get("auftrag") or "").strip()
     ordner = os.path.abspath(os.path.expanduser(str(a.get("ordner") or os.getcwd())))
@@ -268,7 +324,7 @@ def agent_update(_a):
             "out": (p.stdout or p.stderr).strip()[:400], "revision": _clau_revision()}
 
 AGENT_DISPATCH = {
-    "status": agent_status, "sessions": agent_sessions, "spawn": agent_spawn,
+    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "spawn": agent_spawn,
     "send": agent_send, "lesen": agent_lesen, "stop": agent_stop, "update": agent_update,
 }
 
@@ -476,6 +532,9 @@ def main(argv):
         if "--timeout" in argv:
             timeout = int(argv[argv.index("--timeout") + 1])
         return cmd_run(argv[1], argv[2], argv[3] if len(argv) > 3 else "{}", timeout)
+    if cmd == "panel":
+        timeout = int(argv[argv.index("--timeout") + 1]) if "--timeout" in argv else 8
+        return cmd_panel(js="--json" in argv, timeout=timeout)
     if cmd == "status-all":
         timeout, js = 8, "--json" in argv
         if "--timeout" in argv:

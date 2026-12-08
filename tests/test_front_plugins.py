@@ -25,7 +25,7 @@ SKRIPT = os.path.join(REPO, "front_instanz.py")
 FRONT_START = os.path.join(REPO, "front_start.py")
 QQ = "http://qq.test:7077"
 VENV_PY = os.environ.get("CLAU_VENV_PYTHON",
-                         "/root/.local/share/clau/front/venv/bin/python")
+                         os.path.expanduser("~/.local/share/clau/front/venv/bin/python"))
 FAEH_START = "<!-- clau-faehigkeiten:start -->"
 FAEH_ENDE = "<!-- clau-faehigkeiten:ende -->"
 
@@ -157,6 +157,37 @@ class Aktualisieren(Basis):
         aus = r.stdout + r.stderr
         self.assertNotIn("api_key", aus)
         self.assertNotIn("qq-local", aus)
+
+
+class Telegram(Basis):
+    """token: Token ohne Echo + erlaubte Telegram-ID; ohne ID wird nichts geschrieben."""
+
+    def tok(self, *args, eingabe=""):
+        env = dict(self.env)
+        return subprocess.run([sys.executable, SKRIPT, "token", "bot", *args], env=env, input=eingabe,
+                              capture_output=True, text=True, timeout=60, start_new_session=True)
+
+    def test_token_mit_id(self):
+        self.anlegen()
+        r = self.tok("--id", "123456", eingabe="111:GEHEIM\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tg = self.config("bot")["channels"]["telegram"]
+        self.assertEqual((tg["token"], tg["allowFrom"], tg["enabled"]), ("111:GEHEIM", ["123456"], True))
+        self.assertNotIn("GEHEIM", r.stdout + r.stderr)
+
+    def test_token_fragt_id(self):
+        self.anlegen()
+        r = self.tok(eingabe="111:GEHEIM\n987654\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.config("bot")["channels"]["telegram"]["allowFrom"], ["987654"])
+
+    def test_ohne_oder_falsche_id_nichts_geschrieben(self):
+        self.anlegen()
+        for eingabe in ("111:GEHEIM\n\n", "111:GEHEIM\n@david\n"):
+            r = self.tok(eingabe=eingabe)
+            self.assertNotEqual(r.returncode, 0)
+            tg = self.config("bot")["channels"]["telegram"]
+            self.assertEqual((tg["token"], tg["enabled"]), ("", False))
 
 
 class Vertrag(unittest.TestCase):

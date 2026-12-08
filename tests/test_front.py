@@ -187,17 +187,17 @@ class Token(Basis):
         self.assertEqual(self.fi("anlegen", "archivar").returncode, 0)
 
     def test_token_wird_in_config_geschrieben(self):
-        r = self.fi("token", "archivar", stdin="MEIN_TOKEN_42\n")
+        r = self.fi("token", "archivar", "--id", "123456", stdin="MEIN_TOKEN_42\n")
         self.assertEqual(r.returncode, 0, r.stderr)
         c = self.config("archivar")
         self.assertEqual(c["channels"]["telegram"]["token"], "MEIN_TOKEN_42")
 
     def test_token_rechte_600(self):
-        self.fi("token", "archivar", stdin="MEIN_TOKEN_42\n")
+        self.fi("token", "archivar", "--id", "123456", stdin="MEIN_TOKEN_42\n")
         self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)
 
     def test_liste_zeigt_token_nicht(self):
-        self.fi("token", "archivar", stdin="GEHEIMER_TOKEN_77\n")
+        self.fi("token", "archivar", "--id", "123456", stdin="GEHEIMER_TOKEN_77\n")
         aus = self.fi("liste").stdout
         self.assertNotIn("GEHEIMER_TOKEN_77", aus)
 

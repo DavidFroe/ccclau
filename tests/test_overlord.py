@@ -111,6 +111,16 @@ try:
     pruefe("clau --overlord status-all → Tabelle mit Rechner", "arbeitsplatz" in r.stdout and "erreichbar" in r.stdout, r.stdout)
     r = clau("--overlord", "run", "arbeitsplatz", "sessions", "{}")
     pruefe("clau --overlord run sessions → JSON ok", r.returncode == 0 and json.loads(r.stdout).get("ok") is True, r.stdout)
+    r = clau("--overlord", "run", "arbeitsplatz", "panel", "{}")
+    try:
+        pj = json.loads(r.stdout)
+    except ValueError:
+        pj = {}
+    pruefe("Gegenstelle panel: Sitzungen, Läufe ohne tmux, System",
+           pj.get("ok") and isinstance(pj.get("sitzungen"), list) and isinstance(pj.get("ohne_tmux"), list)
+           and "ram_gesamt_mb" in (pj.get("system") or {}), r.stdout + r.stderr)
+    r = clau("--overlord", "panel")
+    pruefe("clau --overlord panel zeigt Rechnerblock", "── arbeitsplatz" in r.stdout and "GB" in r.stdout, r.stdout + r.stderr)
     r = clau("--overlord", "run", "arbeitsplatz", "bosh", "{}")
     pruefe("clau --overlord run: fremder Befehl abgelehnt", r.returncode != 0 and "nicht erlaubt" in r.stdout, r.stdout)
     pruefe("Protokolldatei wird geschrieben", os.path.exists(logf) and "arbeitsplatz" in open(logf).read(),

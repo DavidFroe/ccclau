@@ -7,7 +7,10 @@ Befehle:
   aktualisieren <name>           aktive Plugins → mcp_servers + Fähigkeiten-Block (SOUL.md)
   starten <name>                 Gateway in tmux clau-front-<name> (nur 127.0.0.1, via front_start.py)
   stoppen <name>                 tmux-Sitzung beenden
-  token <name>                   Telegram-Token ohne Echo in die Instanz-Config schreiben
+  token <name> [--id ID]         Telegram-Token ohne Echo + erlaubte Telegram-ID (allowFrom) eintragen
+  installieren                   nanobot in eigenes venv (~/.local/share/clau/front/venv) installieren
+  einrichten                     geführt: installieren, Persona, Name, Token, Telegram-ID, starten
+                                 (clau --bot ruft das auf)
 
 aktualisieren läuft bei anlegen und vor starten automatisch: es spiegelt die aktiven
 Plugins (gleiche Schalter-Logik wie clau) als MCP-Server in die Config und baut den
@@ -35,6 +38,10 @@ PERSONAS = os.path.join(REPO, "personas")
 FRONT = os.path.join(os.path.expanduser("~"), ".local", "share", "clau", "front")
 VENV_NANOBOT = os.path.join(FRONT, "venv", "bin", "nanobot")
 FRONT_START = os.path.join(REPO, "front_start.py")
+# Mit dieser nanobot-Version ist front_start.py (Werkzeugsperre) getestet; Quelle: PyPI, sonst git-Commit
+NANOBOT_PIP = os.environ.get("CLAU_NANOBOT_PIP") or "nanobot-ai==0.4.2"
+NANOBOT_GIT = "git+https://github.com/HKUDS/nanobot@0dc8679edcc6061fbcdf3de13c7e16000e9d1b65"
+TELEGRAM_ID_RE = re.compile(r"^-?[0-9]{3,20}$")
 
 NAMEN_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
 GW_BASIS = 18790
@@ -376,16 +383,95 @@ def stoppen(name):
     print("gestoppt: tmux '%s'" % sitzung)
 
 
-def token(name):
+def token(name, tg_id=None):
     if not NAMEN_RE.match(name):
         fehler("Name '%s' ungültig" % name)
     cfg = lese_config(name)
-    tok = getpass.getpass("Telegram-Token für '%s': " % name)
+    tok = getpass.getpass("Telegram-Token für '%s' (von @BotFather, wird nicht angezeigt): " % name)
     if not tok.strip():
         fehler("leerer Token — nichts geschrieben")
-    cfg.setdefault("channels", {}).setdefault("telegram", {})["token"] = tok.strip()
+    tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
+    erlaubt = [str(x) for x in (tg.get("allowFrom") or [])]
+    if tg_id is None and not erlaubt:
+        print("Wer darf mit dem Bot schreiben? Deine Telegram-ID (Zahl) bekommst du z.B. von @userinfobot.")
+        tg_id = input("Telegram-ID: ").strip()
+    if tg_id:
+        if not TELEGRAM_ID_RE.match(tg_id):
+            fehler("Telegram-ID muss eine Zahl sein (nicht @name) — nichts geschrieben")
+        if tg_id not in erlaubt:
+            erlaubt.append(tg_id)
+    if not erlaubt:
+        fehler("keine erlaubte Telegram-ID — der Bot würde niemandem antworten; nichts geschrieben")
+    tg["token"] = tok.strip()
+    tg["allowFrom"] = erlaubt
+    tg["enabled"] = True
     schreib_config(name, cfg)
-    print("Token für '%s' in config.json gespeichert (Rechte 600)." % name)
+    print("Telegram für '%s' eingerichtet (Rechte 600); erlaubt: %s" % (name, ", ".join(erlaubt)))
+    print("Nur diese ID bekommt Antworten. Weitere: token %s --id <ID>" % name)
+
+
+def installieren():
+    """nanobot in ein eigenes venv installieren (nicht ins System-Python)."""
+    if os.path.isfile(VENV_NANOBOT):
+        print("nanobot ist schon installiert: " + VENV_NANOBOT)
+        return
+    venv = os.path.dirname(os.path.dirname(VENV_NANOBOT))
+    os.makedirs(FRONT, exist_ok=True)
+    print("Lege venv an: " + venv)
+    if subprocess.run([sys.executable, "-m", "venv", venv]).returncode != 0:
+        import shutil
+        shutil.rmtree(venv, ignore_errors=True)   # keine halben Reste
+        fehler("venv fehlgeschlagen. Debian/Ubuntu/Mint: sudo apt install python%d.%d-venv  — dann clau --bot erneut"
+               % sys.version_info[:2])
+    pip = os.path.join(venv, "bin", "pip")
+    # Langsame/wackelige Leitungen (Hotspot, Mobilfunk: ~1 s Antwortzeit, 50 KB/s): pip wartet sonst nur
+    # 15 s und gibt nach 5 Versuchen auf. Mehr Geduld + mehrere Durchläufe; fertig geladene Pakete
+    # bleiben im pip-Cache, ein neuer Durchlauf macht dort weiter. Rund 110 MB insgesamt.
+    geduld = ["--timeout", os.environ.get("CLAU_PIP_TIMEOUT", "120"), "--retries", "10",
+              "--progress-bar", "on", "--disable-pip-version-check"]
+    durchlaeufe = int(os.environ.get("CLAU_PIP_DURCHLAEUFE", "3"))
+    print("Lade nanobot (~110 MB). Bei langsamer Leitung dauert das — Abbrüche werden wiederholt.")
+    for quelle in (NANOBOT_PIP, NANOBOT_GIT):
+        for n in range(1, durchlaeufe + 1):
+            print("Installiere %s (Durchlauf %d/%d) …" % (quelle, n, durchlaeufe), flush=True)
+            if subprocess.run([pip, "install", *geduld, *quelle.split()]).returncode == 0 \
+                    and os.path.isfile(VENV_NANOBOT):
+                print("nanobot installiert.")
+                return
+    fehler("nanobot-Installation fehlgeschlagen — Internetverbindung prüfen (clau --bot installieren "
+           "setzt fort, schon geladene Pakete bleiben im Cache)")
+
+
+def _frage(text, standard=None):
+    w = input("%s%s: " % (text, " [%s]" % standard if standard else "")).strip()
+    return w or (standard or "")
+
+
+def einrichten():
+    """Geführte Einrichtung eines Telegram-Bots."""
+    if not qq_adresse():
+        fehler("keine QuiteQue-Adresse (OWL_BASE_URL) — erst clau einrichten")
+    installieren()
+    vorh = vorhandene()
+    if vorh:
+        print("Vorhandene Bots: " + ", ".join(n for n, _ in vorh))
+    ps = personas()
+    print("Personas: " + ", ".join(ps))
+    persona = _frage("Persona", "verwalter" if "verwalter" in ps else (ps[0] if ps else None))
+    name = _frage("Name des Bots (a-z, 0-9, -)", persona)
+    if not os.path.exists(instanz_config(name)):
+        anlegen(persona, name)
+    else:
+        print("Bot '%s' gibt es schon — nur Token/ID und Start." % name)
+    token(name)
+    if _frage("Jetzt starten? (j/n)", "j").lower().startswith("j"):
+        laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
+                                capture_output=True).returncode == 0
+        if laeuft:
+            stoppen(name)
+        starten(name)
+        print("Schreib dem Bot jetzt in Telegram. Log: tmux attach -t %s (raus: Strg+b d)" % tmux_sitzung(name))
+    print("Später: clau --bot liste | starten %s | stoppen %s | token %s" % (name, name, name))
 
 
 def main(argv=None):
@@ -407,8 +493,12 @@ def main(argv=None):
     t = sub.add_parser("stoppen", help="tmux-Sitzung beenden")
     t.add_argument("name")
 
-    k = sub.add_parser("token", help="Telegram-Token eintragen")
+    k = sub.add_parser("token", help="Telegram-Token + erlaubte Telegram-ID eintragen")
     k.add_argument("name")
+    k.add_argument("--id", default=None, help="erlaubte Telegram-ID (Zahl)")
+
+    sub.add_parser("installieren", help="nanobot in eigenes venv installieren")
+    sub.add_parser("einrichten", help="geführte Einrichtung (installieren, anlegen, Token, starten)")
 
     arg = p.parse_args(argv)
     if arg.befehl == "anlegen":
@@ -422,7 +512,11 @@ def main(argv=None):
     elif arg.befehl == "stoppen":
         stoppen(arg.name)
     elif arg.befehl == "token":
-        token(arg.name)
+        token(arg.name, arg.id)
+    elif arg.befehl == "installieren":
+        installieren()
+    elif arg.befehl == "einrichten":
+        einrichten()
 
 
 if __name__ == "__main__":

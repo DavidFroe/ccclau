@@ -3814,10 +3814,15 @@ Git-Helfer (aktuelles Repo):
 Git-Helfer (Repo aus GitHub via SSH):
   clau --git-down NAME            Klont git@github.com:DavidFroe/NAME.git ins aktuelle Verzeichnis
 
+Telegram-Bot (nanobot):
+  clau --bot                      Geführt einrichten: nanobot installieren, Persona, Token, Telegram-ID, starten
+  clau --bot liste|starten N|stoppen N|token N [--id ID]
+                                  Bots verwalten (nur Antworten an erlaubte Telegram-IDs)
+
 Delegation / Overlord (Aufträge an andere Rechner):
   clau --delegate <start|status|result|wait|more|stop|list> ...
                                   Aufgabe delegieren & verfolgen (clau_delegate.py)
-  clau --overlord <add|list|remove|test|authline|run|status-all> ...
+  clau --overlord <add|list|remove|test|authline|run|status-all|panel> ...
                                   Overlord-Zielrechner verwalten; ohne Subbefehl = Overlord-Sitzung
   clau --overlord-agent <befehl> '<json>'
                                   Gegenstelle auf dem Zielrechner (plugins/overlord/overlord.py agent)
@@ -7044,6 +7049,26 @@ choose_panel() {
     done < <(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)
     [[ "$i" -gt 0 || "$o_n" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
     [[ "$i" -gt 0 || "$o_n" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
+    # Andere Rechner (Overlord): Abfrage per SSH im Hintergrund alle 10 s, das Panel zeigt den letzten Stand
+    local ov_conf="${OVERLORD_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/overlord.json}"
+    if [[ "${CLAU_PANEL_REMOTE:-1}" == "1" && -s "$ov_conf" && -f "$OVERLORD_SCRIPT" ]]; then
+      local ov_c="${XDG_CACHE_HOME:-$HOME/.cache}/clau/panel-overlord.txt" ov_alt=999 ov_l=999 ov_z _jetzt
+      _jetzt="$(date +%s)"
+      [[ -f "$ov_c" ]] && ov_alt=$(( _jetzt - $(stat -c %Y "$ov_c" 2>/dev/null || stat -f %m "$ov_c" 2>/dev/null || echo 0) ))
+      [[ -f "$ov_c.lauf" ]] && ov_l=$(( _jetzt - $(stat -c %Y "$ov_c.lauf" 2>/dev/null || stat -f %m "$ov_c.lauf" 2>/dev/null || echo 0) ))
+      if (( ov_alt >= 10 && ov_l >= 60 )); then   # keine laufende Abfrage (oder eine hängende älter als 60 s)
+        mkdir -p "${ov_c%/*}"; : > "$ov_c.lauf"
+        ( python3 "$OVERLORD_SCRIPT" panel --timeout 6 > "$ov_c.neu" 2>/dev/null && mv -f "$ov_c.neu" "$ov_c"
+          rm -f "$ov_c.lauf" "$ov_c.neu" ) </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
+      fi
+      frame+="${el}${nl}  $(t clau.panel.overlord "$( (( ov_alt < 999 )) && echo "$ov_alt" || echo "-")")${el}${nl}"
+      if [[ -f "$ov_c" ]]; then
+        while IFS= read -r ov_z; do frame+="  ${ov_z:0:160}${el}${nl}"; done < "$ov_c"
+      else
+        frame+="  …${el}${nl}"
+      fi
+    fi
     frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
     printf '\033[H%s\033[J' "$frame"            # Cursor oben links, Bild zeichnen, Rest darunter löschen
     # Takt: 1 s ab Beginn des Bildes (Rechenzeit abziehen), mindestens 0,1 s auf eine Taste warten
@@ -8193,6 +8218,30 @@ interactive_start() {
   esac
 }
 
+# Persönlicher Telegram-Bot (nanobot mit Persona, front_instanz.py) — dasselbe wie clau --bot
+choose_bot_menu() {
+  local fi="$CLAU_DIR/front_instanz.py" c n
+  while true; do
+    echo
+    echo "Persönlicher Bot (nanobot mit Persona, antwortet nur erlaubten Telegram-IDs)"
+    python3 "$fi" liste 2>/dev/null | sed 's/^/    /'
+    echo "  1) Neuen Bot einrichten (geführt: Installation, Persona, Token, Telegram-ID, Start)"
+    echo "  2) Bot starten"
+    echo "  3) Bot stoppen"
+    echo "  4) Token / Telegram-ID ändern"
+    echo "  0) Zurück"
+    printf "Auswahl [0-4]: "
+    read -r c
+    case "$c" in
+      1) python3 "$fi" einrichten || true ;;
+      2|3|4) printf "Name des Bots: "; read -r n; [[ -n "$n" ]] || continue
+         case "$c" in 2) python3 "$fi" starten "$n" || true ;; 3) python3 "$fi" stoppen "$n" || true ;;
+                      4) python3 "$fi" token "$n" || true ;; esac ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
 # Fernsteuerung: Telegram/Handy und HTTP-API an einem Ort
 choose_remote_menu() {
   while true; do
@@ -8201,6 +8250,7 @@ choose_remote_menu() {
     echo "$(t clau.menu.remote.telegram)"
     echo "$(t clau.menu.remote.api "$([[ "${CLAU_API:-0}" == "1" ]] && echo AN || echo aus)" "${CLAU_API_BIND}")"
     echo "$(t clau.menu.remote.token "$([[ -n "${CLAU_API_TOKEN:-}" ]] && echo gesetzt || echo "<leer>")")"
+    echo "$(t clau.menu.remote.bot)"
     echo "$(t clau.menu.remote.back)"
     printf "$(t clau.menu.remote.prompt)"
     local c v; read -r c
@@ -8210,6 +8260,7 @@ choose_remote_menu() {
          printf "Bind-Adresse [%s]: " "$CLAU_API_BIND"; read -r v; [[ -n "$v" ]] && CLAU_API_BIND="$v"
          save_config ;;
       3) printf "API-Token (leer = keiner): "; read -r v; CLAU_API_TOKEN="$v"; save_config ;;
+      4) choose_bot_menu ;;
       *) return 0 ;;
     esac
   done
@@ -8887,16 +8938,22 @@ parse_args() {
         shift
         exec python3 "$CLAU_DIR/clau_delegate.py" "$@"
         ;;
+      --bot)
+        # Telegram-Bot (nanobot-Frontend): ohne Befehl geführte Einrichtung, sonst front_instanz.py <befehl>
+        shift
+        [[ $# -gt 0 ]] || set -- einrichten
+        exec python3 "$CLAU_DIR/front_instanz.py" "$@"
+        ;;
       --overlord-agent)
         # Gegenstelle auf dem Zielrechner: clau --overlord-agent <befehl> '<json>' → überlord.py agent
         shift
         exec python3 "$OVERLORD_SCRIPT" agent "$@"
         ;;
       --overlord)
-        # Subbefehle: add|list|remove|test|authline|run|status-all → overlord.py; sonst Overlord-Sitzung
+        # Subbefehle: add|list|remove|test|authline|run|status-all|panel → overlord.py; sonst Overlord-Sitzung
         shift
         case "${1:-}" in
-          add|list|remove|test|authline|run|status-all)
+          add|list|remove|test|authline|run|status-all|panel)
             exec python3 "$OVERLORD_SCRIPT" "$@"
             ;;
           *)
