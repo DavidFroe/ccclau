@@ -72,12 +72,14 @@ class Bot(Basis):
         with open(self.bot) as f:
             cfg = json.load(f)
         self.assertEqual(cfg["channels"]["telegram"]["allowFrom"], ["222", "555"])
-        self.assertEqual(cfg["clau"]["nutzer_namen"], {"555": "Carla"})
+        self.assertNotIn("clau", cfg)                                  # nanobot lehnt fremde Felder ab
+        with open(os.path.join(os.path.dirname(self.bot), "clau.json")) as f:
+            self.assertEqual(json.load(f)["nutzer_namen"], {"555": "Carla"})
         self.assertEqual(cfg["channels"]["telegram"]["token"], "456:GEHEIM")
         self.assertEqual(self.tn("entfernen", "bot:mbot", "555").returncode, 0)
         with open(self.bot) as f:
             cfg = json.load(f)
-        self.assertEqual((cfg["channels"]["telegram"]["allowFrom"], cfg["clau"]["nutzer_namen"]), (["222"], {}))
+        self.assertEqual(cfg["channels"]["telegram"]["allowFrom"], ["222"])
 
     def test_benutzername_nur_beim_bot(self):
         r = self.tn("hinzufuegen", "bot:mbot", "@Wil_A_L_179", "Wilfried")

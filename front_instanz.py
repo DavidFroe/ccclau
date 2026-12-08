@@ -34,14 +34,15 @@ import sys
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 import plugins  # gemeinsame Plugin-Logik (aktive_plugins, finden)
+from front_start import meta_lesen, meta_schreiben  # clau.json je Bot (nicht in config.json)
 
 PERSONAS = os.path.join(REPO, "personas")
 FRONT = os.path.join(os.path.expanduser("~"), ".local", "share", "clau", "front")
 VENV_NANOBOT = os.path.join(FRONT, "venv", "bin", "nanobot")
 FRONT_START = os.path.join(REPO, "front_start.py")
 # Mit dieser nanobot-Version ist front_start.py (Werkzeugsperre) getestet; Quelle: PyPI, sonst git-Commit
-NANOBOT_PIP = os.environ.get("CLAU_NANOBOT_PIP") or "nanobot-ai==0.4.2"
-NANOBOT_GIT = "git+https://github.com/HKUDS/nanobot@0dc8679edcc6061fbcdf3de13c7e16000e9d1b65"
+NANOBOT_PIP = os.environ.get("CLAU_NANOBOT_PIP") or "nanobot-ai[telegram]==0.4.2"
+NANOBOT_GIT = "nanobot-ai[telegram]@git+https://github.com/HKUDS/nanobot@0dc8679edcc6061fbcdf3de13c7e16000e9d1b65"
 TELEGRAM_ID_RE = re.compile(r"^-?[0-9]{3,20}$")
 
 NAMEN_RE = re.compile(r"^[a-z0-9_-]{1,40}$")
@@ -462,10 +463,12 @@ def token(name, tg_id=None, tok=""):
     tg["token"] = tok.strip()
     tg["allowFrom"] = erlaubt
     tg["enabled"] = True
+    schreib_config(name, cfg)
     bn = _telegram_botname(tok.strip())
     if bn:
-        cfg.setdefault("clau", {})["bot_name"] = bn
-    schreib_config(name, cfg)
+        meta = meta_lesen(instanz_ordner(name))
+        meta["bot_name"] = bn
+        meta_schreiben(instanz_ordner(name), meta)
     print("✅ Token OK — Telegram für '%s' eingerichtet (Datei 600); erlaubt: %s" % (name, ", ".join(erlaubt)))
     print("Nur diese ID bekommt Antworten. Weitere: clau --bot token %s --id <ID>" % name)
 
@@ -529,8 +532,11 @@ def status():
     tg = cfg.get("channels", {}).get("telegram", {})
     laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
                             capture_output=True).returncode == 0
-    bn = cfg.get("clau", {}).get("bot_name")
-    namen = cfg.get("clau", {}).get("nutzer_namen") or {}
+    meta = meta_lesen(instanz_ordner(name))
+    cfg = lese_config(name)
+    tg = cfg.get("channels", {}).get("telegram", {})
+    bn = meta.get("bot_name")
+    namen = meta.get("nutzer_namen") or {}
     ids = ", ".join("%s%s" % (i, " (%s)" % namen[str(i)] if namen.get(str(i)) else "")
                     for i in tg.get("allowFrom") or []) or "niemand"
     persona = ""

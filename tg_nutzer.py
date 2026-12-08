@@ -5,7 +5,7 @@ Quelle:
   handy        ~/.config/clau/telegram.conf  (CLAU_TG_ALLOWED_USER = IDs mit Komma,
                                               CLAU_TG_ALLOWED_NAMES = "id=Name;id=Name")
   bot:<name>   ~/.local/share/clau/front/<name>/config.json  (channels.telegram.allowFrom,
-                                              Namen unter "clau": {"nutzer_namen": {...}})
+                                              Namen in <bot>/clau.json → nutzer_namen)
 
 Befehle:
   liste <quelle>                     erlaubte IDs mit Namen (id<TAB>name)
@@ -21,6 +21,9 @@ import re
 import sys
 import urllib.error
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from front_start import meta_lesen, meta_schreiben  # noqa: E402  (clau.json je Bot)
 
 ID_RE = re.compile(r"^-?[0-9]{3,20}$")
 BENUTZERNAME_RE = re.compile(r"^@?([A-Za-z][A-Za-z0-9_]{4,31})$")
@@ -104,8 +107,12 @@ def _lesen(quelle):
         except (OSError, ValueError):
             raise SystemExit("Bot nicht gefunden: %s" % quelle[4:])
         tg = cfg.get("channels", {}).get("telegram", {})
+        meta = meta_lesen(os.path.dirname(pfad))
+        with open(pfad, encoding="utf-8") as f:   # meta_lesen kann ein altes clau-Feld entfernt haben
+            cfg = json.load(f)
+        tg = cfg.get("channels", {}).get("telegram", {})
         return ([str(x) for x in tg.get("allowFrom") or []],
-                dict(cfg.get("clau", {}).get("nutzer_namen") or {}), tg.get("token", ""))
+                dict(meta.get("nutzer_namen") or {}), tg.get("token", ""))
     raise SystemExit("Quelle muss 'handy' oder 'bot:<name>' sein")
 
 
@@ -121,7 +128,10 @@ def _schreiben(quelle, ids, namen):
     with open(pfad, encoding="utf-8") as f:
         cfg = json.load(f)
     cfg.setdefault("channels", {}).setdefault("telegram", {})["allowFrom"] = ids
-    cfg.setdefault("clau", {})["nutzer_namen"] = namen
+    cfg.pop("clau", None)
+    meta = meta_lesen(os.path.dirname(pfad))
+    meta["nutzer_namen"] = namen
+    meta_schreiben(os.path.dirname(pfad), meta)
     fd = os.open(pfad + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)

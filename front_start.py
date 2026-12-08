@@ -9,8 +9,9 @@ search_sessions, die Plugin-MCP-Werkzeuge) bleibt an.
 Aufruf (wie von front_instanz.py):
   python front_start.py --home <instanz> gateway --foreground
 
-Die Sperrliste kommt aus <instanz>/config.json → "clau": {"gesperrte_werkzeuge": [...]},
-sonst der Default oben. nanobot ignoriert das unbekannte "clau"-Feld.
+Die Sperrliste kommt aus <instanz>/clau.json → {"gesperrte_werkzeuge": [...]}, sonst der Default oben.
+(Früher stand sie als "clau"-Feld in config.json; nanobot 0.4.2 lehnt unbekannte Felder ab – ein altes
+Feld wird beim Start nach clau.json umgezogen.)
 
 Verhalten:
   - Werkzeug nicht gefunden (andere nanobot-Version): laut warnen, trotzdem starten.
@@ -38,14 +39,50 @@ def home_aus(args):
     return None
 
 
-def sperrliste(home):
-    """Sperrliste aus <home>/config.json → clau.gesperrte_werkzeuge, sonst Default.
-    Eine explizite (auch leere) Liste ersetzt den Default; kaputte/fehlende Config → Default."""
-    pfad = os.path.join(home, "config.json")
+def meta_pfad(home):
+    """clau-eigene Angaben je Bot (Sperrliste, Bot-Name, Nutzernamen) – NICHT in config.json,
+    weil nanobot unbekannte Felder dort ablehnt."""
+    return os.path.join(home, "clau.json")
+
+
+def meta_lesen(home):
+    """clau.json lesen; ein altes "clau"-Feld in config.json wird dabei herausgezogen (Umzug)."""
+    meta = {}
     try:
-        with open(pfad, encoding="utf-8") as f:
+        with open(meta_pfad(home), encoding="utf-8") as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        meta = {}
+    cfg_pfad = os.path.join(home, "config.json")
+    try:
+        with open(cfg_pfad, encoding="utf-8") as f:
             cfg = json.load(f)
-        w = cfg.get("clau", {}).get("gesperrte_werkzeuge")
+    except (OSError, ValueError):
+        return meta
+    if isinstance(cfg.get("clau"), dict):
+        alt = cfg.pop("clau")
+        for k, v in alt.items():
+            meta.setdefault(k, v)
+        meta_schreiben(home, meta)
+        fd = os.open(cfg_pfad + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(cfg_pfad + ".tmp", cfg_pfad)
+    return meta
+
+
+def meta_schreiben(home, meta):
+    fd = os.open(meta_pfad(home) + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    os.replace(meta_pfad(home) + ".tmp", meta_pfad(home))
+
+
+def sperrliste(home):
+    """Sperrliste aus <home>/clau.json → gesperrte_werkzeuge, sonst Default.
+    Eine explizite (auch leere) Liste ersetzt den Default; kaputte/fehlende Angabe → Default."""
+    try:
+        w = meta_lesen(home).get("gesperrte_werkzeuge")
         if isinstance(w, list) and all(isinstance(x, str) for x in w):
             return w
     except (OSError, ValueError):

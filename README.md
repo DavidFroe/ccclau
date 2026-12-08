@@ -796,7 +796,7 @@ danach zuletzt.
 Start bestimmte Werkzeuge auf `enabled=False` setzt, damit der nanobot nichts eigenständig startet —
 Standard `subagent`, `cron`, `send_session_message`, `message` (lesend bleiben `read_session`,
 `search_sessions` und die Plugin-MCP-Werkzeuge). Die Liste ist pro Instanz in `config.json` unter
-`"clau": {"gesperrte_werkzeuge": [...]}` anpassbar; fehlt der Sperrmechanismus komplett, wird NICHT
+`clau.json` (neben `config.json`) als `{"gesperrte_werkzeuge": [...]}` anpassbar; fehlt der Sperrmechanismus komplett, wird NICHT
 gestartet. Entsprechend tragen alle Personas den Grundsatz, die „Vordertür zu ccclau" zu sein: nichts
 eigenständig starten, planen oder verteilen.
 
