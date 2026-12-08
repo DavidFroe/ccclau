@@ -24,7 +24,10 @@ import os
 import re
 import sys
 
-STANDARD_SPERRE = ["subagent", "cron", "send_session_message", "message"]
+STANDARD_SPERRE = ["subagent", "cron", "send_session_message"]
+# "message" bleibt AN, aber eingeschränkt (versand_einschraenken): nur in den aktuellen Chat,
+# Anhänge nur aus dem eigenen Home (keine versteckten Ordner), max. 45 MB.
+VERSAND_MAX = 45 * 1024 * 1024
 
 
 def home_aus(args):
@@ -173,6 +176,58 @@ def name_in_soul(home, name, bot_name):
         f.write(neu)
 
 
+def _anhang_erlaubt(pfad, workspace):
+    """Datei für den Versand freigeben: liegt unter $HOME, kein Pfadteil beginnt mit '.', ≤ VERSAND_MAX.
+    Liefert den Pfad einer Kopie im workspace/ausgang (nanobot erlaubt nur Dateien im Workspace)."""
+    import shutil
+    heim = os.path.realpath(os.path.expanduser("~"))
+    r = os.path.realpath(os.path.expanduser(str(pfad)))
+    if not r.startswith(heim + os.sep) or not os.path.isfile(r):
+        raise ValueError("Datei nicht gefunden oder außerhalb des Home-Ordners")
+    if any(t.startswith(".") for t in os.path.relpath(r, heim).split(os.sep)):
+        raise ValueError("Dateien aus versteckten Ordnern werden nicht verschickt")
+    if os.path.getsize(r) > VERSAND_MAX:
+        raise ValueError("Datei zu groß für Telegram (max. 45 MB)")
+    ws = os.path.realpath(workspace)
+    if r.startswith(ws + os.sep):
+        return r
+    aus = os.path.join(ws, "ausgang")
+    os.makedirs(aus, exist_ok=True)
+    ziel = os.path.join(aus, os.path.basename(r))
+    shutil.copy2(r, ziel)
+    return ziel
+
+
+def versand_einschraenken():
+    """message-Werkzeug: nur Antworten in den aktuellen Chat (mit Anhängen), keine anderen Empfänger."""
+    try:
+        from nanobot.agent.tools import message as m
+        from nanobot.agent.tools.base import ToolResult
+    except Exception as e:
+        print("Hinweis: Versand-Einschränkung nicht möglich (%s) — message wird gesperrt" % e, file=sys.stderr)
+        return False
+    original = m.MessageTool.execute
+
+    async def execute(self, content, channel=None, chat_id=None, message_id=None, media=None, **kw):
+        ctx = m.current_request_context()
+        if ctx is None:
+            return ToolResult.error("Versand nur als Antwort im laufenden Chat erlaubt")
+        if (channel and channel != ctx.channel) or (chat_id and str(chat_id) != str(ctx.chat_id)):
+            return ToolResult.error("Nur in den aktuellen Chat – andere Empfänger sind gesperrt")
+        neu = []
+        for p in media or []:
+            if str(p).startswith(("http://", "https://")):
+                return ToolResult.error("Nur lokale Dateien als Anhang")
+            try:
+                neu.append(_anhang_erlaubt(p, self._workspace))
+            except (OSError, ValueError) as e:
+                return ToolResult.error("Anhang %s: %s" % (os.path.basename(str(p)), e))
+        return await original(self, content, channel=None, chat_id=None, message_id=message_id,
+                              media=neu or None, **kw)
+    m.MessageTool.execute = execute
+    return True
+
+
 def deutsch_und_name(home):
     """nanobot-Texte (Begrüßung, /help, Befehlsmenü, Kopplungsnachricht) deutsch und mit dem
     Telegram-Namen des Bots statt „nanobot“. Fehlt etwas (andere Version): still überspringen."""
@@ -227,6 +282,8 @@ def main(argv=None):
         home = str(get_home_path())
 
     namen = sperrliste(home)
+    if "message" in namen or not versand_einschraenken():
+        namen = list(dict.fromkeys(namen + ["message"]))
     try:
         gefunden, fehlt = werkzeuge_sperren(namen)
     except Exception as e:

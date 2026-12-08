@@ -37,6 +37,7 @@ ZUSTAEND = ("laeuft", "wartet_auf_antwort", "bereit", "pausiert", "beendet")
 MODELL_KONTEXT = {
     "owl:351": 1000000, "owl:361": 1000000,
     "claude-sonnet-4-6": 200000, "claude-opus-4-1": 200000,
+    "sonnet": 200000, "opus": 200000, "haiku": 200000,
 }
 KONTEXT_DEFAULT = 200000
 
@@ -189,6 +190,18 @@ def _freier_port():
     p = s.getsockname()[1]
     s.close()
     return p
+
+
+# Modelle, die Claude Code direkt beim Anbieter nutzt (Abo-Anmeldung, „claude auth login“) – ohne owl-Proxy
+DIREKT_MODELLE = ("sonnet", "opus", "haiku", "fable")
+
+
+def standard_modell():
+    return os.environ.get("CLAU_SITZUNGEN_MODELL") or "sonnet"
+
+
+def direkt(modell):
+    return (modell or "").strip().lower() in DIREKT_MODELLE
 
 
 def proxy_starten(modell):
@@ -540,7 +553,7 @@ class Manager:
             sid = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
             d = {
                 "id": sid, "plugin": plugin, "titel": titel or plugin,
-                "claude_session_id": None, "modell": modell or "claude-sonnet-4-6",
+                "claude_session_id": None, "modell": modell or standard_modell(),
                 "effort": effort or "medium", "zustand": "laeuft",
                 "letzte_aktivitaet": jetzt_iso(), "kontext_tokens": 0,
                 "letzte_antwort": "", "auftraege": 0,
@@ -566,8 +579,8 @@ class Manager:
         mcp_pfad = mcp_config_pfad_bauen(s.d["plugin"], s.sid)
         agent_pfad = agent_md_pfad_bauen(s.d["plugin"], s.sid)
         attrappe = os.environ.get("CLAU_SITZUNGEN_CLAUDE")
-        if attrappe:
-            s.proxy_proc, s.proxy_port = None, None
+        if attrappe or direkt(s.d["modell"]):
+            s.proxy_proc, s.proxy_port = None, None   # direkt über die Abo-Anmeldung von Claude Code
         else:
             s.proxy_proc, s.proxy_port = proxy_starten(s.d["modell"])
             if s.proxy_port is None:

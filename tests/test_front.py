@@ -257,6 +257,30 @@ class NameUndDeutsch(unittest.TestCase):
         self.assertIn("Toniki", fs.HILFE.format(name="Toniki"))
 
 
+class Versand(unittest.TestCase):
+    def test_anhang_nur_aus_home_ohne_versteckte(self):
+        sys.path.insert(0, REPO)
+        import front_start as fs
+        t = tempfile.mkdtemp(prefix="clau-vers.")
+        self.addCleanup(shutil.rmtree, t, ignore_errors=True)
+        alt = os.environ.get("HOME")
+        os.environ["HOME"] = t
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", alt))
+        ws = os.path.join(t, "ws")
+        os.makedirs(os.path.join(t, "kicad", "_export"))
+        os.makedirs(os.path.join(t, ".ssh"))
+        ok = os.path.join(t, "kicad", "_export", "a.png")
+        for p in (ok, os.path.join(t, ".ssh", "id")):
+            with open(p, "w") as f:
+                f.write("x")
+        ziel = fs._anhang_erlaubt(ok, ws)
+        self.assertEqual(ziel, os.path.join(ws, "ausgang", "a.png"))
+        self.assertTrue(os.path.isfile(ziel))
+        for schlecht in (os.path.join(t, ".ssh", "id"), "/etc/passwd", os.path.join(t, "fehlt.png")):
+            with self.assertRaises(ValueError):
+                fs._anhang_erlaubt(schlecht, ws)
+
+
 class Token(Basis):
     """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
 

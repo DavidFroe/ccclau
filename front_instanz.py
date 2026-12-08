@@ -295,9 +295,16 @@ def aktualisieren(name):
     aktive = [n for n, _ in plugins.aktive_plugins(_pairs())]
 
     mcp = cfg.setdefault("tools", {}).setdefault("mcp_servers", {})
+    eingang = os.path.join(home, "media")   # hier legt nanobot empfangene Dateien ab
     for n, eintrag in plugins.aktive_plugins(_pairs()):
+        eintrag = dict(eintrag)
+        eintrag["env"] = dict(eintrag.get("env") or {}, CLAU_BOT_EINGANG=eingang)
         mcp["clau-" + n] = eintrag
-    for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive]:
+    # Plugin-Sitzungen (Claude Code im Hintergrund, Sitzungsdienst) – im Bot immer dabei
+    sm = os.path.join(REPO, "sitzungen_mcp.py")
+    if os.path.isfile(sm):
+        mcp["clau-sitzungen"] = {"type": "stdio", "command": "python3", "args": [sm]}
+    for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive + ["sitzungen"]]:
         del mcp[key]
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
