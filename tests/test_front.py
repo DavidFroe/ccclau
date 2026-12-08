@@ -537,6 +537,28 @@ class Rollen(unittest.TestCase):
         self.ctx["c"] = None
         self.assertEqual(len(self.reg.get_definitions()), 6)          # ohne Anfrage (Start): alles
 
+    def test_prompt_je_rolle(self):
+        t = "A\n<!-- nur-admin -->\nSitzungen starten\n<!-- /nur-admin -->\nB\n"
+        admin = front_start.prompt_fuer_rolle(t, True)
+        self.assertEqual(admin, "A\nSitzungen starten\nB\n")
+        nutzer = front_start.prompt_fuer_rolle(t, False)
+        self.assertNotIn("Sitzungen", nutzer)
+        self.assertTrue(nutzer.startswith("A\nB"))
+        self.assertIn("Modellarchitektur", nutzer)                        # Nutzer: nichts über sich verraten
+        self.assertNotIn("Modellarchitektur", admin)
+
+    def test_persona_und_faehigkeiten_markiert(self):
+        import front_instanz
+        self.assertNotIn("sitzung_starten", front_start.prompt_fuer_rolle(front_instanz.FAEH_SITZUNGEN, False))
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "personas", "verwalter.md"), encoding="utf-8") as f:
+            v = f.read()
+        nutzer = front_start.prompt_fuer_rolle(v, False)
+        for w in ("sitzung_starten", "spawn", "secondbrain", "Arbeiter"):
+            self.assertNotIn(w, nutzer, w)
+        self.assertIn("KiCad", nutzer)
+        self.assertNotIn("nur-admin", front_start.prompt_fuer_rolle(v, True))
+
     def test_admins_aus(self):
         self.assertEqual(front_start.admins_aus({}, ["5", "6"]), ["5"])
         self.assertEqual(front_start.admins_aus({"admins": []}, ["5"]), [])

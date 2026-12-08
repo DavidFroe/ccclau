@@ -54,7 +54,11 @@ FAEH_START = "<!-- clau-faehigkeiten:start -->"
 FAEH_ENDE = "<!-- clau-faehigkeiten:ende -->"
 FAEH_UEBERSCHRIFT = "## Meine Fähigkeiten"
 FAEH_LEER = "Zurzeit sind keine Zusatzfähigkeiten aktiv – ich bin Gesprächspartner."
-FAEH_SITZUNGEN = """### Plugin-Sitzungen (Hintergrund-Claude)
+# Abschnitte zwischen diesen Markern sieht nur ein Admin (front_start.prompt_rollen) – Nutzer bleiben bei
+# ihrer Aufgabe, der System-Prompt bleibt klein.
+NUR_ADMIN = ("<!-- nur-admin -->", "<!-- /nur-admin -->")
+FAEH_SITZUNGEN = """<!-- nur-admin -->
+### Plugin-Sitzungen (Hintergrund-Claude)
 
 Wofür: Ich steere Claude-Code-Sitzungen im Hintergrund, die in Plugin-Ordnern
 arbeiten (KiCad, MATLAB, …). Ich gebe Aufträge, lese die Ausgabe, reiche Rückfragen
@@ -66,7 +70,8 @@ Regeln:
 - Rückfragen der Sitzung (Erlaubnis, Auswahl) wörtlich mit den Optionen weitergeben
   und die Antwort des Nutzers zurückleiten.
 - Ergebnisse knapp zusammenfassen; auf Wunsch wörtlich/ausführlich.
-- Vor dem Löschen eines Sitzungs-Repos immer den Nutzer fragen."""
+- Vor dem Löschen eines Sitzungs-Repos immer den Nutzer fragen.
+<!-- /nur-admin -->"""
 
 USER_VORLAGE = """# User Profile
 

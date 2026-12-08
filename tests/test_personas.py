@@ -27,7 +27,10 @@ class Personas(unittest.TestCase):
     def test_laenge_und_aufbau(self):
         for n in self.namen():
             t = lies(os.path.join(P, n))
-            self.assertLess(len(t.split()), 400, n)
+            # Nutzer sehen den Text ohne <!-- nur-admin -->-Abschnitte: der muss kurz bleiben (Kontext klein)
+            nutzer = re.sub(r"<!-- nur-admin -->.*?<!-- /nur-admin -->", "", t, flags=re.S)
+            self.assertLess(len(nutzer.split()), 400, n)
+            self.assertLess(len(t.split()), 500, n)
             self.assertIn("## Beispiele", t, n)
             self.assertIn("## Darf", t, n)
 
