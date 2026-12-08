@@ -72,7 +72,6 @@ USER_VORLAGE = """# User Profile
 
 ## Grundlegendes
 
-- **Name**: David
 - **Sprache**: Deutsch
 - **Zeitzone**: Europe/Berlin (MEZ/MESZ)
 
@@ -83,12 +82,14 @@ USER_VORLAGE = """# User Profile
 
 ## Kontext
 
-- David betreibt ccclau. Diese Instanz ist sein Frontend-Bot für die Persona.
+- Der Besitzer dieses Rechners betreibt ccclau; diese Instanz ist sein Frontend-Bot.
+- Es können mehrere freigeschaltete Personen schreiben. Sprich niemanden mit einem Namen an,
+  solange du nicht sicher weißt, wer gerade schreibt.
 """
 
 MEM_VORLAGE = """# Langzeit-Gedächtnis
 
-Wichtige Fakten, die über Sitzungen hinweg bleiben. Hier anlegen, wenn David etwas
+Wichtige Fakten, die über Sitzungen hinweg bleiben. Hier anlegen, wenn der Nutzer etwas
 Dauerhaftes sagt (Präferenzen, Fakten, Entscheidungen).
 """
 

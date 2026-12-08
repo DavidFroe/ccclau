@@ -86,6 +86,9 @@ def main():
         m, rid = i
         if rid is None:
             continue
+        if m == "ping":   # lokal beantworten: nanobot prüft so, ob der Server lebt (Brücke kennt ping evtl. nicht)
+            reply(rid, {})
+            continue
         ziel = WURZEL / kennung()
         try:
             if m == "tools/call":

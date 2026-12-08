@@ -364,7 +364,8 @@ def vertrag_pruefen(ordner):
     return d, fehler
 
 
-MCP_PFLICHT = ("tools/list", "resources/list", "prompts/list")
+MCP_PFLICHT = ("tools/list", "resources/list", "prompts/list", "ping")
+MCP_ERGEBNIS_PFLICHT = ("ping",)   # hier reicht kein Fehler: nanobot wertet einen ping-Fehler als „Server kaputt“
 
 
 def mcp_antwortet(skript, zeit=15):
@@ -385,7 +386,7 @@ def mcp_antwortet(skript, zeit=15):
         ausgabe = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
     except OSError:
         return []
-    ids = set()
+    ids, ergebnis = set(), set()
     for z in ausgabe.splitlines():
         try:
             o = json.loads(z)
@@ -393,10 +394,16 @@ def mcp_antwortet(skript, zeit=15):
             continue
         if isinstance(o, dict) and ("result" in o or "error" in o):
             ids.add(o.get("id"))
+            if "result" in o:
+                ergebnis.add(o.get("id"))
     if 1 not in ids:
         return []   # startet ohne Einrichtung nicht → kein Urteil
-    return ["MCP antwortet nicht auf %s (muss Ergebnis oder JSON-RPC-Fehler liefern, sonst hängt z. B. "
-            "der Telegram-Bot beim Start)" % m for i, m in enumerate(MCP_PFLICHT) if i + 2 not in ids]
+    fehler = ["MCP antwortet nicht auf %s (muss Ergebnis oder JSON-RPC-Fehler liefern, sonst hängt z. B. "
+              "der Telegram-Bot beim Start)" % m for i, m in enumerate(MCP_PFLICHT) if i + 2 not in ids]
+    fehler += ["MCP muss %s mit einem Ergebnis beantworten (leeres {} genügt), nicht mit einem Fehler – sonst "
+               "meldet nanobot jeden Werkzeugaufruf als fehlgeschlagen" % m
+               for i, m in enumerate(MCP_PFLICHT) if m in MCP_ERGEBNIS_PFLICHT and i + 2 in ids and i + 2 not in ergebnis]
+    return fehler
 
 
 def _einrichtung_pruefen(d, ordner):

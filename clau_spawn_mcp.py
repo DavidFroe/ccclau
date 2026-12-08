@@ -202,5 +202,13 @@ for line in sys.stdin:
         except Exception as e:
             txt, bad = "Fehler: %r" % e, True
         reply(i, {"content": [{"type": "text", "text": txt}], "isError": bad})
+    elif m == "ping":
+        reply(i, {})   # nanobot prüft so, ob der Server lebt – ein Fehler hier ließ jeden Werkzeugaufruf scheitern
+    elif m == "resources/list":
+        reply(i, {"resources": []})
+    elif m == "resources/templates/list":
+        reply(i, {"resourceTemplates": []})
+    elif m == "prompts/list":
+        reply(i, {"prompts": []})
     elif i is not None:
         reply(i, err={"code": -32601, "message": "unbekannt"})
