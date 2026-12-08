@@ -652,8 +652,9 @@ def _erlauben(name, uid, anzeigename=""):
 
 def _koppeln_laufend(name, bis, t0):
     """Bot läuft: nanobot schickt Unbekannten im Direktchat einen Kopplungscode und legt ihn in
-    <home>/pairing.json ab. Der erste neue Eintrag nach t0 wird sofort freigegeben (nanobot prüft die
-    Freigabe bei jeder Nachricht neu, kein Neustart nötig)."""
+    <home>/pairing.json ab. Der erste neue Eintrag nach t0 wird erlaubt — über allowFrom in config.json,
+    das der Bot live nachlädt (front_start.freigabe_live). pairing.json wird im Fenster nur gelesen:
+    nanobot schreibt sie selbst, gleichzeitiges Schreiben ging verloren."""
     import time
     pfad = os.path.join(instanz_ordner(name), "pairing.json")
     # Scharf schalten: alte offene Anfragen verwerfen — sonst bekäme jemand, der schon vorher geschrieben
@@ -683,15 +684,6 @@ def _koppeln_laufend(name, bis, t0):
         if neu:
             code, info = min(neu, key=lambda x: float(x[1].get("created_at") or 0))
             sender = str(info["sender_id"])
-            d["pending"].pop(code, None)
-            appr = d.setdefault("approved", {})
-            liste = set(appr.get("telegram") or [])
-            liste.add(sender)
-            appr["telegram"] = sorted(liste)
-            fd = os.open(pfad + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(d, f, indent=2)
-            os.replace(pfad + ".tmp", pfad)
             uid, _, uname = sender.partition("|")
             return uid, ("@" + uname) if uname else ""
         time.sleep(2)

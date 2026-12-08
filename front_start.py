@@ -231,6 +231,41 @@ def versand_einschraenken():
     return True
 
 
+def freigabe_live(home):
+    """Erlaubt-Liste (allowFrom) bei jeder Prüfung aus <home>/config.json nachladen, wenn sich die Datei
+    geändert hat. nanobot liest sie sonst nur beim Start: Freischalten/Entfernen über das clau-Menü wirkte
+    erst nach einem Neustart. Ist die Datei kaputt oder nicht lesbar, bleibt die bisherige Liste."""
+    try:
+        from nanobot.channels.telegram.runtime import TelegramChannel
+    except Exception:
+        return False
+    pfad = os.path.join(home, "config.json")
+    stand = {"mtime": None, "liste": None}
+    original = TelegramChannel.is_allowed
+
+    def is_allowed(self, sender_id):
+        try:
+            mt = os.stat(pfad).st_mtime_ns
+            if mt != stand["mtime"]:
+                with open(pfad, encoding="utf-8") as f:
+                    cfg = json.load(f)
+                liste = cfg["channels"]["telegram"].get("allowFrom") or []
+                if not isinstance(liste, list):
+                    raise ValueError("allowFrom ist keine Liste")
+                stand.update(mtime=mt, liste=[str(x) for x in liste])
+            if stand["liste"] is not None:
+                if isinstance(self.config, dict):
+                    self.config["allowFrom"] = list(stand["liste"])
+                    self.config.pop("allow_from", None)
+                else:
+                    setattr(self.config, "allow_from", list(stand["liste"]))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return original(self, sender_id)
+    TelegramChannel.is_allowed = is_allowed
+    return True
+
+
 def ziele_abschalten():
     """Ziel-Funktion von nanobot ganz weglassen: weder create_goal/update_goal noch /goal werden
     registriert (sie hängen nicht am ToolLoader, sondern an goal.assembly.install_goal)."""
@@ -328,8 +363,10 @@ def deutsch_und_name(home):
         return hilfe
 
     def kopplung(code):
-        return ("Hallo! Ich bin %s. Du bist noch nicht freigeschaltet – ich antworte erst, wenn der "
-                "Besitzer dich freischaltet.\n\n(Kopplungscode: `%s`)" % (name, code))
+        # Ohne Code: freigeschaltet wird über das clau-Menü (Freischalten scharf / Erlaubte Nutzer),
+        # der Code verwirrte nur
+        return ("Hallo! Ich bin %s. Du bist noch nicht freigeschaltet – ich antworte, sobald der "
+                "Besitzer dich freischaltet." % name)
     try:
         from nanobot.command import builtin
         builtin.build_help_text = hilfe_text
@@ -395,6 +432,9 @@ def main(argv=None):
 
     deutsch_und_name(home)
     hinweise_deutsch()
+    if not freigabe_live(home):
+        print("Hinweis: Erlaubt-Liste wird nicht live nachgeladen (andere nanobot-Version?) — "
+              "Änderungen erst nach Neustart des Bots", file=sys.stderr)
     # Das lokale Modell braucht bei voller Auslastung oder Modellwechsel mitunter > 90 s (nanobot-Standard)
     os.environ.setdefault("NANOBOT_STREAM_IDLE_TIMEOUT_S", "300")
     os.environ.setdefault("NANOBOT_OPENAI_COMPAT_TIMEOUT_S", "300")

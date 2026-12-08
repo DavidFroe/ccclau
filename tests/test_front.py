@@ -202,8 +202,8 @@ class Kopplung(Basis):
         self.assertIn("('222', '@anna')", r.stdout, r.stderr)
         with open(os.path.join(home, "pairing.json")) as f:
             d = json.load(f)
-        self.assertEqual(d["approved"]["telegram"], ["222|anna"])
-        self.assertNotIn("NEUE-1111", d["pending"])
+        self.assertEqual(d["approved"], {})                # im Fenster nur lesen – nanobot schreibt die Datei
+        self.assertIn("NEUE-1111", d["pending"])
         self.assertNotIn("ALTE-0000", d["pending"])       # alte Anfragen werden beim Scharfschalten verworfen
 
     def test_gruppenmodus_umschalten(self):
@@ -306,6 +306,55 @@ class Ziele(unittest.TestCase):
         self.assertEqual(json.loads(con.execute("SELECT metadata FROM sessions WHERE key='a'").fetchone()[0]),
                          {"andere": 1})
         con.close()
+
+
+class FreigabeLive(unittest.TestCase):
+    """Erlaubt-Liste wird bei Änderung von config.json sofort wirksam (ohne Neustart) – auch Entfernen."""
+
+    def test_nachladen(self):
+        import types
+        t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t, ignore_errors=True)
+
+        class Cfg:
+            allow_from = ["111"]
+
+        class TelegramChannel:     # wie nanobot: id|username, ID oder Name muss in allow_from stehen
+            def __init__(self):
+                self.config = Cfg()
+
+            def is_allowed(self, sender_id):
+                sid, _, name = str(sender_id).partition("|")
+                return sid in self.config.allow_from or name in self.config.allow_from
+        mods = {"nanobot": types.ModuleType("nanobot"), "nanobot.channels": types.ModuleType("nanobot.channels"),
+                "nanobot.channels.telegram": types.ModuleType("nanobot.channels.telegram"),
+                "nanobot.channels.telegram.runtime": types.ModuleType("nanobot.channels.telegram.runtime")}
+        mods["nanobot.channels.telegram.runtime"].TelegramChannel = TelegramChannel
+        alt = {k: sys.modules.get(k) for k in mods}
+        sys.modules.update(mods)
+        self.addCleanup(lambda: [sys.modules.pop(k) if v is None else sys.modules.__setitem__(k, v)
+                                 for k, v in alt.items()])
+        sys.path.insert(0, REPO)
+        import front_start
+        cfg = os.path.join(t, "config.json")
+
+        def schreiben(liste, mt):
+            with open(cfg, "w") as f:
+                json.dump({"channels": {"telegram": {"allowFrom": liste}}}, f)
+            os.utime(cfg, ns=(mt, mt))
+        schreiben(["111"], 10 ** 18)
+        self.assertTrue(front_start.freigabe_live(t))
+        k = TelegramChannel()
+        self.assertFalse(k.is_allowed("222|anna"))
+        schreiben(["111", "222"], 10 ** 18 + 1)           # Freischalten über das Menü
+        self.assertTrue(k.is_allowed("222|anna"))
+        schreiben(["111"], 10 ** 18 + 2)                  # Entfernen wirkt auch sofort
+        self.assertFalse(k.is_allowed("222|anna"))
+        with open(cfg, "w") as f:                         # kaputte Datei: alte Liste bleibt
+            f.write("{kaputt")
+        os.utime(cfg, ns=(10 ** 18 + 3, 10 ** 18 + 3))
+        self.assertTrue(k.is_allowed("111"))
+        self.assertFalse(k.is_allowed("222|anna"))
 
 
 class Hinweise(unittest.TestCase):

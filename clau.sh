@@ -8347,6 +8347,11 @@ _tg_nutzer_menu() {
   done
 }
 
+# Freischalten scharf = der Kopplungsprozess läuft noch (das tmux-Fenster allein sagt nichts)
+_koppeln_scharf() {
+  pgrep -f "^python3 [^ ]*front_instanz\.py koppeln" >/dev/null 2>&1
+}
+
 # Telegram-Bot: ein nanobot pro clau (front_instanz.py) — dasselbe wie clau --bot
 choose_bot_menu() {
   local fi="$CLAU_DIR/front_instanz.py" c n
@@ -8357,7 +8362,7 @@ choose_bot_menu() {
     echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
     echo "  2) Starten / Stoppen"
     echo "  3) Erlaubte Nutzer (User-IDs)   anzeigen / hinzufügen / entfernen"
-    if tmux has-session -t "=clau-koppeln" 2>/dev/null; then
+    if _koppeln_scharf; then
       echo "  4) 🔓 Freischalten ist SCHARF — abschalten"
     else
       echo "  4) Freischalten scharf schalten (wie WPS): der nächste neue Nutzer, der dem Bot schreibt, ist drin"
@@ -8373,16 +8378,18 @@ choose_bot_menu() {
       2) python3 "$fi" umschalten || true ;;
       3) if [[ -n "$n" ]]; then _tg_nutzer_menu "bot:$n"; else echo "Erst 1) einrichten."; fi ;;
       4) [[ -n "$n" ]] || { echo "Erst 1) einrichten."; continue; }
-         if tmux has-session -t "=clau-koppeln" 2>/dev/null; then
+         if _koppeln_scharf; then
            if ask_yes_no "Freischalten ist scharf. Jetzt abschalten?"; then
-             tmux kill-session -t "=clau-koppeln" 2>/dev/null; echo "🔒 Abgeschaltet."
+             tmux kill-session -t "=clau-koppeln" 2>/dev/null
+             pkill -f "^python3 [^ ]*front_instanz\.py koppeln" 2>/dev/null; echo "🔒 Abgeschaltet."
            fi
            continue
          fi
+         tmux kill-session -t "=clau-koppeln" 2>/dev/null   # altes, fertiges Fenster aufräumen
          printf "Wie lange scharf? [Stunden, Enter=24]: "; read -r v
          [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 ]] || v=24
          if _have tmux; then
-           tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln --minuten $((v*60)); sleep 3600"
+           tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln --minuten $((v*60))"
            echo "🔓 Scharf für $v Std. im Hintergrund. Schick jetzt den Bot-Link (t.me/…) weiter."
            echo "   Du kannst normal weiter mit dem Bot chatten — eingetragene Nutzer zählen nicht."
            echo "   Ergebnis: oben bei „Erlaubt“. Nochmal 4) = abschalten."
