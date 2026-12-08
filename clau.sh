@@ -7154,6 +7154,7 @@ After=network.target
 
 [Service]
 WorkingDirectory=$CLAU_DIR
+Environment=PATH=$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/env python3 $CLAU_DIR/clau_sitzungen.py dienst
 Restart=on-failure
 RestartSec=5

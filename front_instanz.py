@@ -27,6 +27,7 @@ import getpass
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -441,10 +442,34 @@ def starten(name):
     host = cfg.get("gateway", {}).get("host", "127.0.0.1")
     if host not in ("127.0.0.1", "localhost"):
         fehler("Gateway bindet nicht nur auf localhost (%s)" % host)
+    _sitzungsdienst_sicherstellen()
     venv_python = os.path.join(os.path.dirname(VENV_NANOBOT), "python")
     cmd = [venv_python, FRONT_START, "--home", home, "gateway", "--foreground"]
     subprocess.run(["tmux", "new-session", "-d", "-s", sitzung] + cmd, check=True)
     print("gestartet: tmux '%s' (Gateway nur 127.0.0.1, gesperrte Werkzeuge aktiv)" % sitzung)
+
+
+def _sitzungsdienst_sicherstellen():
+    """Plugin-Sitzungen brauchen den Sitzungsdienst: läuft er nicht, als systemd-Userdienst einrichten.
+    Ohne systemd nur ein Hinweis (der Bot läuft trotzdem, nur ohne Hintergrund-Sitzungen)."""
+    import urllib.request
+    import urllib.error
+    api = os.environ.get("CLAU_SITZUNGEN_API", "http://127.0.0.1:17777")
+    try:
+        urllib.request.urlopen(api + "/liste", timeout=2).close()
+        return
+    except urllib.error.HTTPError:
+        return   # antwortet (z. B. 401 ohne Token) → läuft
+    except (urllib.error.URLError, OSError):
+        pass
+    if os.environ.get("CLAU_KEIN_SITZUNGSDIENST") == "1" or not shutil.which("systemctl"):
+        print("Hinweis: Sitzungsdienst läuft nicht (clau --sitzungen-dienst install) – "
+              "Plugin-Sitzungen sind bis dahin nicht verfügbar.")
+        return
+    r = subprocess.run(["bash", os.path.join(REPO, "clau.sh"), "--sitzungen-dienst", "install"],
+                       capture_output=True, text=True, timeout=60)
+    print("Sitzungsdienst eingerichtet." if r.returncode == 0 else
+          "Hinweis: Sitzungsdienst ließ sich nicht starten – Plugin-Sitzungen fehlen.")
 
 
 def stoppen(name):
