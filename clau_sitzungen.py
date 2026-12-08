@@ -466,23 +466,54 @@ def plugin_einstellung(plugin, key):
         return ""
 
 
+def sub_presets(plugin):
+    """Erlaubte Subagenten-Presets des Plugins (Einrichtungsfeld …_SUB_PRESETS, Namen mit Komma) aus der
+    globalen Liste (rollen.py presets). Unbekannte Namen fallen weg."""
+    namen = [n.strip() for n in plugin_einstellung(plugin, "SUB_PRESETS").replace(" ", ",").split(",") if n.strip()]
+    if not namen:
+        return []
+    try:
+        import rollen
+        alle = {p["name"]: p for p in rollen.presets()}
+    except Exception:
+        return []
+    return [alle[n] for n in namen if n in alle]
+
+
 def pi_sub_server(plugin):
-    """MCP-Eintrag pi-Subagenten für die Sitzung (SUB_HARNESS=pi), sonst None. Baut clau selbst
-    (pi-Konfiguration, Nutzer-Header) – derselbe Weg wie CLAU_PI_SUB=1 in clau."""
-    if plugin_einstellung(plugin, "SUB_HARNESS") != "pi":
+    """MCP-Eintrag pi-Subagenten für die Sitzung, sonst None: aus den pi-Presets des Plugins oder
+    (älter) SUB_HARNESS=pi + SUB_MODELL. Baut clau selbst (pi-Konfiguration, Nutzer-Header)."""
+    pis = [p for p in sub_presets(plugin) if p.get("harness") == "pi"]
+    env = dict(os.environ, CLAU_QQ_USER=_global("CLAU_QQ_USER", "ccclau"), OWL_BASE_URL=_global("OWL_BASE_URL"))
+    if pis:
+        modell, gross = pis[0]["modell"], ""
+        env["CLAU_PI_SUB_PRESETS"] = " ".join("%s=%s" % (p["name"], p["modell"]) for p in pis)
+    elif not sub_presets(plugin) and plugin_einstellung(plugin, "SUB_HARNESS") == "pi":
+        modell, gross = plugin_einstellung(plugin, "SUB_MODELL"), plugin_einstellung(plugin, "SUB_MODELL_GROSS")
+    else:
         return None
-    modell = plugin_einstellung(plugin, "SUB_MODELL")
     if not modell:
         return None
     clau = os.path.join(CLAU_DIR, "clau.sh")
-    env = dict(os.environ, CLAU_QQ_USER=_global("CLAU_QQ_USER", "ccclau"), OWL_BASE_URL=_global("OWL_BASE_URL"))
     try:
-        r = subprocess.run(["bash", clau, "--pi-sub-json", modell, plugin_einstellung(plugin, "SUB_MODELL_GROSS")],
+        r = subprocess.run(["bash", clau, "--pi-sub-json", modell, gross],
                            capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
         zeile = [z for z in r.stdout.splitlines() if z.startswith("{")]
         return json.loads(zeile[-1]) if zeile else None
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
+
+
+def spawn_server(plugin):
+    """MCP-Eintrag clau-spawn mit den Claude-Code-Presets des Plugins, sonst None."""
+    ccs = [p for p in sub_presets(plugin) if p.get("harness") == "claude"]
+    if not ccs:
+        return None
+    presets = {p["name"]: {k: p[k] for k in ("modell", "effort", "info") if p.get(k)} for p in ccs}
+    return {"type": "stdio", "command": sys.executable, "args": [os.path.join(CLAU_DIR, "clau_spawn_mcp.py")],
+            "env": {"CLAU_SPAWN_PRESETS_JSON": json.dumps(presets, ensure_ascii=False),
+                    "CLAU_QQ_USER": _global("CLAU_QQ_USER", "ccclau"), "OWL_BASE_URL": _global("OWL_BASE_URL"),
+                    "PATH": os.environ.get("PATH", ""), "HOME": os.path.expanduser("~")}}
 
 
 def mcp_server_bauen(plugin, sid):
@@ -508,6 +539,9 @@ def mcp_server_bauen(plugin, sid):
     pi = pi_sub_server(plugin)
     if pi:
         servers["pi_sub"] = pi
+    sp = spawn_server(plugin)
+    if sp:
+        servers["clau_spawn"] = sp
     return servers
 
 
@@ -544,7 +578,20 @@ def agent_md_pfad_bauen(plugin, sid):
         "Bevor du etwas neu erfindest, schau in den vorhandenen Gitea-Repos (Topic "
         "deines Plugins) nach ähnlichen Projekten, Symbolen, Footprints. Schreibe nur "
         "ins eigene Sitzungs-Repo; andere Repos nur lesen.")
-    if plugin_einstellung(plugin, "SUB_HARNESS") == "pi" and plugin_einstellung(plugin, "SUB_MODELL"):
+    presets = sub_presets(plugin)
+    if presets:
+        zeilen = []
+        for p in presets:
+            werkzeug = "`pi_agent_starten` (preset=%s)" if p["harness"] == "pi" else "`starten` von clau_spawn (preset=%s)"
+            zeilen.append("- %s: %s + %s%s → %s" % (p["name"], p["harness"], p["modell"],
+                                                   (" – " + p["info"]) if p.get("info") else "", werkzeug % p["name"]))
+        teile.append(
+            "## Unteragenten\n"
+            "Abgegrenzte Teilaufgaben (Recherche, Datenblatt auswerten, Dateien prüfen, Routinearbeit) gibst du an "
+            "Unteragenten ab – das spart Kontext und Kosten. Erlaubt sind nur diese Presets:\n" + "\n".join(zeilen) +
+            "\nNimm das günstigste passende; pi-Aufträge mehrere parallel starten, danach einmal "
+            "`pi_agent_abwarten`. Was Überblick über das ganze Projekt braucht, machst du selbst.")
+    elif plugin_einstellung(plugin, "SUB_HARNESS") == "pi" and plugin_einstellung(plugin, "SUB_MODELL"):
         gross = plugin_einstellung(plugin, "SUB_MODELL_GROSS")
         teile.append(
             "## Unteragenten (pi)\n"

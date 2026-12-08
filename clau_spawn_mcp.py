@@ -14,13 +14,23 @@ CLAU = os.path.join(HIER, "clau.sh")
 STR = {"type": "string"}
 LST = {"type": "array", "items": STR}
 
+# Erlaubte Presets (vom Sitzungsdienst gesetzt): {"cc-141": {"modell": "owl:141", "effort": "low", "info": …}}.
+# Sind welche gesetzt, nimmt starten Modell/Effort nur daraus.
+try:
+    PRESETS = json.loads(os.environ.get("CLAU_SPAWN_PRESETS_JSON") or "{}")
+except ValueError:
+    PRESETS = {}
+
 TOOLS = [
     ("starten", "Subagenten-Sitzung in tmux starten (clau --spawn), fertig bei clau angemeldet. "
      "Mit agent: nutzt die Vorlage subagenten/subagent_<agent>.md (Standardwerte aus ihrer Kopfzeile); "
      "auftrag-Text ohne Auftragsdatei → 'Lies … und führe diese Aufgabe aus: <auftrag>'. "
      "Ausdrücklich gesetzte modell/effort/ordner gehen vor den Vorlagen-Werten. Gibt Session-ID und tmux-Name zurück.",
      {"agent": STR, "name": STR, "auftrag": STR, "modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
-      "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}, "ordner": STR}, []),
+      "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}, "ordner": STR,
+      **({"preset": {"type": "string", "enum": list(PRESETS), "description":
+          "Claude-Code-Unteragent: " + ", ".join("%s = %s" % (n, p.get("info") or p["modell"]) for n, p in PRESETS.items())
+          + ". Modell/Effort kommen aus dem Preset."}} if PRESETS else {})}, []),
     ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
     ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
     ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
@@ -147,6 +157,11 @@ def vorlage_anlegen(a):
 
 def run(name, a):
     if name == "starten":
+        if PRESETS:
+            n = a.get("preset") or next(iter(PRESETS))
+            if n not in PRESETS:
+                return "unbekanntes Preset %r, erlaubt: %s" % (n, ", ".join(PRESETS)), True
+            a = dict(a, modell=PRESETS[n]["modell"], effort=PRESETS[n].get("effort") or a.get("effort"))
         cmd = ["--spawn"]
         if a.get("agent"):
             cmd += ["--agent", a["agent"]]

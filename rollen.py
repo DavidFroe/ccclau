@@ -11,8 +11,16 @@ Aufruf:
   rollen.py zeigen                         Übersicht
   rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
   rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
+  rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
+  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text]   Preset anlegen/ändern
+  rollen.py preset-weg <name>              Preset entfernen
 Felder: modell, harness, effort
+
+Subagenten-Presets: die Kombinationen Harness + Modell, die Unteragenten benutzen dürfen
+(z. B. pi-auto = pi + owl:279, cc-141 = claude + owl:141). Plugins wählen daraus
+(Einrichtungsfeld CLAU_<PLUGIN>_SUB_PRESETS = Namen mit Komma).
 """
+import re
 import json
 import os
 import sys
@@ -93,6 +101,78 @@ def setzen(rolle, paare):
     return r
 
 
+PRESET_HARNESSE = ("pi", "claude")
+_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def presets():
+    """Liste der Subagenten-Presets: [{name, harness, modell, effort?, info?}, …]"""
+    p = (lesen().get("subagent") or {}).get("presets") or []
+    return [x for x in p if isinstance(x, dict) and x.get("name")]
+
+
+def preset(name):
+    return next((x for x in presets() if x["name"] == name), None)
+
+
+def _schreiben(d):
+    p = pfad()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+
+
+def preset_setzen(name, paare):
+    if not _NAME_RE.match(name or ""):
+        raise ValueError("Preset-Name nur a-z, 0-9, _ und - (max. 32 Zeichen): %r" % name)
+    alt = preset(name) or {"name": name}
+    neu = dict(alt)
+    for feld, v in paare:
+        if feld not in ("harness", "modell", "effort", "info"):
+            raise ValueError("Preset-Feld muss harness, modell, effort oder info sein, nicht %r" % feld)
+        if feld != "info" and any(c in v for c in " \t\n\"'`$;|&<>\\"):
+            raise ValueError("ungültiger Wert: %r" % v)
+        if feld == "harness" and v not in PRESET_HARNESSE:
+            raise ValueError("Harness eines Presets muss %s sein" % " oder ".join(PRESET_HARNESSE))
+        if feld == "effort" and v and v not in EFFORTS:
+            raise ValueError("Effort muss einer von %s sein" % ", ".join(EFFORTS))
+        if v:
+            neu[feld] = v
+        else:
+            neu.pop(feld, None)
+    if neu.get("harness") not in PRESET_HARNESSE or not neu.get("modell"):
+        raise ValueError("Preset braucht harness (pi|claude) und modell")
+    d = lesen()
+    sub = dict(d.get("subagent") or {})
+    liste = [x for x in presets() if x["name"] != name]
+    liste.append(neu)
+    sub["presets"] = liste
+    d["subagent"] = sub
+    _schreiben(d)
+    return neu
+
+
+def preset_entfernen(name):
+    d = lesen()
+    sub = dict(d.get("subagent") or {})
+    vorher = presets()
+    sub["presets"] = [x for x in vorher if x["name"] != name]
+    d["subagent"] = sub
+    _schreiben(d)
+    return len(vorher) != len(sub["presets"])
+
+
+def presets_zeigen():
+    p = presets()
+    if not p:
+        return "(keine Subagenten-Presets – anlegen: rollen.py preset pi-auto harness=pi modell=owl:279)"
+    return "\n".join("%-14s %-7s %-12s %-7s %s" % (x["name"], x["harness"], x["modell"], x.get("effort", ""),
+                                                   x.get("info", "")) for x in p)
+
+
 def zeigen():
     d = lesen()
     zeilen = []
@@ -103,12 +183,38 @@ def zeigen():
             v = r.get(feld)
             teile.append("%s=%s" % (feld, v if v else STANDARD[rolle][feld] + " (Standard)"))
         zeilen.append("%-9s %-38s %s" % (rolle, BESCHREIBUNG[rolle], "  ".join(teile)))
+    zeilen.append("Subagenten-Presets:")
+    zeilen.append(presets_zeigen())
     return "\n".join(zeilen)
 
 
 def main(argv):
     if not argv or argv[0] == "zeigen":
         print(zeigen())
+        return 0
+    if argv[0] == "presets":
+        print(presets_zeigen())
+        return 0
+    if argv[0] == "preset" and len(argv) >= 2:
+        paare = []
+        for a in argv[2:]:
+            if "=" not in a:
+                print("erwartet feld=wert, nicht %r" % a, file=sys.stderr)
+                return 1
+            k, _, v = a.partition("=")
+            paare.append((k.strip(), v.strip()))
+        try:
+            preset_setzen(argv[1], paare)
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        print(presets_zeigen())
+        return 0
+    if argv[0] == "preset-weg" and len(argv) == 2:
+        if not preset_entfernen(argv[1]):
+            print("kein Preset %r" % argv[1], file=sys.stderr)
+            return 1
+        print(presets_zeigen())
         return 0
     if argv[0] == "wert" and len(argv) == 3:
         print(wert(argv[1], argv[2]))

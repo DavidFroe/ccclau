@@ -1826,6 +1826,20 @@ _pi_sub_server_json() {
     garg="$(CLAU_PI_AGENT_DIR="$CLAU_PI_HOME/agent" python3 "$PI_SETUP_SCRIPT" model-arg "$gross" 2>/dev/null)"
     [[ -n "$garg" ]] || { echo "pi-Subagenten: großes Modell $gross nicht auflösbar – nur $mdl." >&2; gross=""; }
   fi
+  # Presets (CLAU_PI_SUB_PRESETS="name=owl:279 name2=owl:278"): je Name das pi-Modellargument auflösen
+  local pjson="" pn pm parg
+  if [[ -n "${CLAU_PI_SUB_PRESETS:-}" ]]; then
+    local paare=()
+    for pn in $CLAU_PI_SUB_PRESETS; do
+      pm="${pn#*=}"; pn="${pn%%=*}"; [[ "$pm" == owl:* ]] || pm="owl:$pm"
+      parg="$(CLAU_PI_AGENT_DIR="$CLAU_PI_HOME/agent" python3 "$PI_SETUP_SCRIPT" model-arg "$pm" 2>/dev/null)"
+      if [[ -n "$parg" ]]; then paare+=("$pn" "$parg" "$pm"); else echo "pi-Subagenten: Preset $pn ($pm) nicht auflösbar." >&2; fi
+    done
+    pjson="$(python3 -c '
+import json, sys
+a = sys.argv[1:]
+print(json.dumps({a[i]: {"model": a[i + 1], "label": a[i + 2]} for i in range(0, len(a), 3)}))' "${paare[@]}")"
+  fi
   python3 -c '
 import json, sys
 a = sys.argv[1:]
@@ -1833,9 +1847,11 @@ env = {"CLAU_PI_BIN": a[1], "PI_CODING_AGENT_DIR": a[2], "CLAU_PI_SUB_MODEL": a[
        "CLAU_PI_SUB_MAX": a[5], "CLAU_PI_SUB_TIMEOUT": a[6], "PATH": a[7], "HOME": a[8]}
 if a[9]:
     env.update({"CLAU_PI_SUB_GROSS_MODEL": a[9], "CLAU_PI_SUB_GROSS_LABEL": a[10]})
+if a[11] not in ("", "{}"):
+    env["CLAU_PI_SUB_PRESETS_JSON"] = a[11]
 print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3",
                   "args": [a[0]], "env": env}))' \
-    "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-2}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME" "$garg" "$gross"
+    "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-2}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME" "$garg" "$gross" "$pjson"
 }
 
 # ── Gitea: eine gemeinsame lokale Instanz für alle clau-Sessions (gitea_mgr.py) ─────────────────────────────
@@ -8954,7 +8970,8 @@ parse_args() {
         _ensure_pi; exit $?
         ;;
       --pi-sub-json)
-        # Für den Sitzungsdienst: MCP-Eintrag pi-Subagenten (Modell, optional großes Modell) als JSON
+        # Für den Sitzungsdienst: MCP-Eintrag pi-Subagenten (Modell, optional großes Modell) als JSON;
+        # Presets über die Umgebung CLAU_PI_SUB_PRESETS="name=owl:279 …"
         shift
         CLAU_PI_SUB=1 CLAU_PI_SUB_MODEL="${1:-}" CLAU_PI_SUB_GROSS="${2:-}" _pi_sub_server_json
         exit $?

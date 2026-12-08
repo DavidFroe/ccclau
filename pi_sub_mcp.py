@@ -32,6 +32,14 @@ LABEL = os.environ.get("CLAU_PI_SUB_LABEL", MODEL)
 # optional: stärkeres Modell für schwierige Teilaufgaben (Werkzeug-Parameter gross=true)
 GROSS = os.environ.get("CLAU_PI_SUB_GROSS_MODEL", "")
 GROSS_LABEL = os.environ.get("CLAU_PI_SUB_GROSS_LABEL", GROSS)
+# Presets: {"pi-auto": {"model": "owl/279", "label": "owl:279"}, …} – der Aufrufer wählt mit preset=<name>
+try:
+    PRESETS = json.loads(os.environ.get("CLAU_PI_SUB_PRESETS_JSON") or "{}")
+except ValueError:
+    PRESETS = {}
+if PRESETS and not MODEL:
+    _erst = next(iter(PRESETS.values()))
+    MODEL, LABEL = _erst["model"], _erst.get("label", _erst["model"])
 MAX_PAR = max(1, int(os.environ.get("CLAU_PI_SUB_MAX", "2") or 2))
 TIMEOUT = int(os.environ.get("CLAU_PI_SUB_TIMEOUT", "1800") or 1800)
 LOG_DIR = os.environ.get("CLAU_PI_SUB_LOG_DIR",
@@ -54,7 +62,11 @@ TOOLS = [
          "nur_lesen": {"type": "boolean", "description": "true = darf nichts ändern (Recherche, Review, Tests lesen)"},
          **({"gross": {"type": "boolean", "description":
              f"true = stärkeres Modell ({GROSS_LABEL}) statt {LABEL or 'Standard'} – nur für schwierige Teilaufgaben, "
-             "es kostet mehr"}} if GROSS else {})},
+             "es kostet mehr"}} if GROSS else {}),
+         **({"preset": {"type": "string", "enum": list(PRESETS), "description":
+             "Unteragent-Preset (Modell): " + ", ".join("%s = %s" % (n, p.get("label", p["model"]))
+                                                       for n, p in PRESETS.items())
+             + ". Ohne Angabe: " + next(iter(PRESETS))}} if PRESETS else {})},
          "required": ["auftrag"]}},
     {"name": "pi_agent_abwarten",
      "description": "Wartet, bis die angegebenen Aufträge (ohne ids: alle offenen) fertig sind, und liefert je Auftrag Status, Dauer, Bericht.",
@@ -75,10 +87,13 @@ _n = [0]
 
 
 class Job:
-    def __init__(self, jid, auftrag, nur_lesen, gross=False):
+    def __init__(self, jid, auftrag, nur_lesen, gross=False, preset=""):
         self.id, self.auftrag, self.nur_lesen = jid, auftrag, nur_lesen
         self.modell = GROSS if (gross and GROSS) else MODEL
         self.label = GROSS_LABEL if (gross and GROSS) else LABEL
+        if preset in PRESETS:
+            self.modell = PRESETS[preset]["model"]
+            self.label = "%s (%s)" % (preset, PRESETS[preset].get("label", self.modell))
         self.status, self.rc, self.t0, self.t1, self.out = "wartet", None, None, None, ""
         self.done = threading.Event()
         self.logname = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{jid}.log"
@@ -127,9 +142,12 @@ def starten(a):
     auftrag = (a.get("auftrag") or "").strip()
     if not auftrag:
         return {"fehler": "auftrag ist leer"}, True
+    preset = (a.get("preset") or "").strip()
+    if preset and preset not in PRESETS:
+        return {"fehler": "unbekanntes Preset %r, verfügbar: %s" % (preset, ", ".join(PRESETS) or "keine")}, True
     with _lock:
         _n[0] += 1
-        job = Job(f"p{_n[0]}", auftrag, bool(a.get("nur_lesen")), bool(a.get("gross")))
+        job = Job(f"p{_n[0]}", auftrag, bool(a.get("nur_lesen")), bool(a.get("gross")), preset)
         _jobs[job.id] = job
     threading.Thread(target=job.run, daemon=True).start()
     time.sleep(0.05)

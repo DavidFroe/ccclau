@@ -74,6 +74,20 @@ class Rollen(unittest.TestCase):
         self.assertEqual(clau_sitzungen.standard_modell(), "opus")
         os.environ.pop("CLAU_SITZUNGEN_MODELL")
 
+    def test_presets(self):
+        self.assertEqual(self.r("preset", "pi-auto", "harness=pi", "modell=owl:279", "info=Qwen Auto").returncode, 0)
+        self.assertEqual(self.r("preset", "cc-141", "harness=claude", "modell=owl:141", "effort=low").returncode, 0)
+        self.r("setze", "subagent", "effort=low")                                # Presets bleiben erhalten
+        import rollen
+        self.assertEqual([p["name"] for p in rollen.presets()], ["pi-auto", "cc-141"])
+        self.assertEqual(rollen.preset("cc-141")["effort"], "low")
+        for falsch in (("preset", "X Y", "harness=pi", "modell=a"), ("preset", "a", "harness=nano", "modell=x"),
+                       ("preset", "b", "harness=pi"), ("preset", "c", "harness=pi", "modell=a;rm")):
+            self.assertNotEqual(self.r(*falsch).returncode, 0, falsch)
+        self.assertEqual(self.r("preset-weg", "pi-auto").returncode, 0)
+        self.assertNotEqual(self.r("preset-weg", "pi-auto").returncode, 0)
+        self.assertIn("cc-141", self.r("zeigen").stdout)
+
     def test_clau_sh_rolle(self):
         self.r("setze", "subagent", "modell=haiku")
         skript = ('CLAU_DIR=%s; source <(sed -n "/^_rolle() {/p" %s/clau.sh); _rolle subagent modell; '

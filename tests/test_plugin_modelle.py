@@ -78,6 +78,70 @@ class PluginModelle(unittest.TestCase):
         self.assertIn('_global("CLAU_QQ_USER", "ccclau")', q)
 
 
+class Presets(unittest.TestCase):
+    """Plugin wählt Presets aus der globalen Liste: pi → pi_sub (CLAU_PI_SUB_PRESETS), claude → clau_spawn."""
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="clau-preset.")
+        self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+        p = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": self.t, "CLAU_QQ_USER": "toni"})
+        p.start()
+        self.addCleanup(p.stop)
+        import rollen
+        rollen.preset_setzen("pi-auto", [("harness", "pi"), ("modell", "owl:279")])
+        rollen.preset_setzen("pi-flash", [("harness", "pi"), ("modell", "owl:278")])
+        rollen.preset_setzen("cc-141", [("harness", "claude"), ("modell", "owl:141"), ("effort", "low")])
+        import clau_sitzungen
+        self.cs = clau_sitzungen
+        q = mock.patch.object(self.cs, "plugin_einstellung",
+                              side_effect=lambda pl, k: "pi-auto, cc-141, gibtsnicht" if k == "SUB_PRESETS" else "")
+        q.start()
+        self.addCleanup(q.stop)
+
+    def test_auswahl(self):
+        self.assertEqual([p["name"] for p in self.cs.sub_presets("kicad")], ["pi-auto", "cc-141"])
+
+    def test_pi_bekommt_nur_erlaubte(self):
+        aufrufe = []
+
+        def lauf(cmd, **k):
+            aufrufe.append((cmd, k["env"]))
+            return subprocess.CompletedProcess(cmd, 0, '{"type": "stdio"}\n', "")
+        with mock.patch.object(self.cs.subprocess, "run", side_effect=lauf):
+            self.assertEqual(self.cs.pi_sub_server("kicad"), {"type": "stdio"})
+        cmd, env = aufrufe[0]
+        self.assertEqual(cmd[-2:], ["owl:279", ""])
+        self.assertEqual(env["CLAU_PI_SUB_PRESETS"], "pi-auto=owl:279")          # pi-flash nicht erlaubt
+
+    def test_spawn_mit_presets(self):
+        s = self.cs.spawn_server("kicad")
+        self.assertEqual(json.loads(s["env"]["CLAU_SPAWN_PRESETS_JSON"]), {"cc-141": {"modell": "owl:141", "effort": "low"}})
+        self.assertEqual(s["env"]["CLAU_QQ_USER"], "toni")
+
+    def test_anleitung(self):
+        with mock.patch.object(self.cs, "SITZUNGEN_DIR", self.t), \
+                mock.patch.object(self.cs, "_plugin_eintrag", return_value=None):
+            with open(self.cs.agent_md_pfad_bauen("kicad", "s1"), encoding="utf-8") as f:
+                text = f.read()
+        self.assertIn("pi-auto: pi + owl:279", text)
+        self.assertIn("cc-141: claude + owl:141", text)
+        self.assertNotIn("pi-flash", text)
+
+
+class SpawnPresets(unittest.TestCase):
+    def test_starten_nimmt_preset_modell(self):
+        env = dict(os.environ, CLAU_SPAWN_PRESETS_JSON=json.dumps({"cc-141": {"modell": "owl:141", "effort": "low"}}))
+        code = ("import sys, json; sys.argv=['x']; sys.stdin=open('/dev/null'); import runpy; "
+                "g=runpy.run_path(%r); aufrufe=[]; g['run'].__globals__['_clau']=lambda *a, **k: (aufrufe.append(a) or ('ok', False)); "
+                "print(json.dumps([g['run']('starten', {'auftrag': 'x', 'modell': 'opus'}), aufrufe, "
+                "g['run']('starten', {'preset': 'nix'})]))" % os.path.join(REPO, "clau_spawn_mcp.py"))
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+        erg, aufrufe, falsch = json.loads(out.stdout.strip().splitlines()[-1])
+        self.assertIn("owl:141", aufrufe[0])                                   # opus wird überstimmt
+        self.assertIn("low", aufrufe[0])
+        self.assertTrue(falsch[1])
+
+
 class EinrichtungsSchluessel(unittest.TestCase):
     """plugin_einstellung findet CLAU_<PLUGIN>_SITZUNG_MODELL usw. über die Endung (echtes plugins-Modul)."""
 
@@ -111,6 +175,19 @@ class PiSubGross(unittest.TestCase):
                                )[0]["inputSchema"]["properties"]
         self.assertIn("gross", props)
         self.assertIn("owl:270", props["gross"]["description"])
+
+    def test_pi_presets(self):
+        env = {"CLAU_PI_SUB_MODEL": "", "CLAU_PI_SUB_PRESETS_JSON":
+               json.dumps({"pi-auto": {"model": "owl/279", "label": "owl:279"}, "pi-flash": {"model": "owl/278", "label": "owl:278"}})}
+        props = self.antworten(env)[0]["inputSchema"]["properties"]
+        self.assertEqual(props["preset"]["enum"], ["pi-auto", "pi-flash"])
+        with mock.patch.dict(os.environ, env):
+            import importlib
+            import pi_sub_mcp
+            importlib.reload(pi_sub_mcp)
+            self.assertEqual(pi_sub_mcp.Job("p1", "a", False).modell, "owl/279")      # erstes = Standard
+            self.assertEqual(pi_sub_mcp.Job("p2", "a", False, preset="pi-flash").modell, "owl/278")
+            self.assertTrue(pi_sub_mcp.starten({"auftrag": "x", "preset": "gibtsnicht"})[1])
 
     def test_auftrag_nimmt_grosses_modell(self):
         env = {"CLAU_PI_SUB_MODEL": "x/278", "CLAU_PI_SUB_GROSS_MODEL": "x/270", "CLAU_PI_SUB_GROSS_LABEL": "owl:270"}
