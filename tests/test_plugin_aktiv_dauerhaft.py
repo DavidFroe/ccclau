@@ -4,6 +4,7 @@ Umgebung/.clau.conf übersteuert. Alles in Wegwerf-Ordnern (XDG_CONFIG_HOME, CLA
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -58,6 +59,29 @@ class AktivDauerhaft(unittest.TestCase):
         self.assertNotIn("dauer", self.namen(["CLAU_DAUER=0"]))
         self.plugins._conf_schreiben("dauer", {"AKTIV": "0"})
         self.assertIn("dauer", self.namen(["CLAU_DAUER=1"]))
+
+    def test_clau_plugin_on_off_und_liste(self):
+        env = dict(os.environ, HOME=self.t, CLAU_OFFLINE="1")
+        env.pop("CLAU_DAUER", None)
+
+        def clau(*arg):
+            return subprocess.run(["bash", os.path.join(REPO, "clau.sh"), *arg], env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+
+        def liste():
+            r = subprocess.run([sys.executable, os.path.join(REPO, "plugins.py"), "repo-list"],
+                               env=env, capture_output=True, text=True, timeout=60)
+            return [z for z in r.stdout.splitlines() if z.startswith("dauer ")][0]
+
+        r = clau("--plugin-on", "dauer")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(liste().rstrip().endswith("an"))
+        self.assertIn("dauer", self.namen([]))
+        r = clau("--plugin-off", "dauer")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(liste().rstrip().endswith("aus"))
+        r = clau("--plugin-on", "gibtsnicht")
+        self.assertEqual(r.returncode, 1)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,7 @@ Zwei optionale Felder in `plugin.json` machen ein Plugin einrichtbar und geben i
   `owl:<id>` läuft über den bestehenden owl_proxy-Weg (wie `clau -m owl:<id>`).
 - Bei der Einrichtung wird zusätzlich nach **Modell** und **Effort** (`low`/`medium`/`high`, Standard `medium`) für den Fach-Agenten gefragt.
 
-**Ein/Aus ist dauerhaft und global:** Der Zustand liegt in `~/.config/clau/plugins/<name>.conf` (`AKTIV=1`) und bleibt über Neustarts erhalten. Plugins mit `dienst` bekommen beim Einschalten eine systemd-Benutzerunit (`systemctl --user enable --now`), beim Ausschalten disable/stop. `.clau.conf` im Verzeichnis darf weiterhin übersteuern. Deinstallieren bleibt `clau --plugin-remove` (stoppt vorher den Dienst).
+**Ein/Aus ist dauerhaft und global** (Menü oder `clau --plugin-on <name>` / `clau --plugin-off <name>`): Der Zustand liegt in `~/.config/clau/plugins/<name>.conf` (`AKTIV=1`) und bleibt über Neustarts erhalten. Plugins mit `dienst` bekommen beim Einschalten eine systemd-Benutzerunit (`systemctl --user enable --now`), beim Ausschalten disable/stop. `.clau.conf` im Verzeichnis darf weiterhin übersteuern. Deinstallieren bleibt `clau --plugin-remove` (stoppt vorher den Dienst).
 
 
 ## Plugin als eigenes Repo

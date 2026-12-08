@@ -253,8 +253,16 @@ def entfernen(id, ja=False, eingabe=input, ausgabe=print):
 def liste(ausgabe=print):
     """Angemeldete Anbieter mit Live-Status."""
     roh = _json_laden()
+    # QuiteQue kommt aus der clau-Konfiguration (OWL_BASE_URL) und braucht keine Anmeldung
+    try:
+        import clau_conf
+        qq = clau_conf.qq_url()
+        if qq and qq != getattr(clau_conf, "PLATZHALTER_QQ", ""):
+            ausgabe(f"quiteque\tQuiteQue (aus clau.conf)\t-\t{qq}")
+    except Exception:
+        pass
     if not roh["anbieter"]:
-        ausgabe("Keine angemeldeten Anbieter.")
+        ausgabe("Keine weiteren angemeldeten Anbieter (clau --anbieter anmelden <id>).")
         return 0
     for e in roh["anbieter"]:
         g = _anbieter_objekt(e).gesundheit()

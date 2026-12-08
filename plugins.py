@@ -473,7 +473,8 @@ def repo_list():
         print("(Systemstatus unbekannt – einmal 'clau --systemstatus' ausführen, dann werden Abhängigkeiten geprüft)")
     for p in finden():
         w = p["schalter"]
-        aktuell = os.environ.get(w, p["standard"])
+        # Rangfolge wie beim Start: Umgebung > dauerhafter Zustand (AKTIV) > Standard
+        aktuell = os.environ.get(w) or _conf_laden(p["name"]).get("AKTIV") or p["standard"]
         zustand = "an" if aktuell == "1" else "aus"
         zeile = "%-16s [%s]  %-18s %s" % (p["name"], p["ort"], p["schalter"], zustand)
         if p.get("repo"):

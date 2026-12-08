@@ -313,7 +313,7 @@ def stop():
 def status():
     pid = _les_pid()
     if not _lebendig(pid):
-        print("stopp")
+        print("läuft nicht")
         return 1
     # /health abfragen (mit Token, falls gesetzt)
     hdr = {"Authorization": "Bearer " + TOKEN} if TOKEN else {}

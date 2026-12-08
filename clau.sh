@@ -3786,6 +3786,8 @@ Plugins (eigene Repos, siehe plugins/README.md):
   clau --plugin-list              Alle Plugins: Ort (eingebaut/benutzer), Schalter, an/aus, Herkunft+Commit
   clau --plugin-update [name]     Benutzer-Repo-Plugins per git pull --ff-only aktualisieren
   clau --plugin-setup <name>      Plugin einrichten (Ordner/Token/Modell; interaktiv oder --setze K=V)
+  clau --plugin-on <name>         Plugin dauerhaft einschalten (global, übersteht Neustarts)
+  clau --plugin-off <name>        Plugin dauerhaft ausschalten
   clau --plugin-agent <name> [-m MODELL] [--harness claude]
                                   Fach-Agent: Sitzung im Plugin-Arbeitsordner, nur dieses Plugin als
                                   MCP-Server, agent.md als System-Prompt-Zusatz, Modell/Effort aus der Einrichtung
@@ -4618,10 +4620,22 @@ run_new_session_named() {
 
 _have() { command -v "$1" >/dev/null 2>&1; }
 
+# Wie _have, sucht aber auch in den Ordnern der nativen Installer (~/.local/bin, ~/.opencode/bin):
+# in nicht-interaktiven Shells (ssh, curl | bash) fehlen sie oft im PATH → sonst Neuinstallation.
+_have_installiert() {
+  _have "$1" && { command -v "$1"; return 0; }
+  local d
+  for d in "$HOME/.local/bin" "$HOME/.opencode/bin"; do
+    [[ -x "$d/$1" ]] && { echo "$d/$1"; return 0; }
+  done
+  return 1
+}
+
 # Installiert claude-code falls nicht vorhanden (native Installer, npm-Fallback)
 _ensure_claude_code() {
-  if _have claude; then
-    echo "  claude-code: bereits vorhanden ($(command -v claude))"
+  local _vorh
+  if _vorh="$(_have_installiert claude)"; then
+    echo "  claude-code: bereits vorhanden ($_vorh)"
     return 0
   fi
   if _cpu_alt; then _cpu_alt_hinweis claude-code; return 1; fi
@@ -4673,8 +4687,9 @@ _ensure_python_requests() {
 }
 
 _ensure_opencode() {
-  if _have opencode; then
-    echo "  opencode: bereits vorhanden ($(command -v opencode))"
+  local _vorh
+  if _vorh="$(_have_installiert opencode)"; then
+    echo "  opencode: bereits vorhanden ($_vorh)"
     return 0
   fi
   if _cpu_alt; then _cpu_alt_hinweis opencode; return 1; fi
@@ -8641,6 +8656,26 @@ parse_args() {
         # clau --plugin-setup <name> → plugins.py einrichten (interaktiv)
         shift
         exec python3 "$PLUGINS_SCRIPT" einrichten "$@"
+        ;;
+      --plugin-on|--plugin-off)
+        # clau --plugin-on|--plugin-off <name> → dauerhaft (global, reboot-fest) ein-/ausschalten
+        local _pw="1" _pn="${2:-}"
+        [[ "$1" == "--plugin-off" ]] && _pw="0"
+        if [[ -z "$_pn" ]] || ! python3 "$PLUGINS_SCRIPT" list | cut -f1 | grep -qxF -- "$_pn"; then
+          echo "Unbekanntes Plugin: '${_pn}'. Vorhanden: $(python3 "$PLUGINS_SCRIPT" list | cut -f1 | tr '\n' ' ')" >&2
+          exit 1
+        fi
+        _plugin_zustand_setzen "$_pn" "$_pw"
+        if [[ "$_pw" == "1" ]]; then
+          echo "Plugin $_pn eingeschaltet (dauerhaft)."
+          if _plugin_hat_einrichtung "$_pn" && _plugin_einrichtung_unvollstaendig "$_pn"; then
+            if [[ -t 0 ]]; then python3 "$PLUGINS_SCRIPT" einrichten "$_pn"
+            else echo "Hinweis: Einrichtung fehlt noch → clau --plugin-setup $_pn"; fi
+          fi
+        else
+          echo "Plugin $_pn ausgeschaltet (dauerhaft)."
+        fi
+        exit 0
         ;;
       --plugin-agent)
         # clau --plugin-agent <name> [-m MODELL] [--harness claude]
