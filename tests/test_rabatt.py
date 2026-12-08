@@ -31,7 +31,7 @@ class Rabatt(unittest.TestCase):
 
     def test_279_in_favoriten(self):
         with open(os.path.join(REPO, "clau.sh"), encoding="utf-8") as f:
-            self.assertIn('CLAU_MODEL_FAVS:=270 274 278 279 ', f.read())
+            self.assertIn('CLAU_MODEL_FAVS:=270 274 277 278 279 281 ', f.read())
 
 
 if __name__ == "__main__":

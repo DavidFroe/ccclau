@@ -330,7 +330,7 @@ _owl_models_refresh() {
   if [[ "${1:-}" == "force" || "$age" -gt "$OWL_MODELS_TTL" ]]; then
     mkdir -p "$(dirname "$OWL_MODELS_CACHE")" 2>/dev/null
     local tmp="${OWL_MODELS_CACHE}.tmp.$$"
-    if curl -sf -m 3 "${OWL_BASE_URL}/v1/models" \
+    if curl -sf -m 8 "${OWL_BASE_URL}/v1/models" \
          -H "X-User: $(_header_wert "${CLAU_USER_TAG:-$(whoami)}")" \
          -H "X-Agent-Tool: $(_header_wert "${CLAU_AGENT_TOOL:-ccclau-$(whoami)}")" -o "$tmp" 2>/dev/null \
        && python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["data"]' "$tmp" 2>/dev/null; then
@@ -346,13 +346,22 @@ _owl_models_refresh() {
 # Sortiert: lokal → gratis → nach Anbieter, darin nach Eingabepreis. Ohne Bild/Audio/Suche.
 _owl_models_tsv() {
   local direct; direct="$(python3 "$CLAU_DIR/backends.py" tsv 2>/dev/null)"
-  # QuiteQue gerade nicht erreichbar: keine veralteten Cache-Zeilen anbieten, nur Direkt-Modelle
-  if ! curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" -H "X-User: $(_header_wert "${CLAU_USER_TAG:-$(whoami)}")" \
+  # QuiteQue nicht erreichbar: keine veralteten Cache-Zeilen anbieten, nur Direkt-Modelle.
+  # Langsam ist nicht weg – /v1/models braucht unter Last auch mal mehrere Sekunden. Dann gilt der
+  # Zwischenspeicher, solange er jünger als 6 h ist (sonst fehlten im Menü sogar die Favoriten).
+  if ! curl -sf -m 4 -o /dev/null "${OWL_BASE_URL}/v1/models" -H "X-User: $(_header_wert "${CLAU_USER_TAG:-$(whoami)}")" \
        -H "X-Agent-Tool: $(_header_wert "${CLAU_AGENT_TOOL:-ccclau-$(whoami)}")" 2>/dev/null; then
-    [[ -n "$direct" ]] || return 1
-    printf '%s\n' "$direct"; return 0
+    local alter=999999
+    [[ -f "$OWL_MODELS_CACHE" ]] && alter=$(( $(date +%s) - $(stat -c %Y "$OWL_MODELS_CACHE" 2>/dev/null || echo 0) ))
+    if [[ "$alter" -gt 21600 ]] || ! curl -s -m 2 -o /dev/null "${OWL_BASE_URL%/}/" 2>/dev/null; then
+      [[ -n "$direct" ]] || return 1
+      printf '%s\n' "$direct"; return 0
+    fi
+    set -- cache
   fi
-  if ! _owl_models_refresh "${1:-}"; then
+  if [[ "${1:-}" == "cache" ]]; then
+    [[ -f "$OWL_MODELS_CACHE" ]] || return 1
+  elif ! _owl_models_refresh "${1:-}"; then
     # QuiteQue nicht erreichbar: direkt angebundene Modelle trotzdem anbieten
     [[ -n "$direct" ]] || return 1
     printf '%s\n' "$direct"; return 0
@@ -3392,7 +3401,7 @@ load_config() {
   [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
-  : "${CLAU_MODEL_FAVS:=270 274 278 279 120 350 351 382 399 513}"
+  : "${CLAU_MODEL_FAVS:=270 274 277 278 279 281 120 350 351 382 399 513}"
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"
@@ -4269,7 +4278,7 @@ choose_model_interactive() {
     fi
     local dflt=9; [[ "$owl_da" -eq 1 ]] || dflt=2
     if [[ "$owl_da" -eq 1 ]]; then
-      printf "Auswahl [1-4, 8, 9, b, c, 0, p<Nr>, owl-ID, k, m, o, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-4, 9, c, 0, p<Nr>, owl-ID, k, m, o, r, Enter=%s]: " "$dflt"
     else
       printf "Auswahl [1-4, p<Nr>, k, Enter=%s]: " "$dflt"
     fi
