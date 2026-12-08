@@ -247,6 +247,7 @@ CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS C
   CLAU_TMUX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
   CLAU_COMPACT_LLM CLAU_COMPACT_MODEL CLAU_COMPACT_MODE CLAU_PAPERLESS CLAU_TRACE CLAU_ESC CLAU_ESC_TARGET
   CLAU_MATLAB_SSH CLAU_MATLAB_PORT CLAU_MATLAB_KEY CLAU_MATLAB_LOG CLAU_MATLAB_SPICK CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
+CLAU_MODEL_FAVS_STANDARD="270 274 277 278 279 281 120 350 351 382 399 513"
 declare -gA _GSNAP=()   # Stand der globalen Werte beim Laden: nur Geändertes wird später zurückgeschrieben
 
 # $1 = 1: was die Umgebung schon gesetzt hat, behält Vorrang (beim ersten Laden am Skriptanfang)
@@ -3401,7 +3402,7 @@ load_config() {
   [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
   : "${CLAU_QQ_USER:=ccclau}"
-  : "${CLAU_MODEL_FAVS:=270 274 277 278 279 281 120 350 351 382 399 513}"
+  : "${CLAU_MODEL_FAVS:=$CLAU_MODEL_FAVS_STANDARD}"
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
   : "${CLAU_INTERACTION_LEVEL:=0}"
@@ -4175,6 +4176,50 @@ _print_cols() {
   done
 }
 
+# Schnellauswahl ändern: „+ID …“ dazu, „-ID …“ weg, „^ID“ nach oben, „=ID …“ ganze Liste, „standard“.
+# Liefert die neue Liste (stdout) oder rc 1 bei ungültiger Eingabe. Reine Funktion – testbar.
+_favs_aendern() {
+  local liste="$1" eingabe="$2" op ids id neu
+  read -r -a ids <<< "${eingabe:1}"
+  op="${eingabe:0:1}"
+  [[ "$eingabe" == standard ]] && { echo "$CLAU_MODEL_FAVS_STANDARD"; return 0; }
+  for id in "${ids[@]}"; do [[ "$id" =~ ^[A-Za-z0-9._:-]{1,40}$ ]] || return 1; done
+  [[ "${#ids[@]}" -gt 0 ]] || return 1
+  case "$op" in
+    +) neu="$liste"; for id in "${ids[@]}"; do [[ " $neu " == *" $id "* ]] || neu="$neu $id"; done ;;
+    -) neu=""; for id in $liste; do [[ " ${ids[*]} " == *" $id "* ]] || neu="$neu $id"; done ;;
+    ^) neu="${ids[*]}"; for id in $liste; do [[ " ${ids[*]} " == *" $id "* ]] || neu="$neu $id"; done ;;
+    =) neu="${ids[*]}" ;;
+    *) return 1 ;;
+  esac
+  neu="${neu# }"; echo "${neu# }"
+}
+
+_favs_menu() {
+  local e neu line id st own ctx price name
+  while true; do
+    echo
+    echo "Schnellauswahl (gilt für alle Projekte auf diesem Rechner):"
+    for id in ${CLAU_MODEL_FAVS:-}; do
+      name="(nicht in der owlAPI-Liste)"
+      for line in "$@"; do
+        IFS=$'\t' read -r fid st own ctx price name2 <<< "$line"
+        [[ "$fid" == "$id" ]] && { name="$name2 · $(_zugang_label "$own" "$price")"; break; }
+      done
+      printf '  %5s  %s\n' "$id" "${name:0:70}"
+    done
+    echo "  +ID …   hinzufügen      -ID …   entfernen      ^ID   nach oben"
+    echo "  =ID …   ganze Liste     standard   Werkseinstellung      Enter   fertig"
+    printf "Änderung: "; read -r e || return 0
+    [[ -z "$e" ]] && return 0
+    if neu="$(_favs_aendern "${CLAU_MODEL_FAVS:-}" "$e")"; then
+      CLAU_MODEL_FAVS="$neu"; save_config
+    else
+      echo "  Nicht verstanden – z. B. +281 277  oder  -350 399"
+    fi
+  done
+}
+
 # Feste Presets (auch ohne owlAPI-Verbindung): Taste → owl-ID
 declare -gA OWL_PRESETS=( ["c"]="141" ["9"]="222" ["0"]="free" )
 
@@ -4245,7 +4290,7 @@ choose_model_interactive() {
       else
         echo "  (owlAPI nicht erreichbar — Liste fehlt, Presets und 'o' gehen trotzdem)"
       fi
-      echo "  m) mehr …  (alle weiteren owlAPI-Modelle)"
+      echo "  m) mehr …  (alle weiteren owlAPI-Modelle)    s) Schnellauswahl bearbeiten"
     else
       if [[ "${#rows[@]}" -gt 0 ]]; then
         echo "  --- owlAPI live (${OWL_BASE_URL}) · Auswahl per ID · Preis \$/MTok ein/aus ---"
@@ -4278,7 +4323,7 @@ choose_model_interactive() {
     fi
     local dflt=9; [[ "$owl_da" -eq 1 ]] || dflt=2
     if [[ "$owl_da" -eq 1 ]]; then
-      printf "Auswahl [1-4, 9, c, 0, p<Nr>, owl-ID, k, m, o, r, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-4, 9, c, 0, p<Nr>, owl-ID, k, m, o, r, s, Enter=%s]: " "$dflt"
     else
       printf "Auswahl [1-4, p<Nr>, k, Enter=%s]: " "$dflt"
     fi
@@ -4296,6 +4341,7 @@ choose_model_interactive() {
         python3 "$CLAU_DIR/providers.py" setup || true
         choose_model_interactive; return ;;
       r|R) _rollen_menu; continue ;;
+      s|S) _favs_menu "${rows[@]}"; continue ;;
       p[1-9]|p[1-9][0-9])
         local pn="${choice#p}"
         if [[ "$pn" -le "${#prov[@]}" ]]; then
