@@ -89,6 +89,38 @@ Vorhandene `providers.json` und `backends.json` werden beim Laden zusätzlich al
 Anbieter eingelesen — **mit den gleichen Modell-IDs wie heute** (`or-kimi-k3`, `d136` …).
 Nichts wird gelöscht oder umbenannt. QuiteQue ist immer dabei, wenn eine Adresse gesetzt ist.
 
+## Verhalten je Anbieter/Modell (`anbieter/verhalten.py`)
+
+Wartezeiten, Wiederholungen, Slots, Temperatur und Denktiefe kommen aus einer Stelle – bisher standen sie fest
+im owl_proxy. Standard = genau die bisherigen owl_proxy-Werte, es ändert sich also nichts ohne Einstellung.
+
+| Feld | Standard | Bedeutung |
+|---|---|---|
+| `timeout` | 1800 | Sekunden je Anfrage (auch bis zum ersten Token – lokale Modelle brauchen lange für den Prefill) |
+| `stream_idle` | 300 | Sekunden Stille im laufenden Stream, dann gilt er als hängend (0 = aus) |
+| `heartbeat` | 15 | Sekunden zwischen Pings an den Client |
+| `stream_retries` / `ueberlast_retries` | 6 / 10 | Wiederholungen bei Stream-Abbruch / Überlast |
+| `slots` | 0 | gleichzeitige Anfragen je Modell (0 = unbegrenzt) |
+| `temp_min` / `temp_standard` | – / 0.3 | Mindesttemperatur / Temperatur, wenn der Client keine schickt |
+| `denken_aus` | false | „Denken aus“ erlaubt |
+| `reasoning_effort` | – | Denktiefe erzwingen |
+
+Rangfolge (spätere gewinnt): Standard → eingebaute Regel (lokale Qwen-Modelle von QuiteQue: `temp_min` 0.6,
+`denken_aus`) → `verhalten_art` in `anbieter.json` (je Art: `lokal`, `quiteque`, `api_key`, `abo`) →
+`verhalten` am Anbieter-Eintrag bzw. an einer `backends.json`-Quelle → `verhalten` am Modell-Eintrag
+(auch `backends.json`) → Umgebung `OWL_*` (wie bisher, z. B. `OWL_PROXY_TIMEOUT`, `OWL_SLOT_LIMITS`).
+
+```json
+{"verhalten_art": {"lokal": {"timeout": 3600}},
+ "anbieter": [{"id": "tor", "typ": "openai_kompatibel", "base_url": "http://127.0.0.1:8275/v1", "art": "lokal",
+               "verhalten": {"slots": 2},
+               "modelle": [{"id": "brilliance", "verhalten": {"temp_min": 0.6, "reasoning_effort": "low"}}]}]}
+```
+
+Nachsehen: `clau --anbieter verhalten <modell>` (Wert und Quelle je Feld). Das Gateway wendet schon an:
+Wartezeit je Modell (vorher fest 300 s), Mindesttemperatur und Denktiefe. Pings, Wiederholungen und Slots
+nutzt das Gateway ab dem Umzug des owl_proxy-Übersetzers (Schritt 3).
+
 ## Gateway (`clau_gateway.py`)
 
 ThreadingHTTPServer auf `127.0.0.1:${CLAU_GATEWAY_PORT:-7377}` (bindet nur Loopback).

@@ -51,7 +51,7 @@ class Anbieter:
         """Liste von {id, name, ctx}."""
         raise NotImplementedError
 
-    def chat(self, payload, stream=False):
+    def chat(self, payload, stream=False, timeout=None):
         """payload: OpenAI-Format (model, messages, ...).
 
         stream=False -> dict (OpenAI-Antwort)

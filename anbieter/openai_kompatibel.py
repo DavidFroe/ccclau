@@ -46,7 +46,7 @@ class OpenAIKompatibel(Anbieter):
 
     def __init__(self, id, name, base_url, key="", extra_headers=None,
                  max_tokens=0, ctx=128000, modelle=None, timeout=300,
-                 art="api_key", faehigkeiten=("text", "stream"), key_resolver=None):
+                 art="api_key", faehigkeiten=("text", "stream"), key_resolver=None, verhalten=None):
         super().__init__(id, name, art=art, faehigkeiten=faehigkeiten)
         self.base_url = base_url.rstrip("/")
         self.key = key or ""
@@ -56,6 +56,7 @@ class OpenAIKompatibel(Anbieter):
         self.ctx = int(ctx or 0)
         self.modelle_conf = list(modelle or [])
         self.timeout = timeout
+        self.verhalten_conf = dict(verhalten or {})   # Anbieter-weites Verhalten (anbieter/verhalten.py)
 
     # ── Vertrag ──────────────────────────────────────────────────────────
     def modelle(self):
@@ -69,6 +70,7 @@ class OpenAIKompatibel(Anbieter):
                 "name": m.get("name") or mid,
                 "ctx": int(m.get("ctx") or self.ctx),
                 "model": m.get("model") or mid,   # Upstream-Name (für die Auflösung)
+                **({"verhalten": m["verhalten"]} if isinstance(m.get("verhalten"), dict) else {}),
             })
         return out
 
@@ -94,14 +96,14 @@ class OpenAIKompatibel(Anbieter):
                 p["max_tokens"] = self.max_tokens
         return p
 
-    def chat(self, payload, stream=False):
+    def chat(self, payload, stream=False, timeout=None):
         body = self._payload(payload)
         body["stream"] = bool(stream)
         daten = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(self.base_url + CHAT_PFAD, data=daten,
                                      headers=self._header(), method="POST")
         try:
-            resp = urllib.request.urlopen(req, timeout=self.timeout)
+            resp = urllib.request.urlopen(req, timeout=timeout or self.timeout)
         except urllib.error.HTTPError as e:
             raise UpstreamFehler(e.code, _lesen_fehler(e)) from None
         except (urllib.error.URLError, OSError) as e:

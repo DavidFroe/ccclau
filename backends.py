@@ -46,6 +46,7 @@ def load(path=None):
             "ctx": int(v.get("ctx") or 0),
             "name": v.get("name") or v.get("model") or str(k),
             "api_key": v.get("api_key") or "",
+            **({"verhalten": v["verhalten"]} if isinstance(v.get("verhalten"), dict) else {}),
         }
     for q in (raw or {}).get("_quellen") or []:
         for key, ent in _entdecke(q).items():
@@ -95,7 +96,8 @@ def _entdecke(q):
             continue
         hint = (m.get("meta") or {}).get("hinweis") or ""
         out[f"{pre}-{mid}"] = {"url": url, "model": mid, "ctx": int(ctx), "api_key": q.get("api_key") or "",
-                               "name": f"{mid}" + (f" ({q['name']})" if q.get("name") else "")}
+                               "name": f"{mid}" + (f" ({q['name']})" if q.get("name") else ""),
+                               **({"verhalten": q["verhalten"]} if isinstance(q.get("verhalten"), dict) else {})}
     try:
         os.makedirs(os.path.dirname(_CACHE), exist_ok=True)
         with open(_CACHE, "w", encoding="utf-8") as f:

@@ -20,6 +20,7 @@ import sys
 import clau_conf
 
 from . import abo as abo_mod
+from . import verhalten as verhalten_mod
 from .basis import Anbieter
 from .openai_kompatibel import OpenAIKompatibel
 from .quiteque import QuiteQue
@@ -70,6 +71,8 @@ class Register:
         self.anbieter = {}          # id -> Anbieter
         self.qq = None              # QuiteQue-Anbieter (oder None)
         self._map = {}              # exakte Modell-ID -> (Anbieter, Upstream-Name)
+        self._modell_verhalten = {}  # exakte Modell-ID -> "verhalten" des Modell-Eintrags
+        self.verhalten_art = {}     # anbieter.json "verhalten_art": {art: {...}}
         self._laden_quiteque()
         self._laden_anbieter_json()
         if ubernahme:
@@ -94,6 +97,8 @@ class Register:
         except (OSError, ValueError) as e:
             self.warnungen.append(f"anbieter.json nicht lesbar: {e}")
             return
+        if isinstance(roh.get("verhalten_art"), dict):
+            self.verhalten_art = roh["verhalten_art"]
         for eintrag in roh.get("anbieter", []):
             if eintrag.get("typ") != "openai_kompatibel" or not eintrag.get("base_url"):
                 self.warnungen.append(f"Eintrag übersprungen (typ/base_url): {eintrag.get('id')}")
@@ -111,6 +116,8 @@ class Register:
                 ctx=eintrag.get("ctx", 128000),
                 modelle=eintrag.get("modelle", []),
                 art=art,
+                faehigkeiten=tuple(eintrag.get("faehigkeiten") or ("text", "stream")),
+                verhalten=eintrag.get("verhalten") if isinstance(eintrag.get("verhalten"), dict) else None,
                 key_resolver=(_abo_resolver(eintrag["id"]) if art == "abo" else None))
             self.anbieter[a.id] = a
             self._kartei(a)
@@ -135,7 +142,9 @@ class Register:
             a = OpenAIKompatibel(
                 id=aid, name=aid, base_url=url, key=key,
                 modelle=[{"id": k, "model": e["model"], "name": e.get("name") or e["model"],
-                          "ctx": e.get("ctx", 0)} for k, e in liste],
+                          "ctx": e.get("ctx", 0),
+                          **({"verhalten": e["verhalten"]} if isinstance(e.get("verhalten"), dict) else {})}
+                         for k, e in liste],
                 art="lokal" if "127.0.0.1" in url or "localhost" in url else "api_key")
             self.anbieter[a.id] = a
             self._kartei(a)
@@ -144,6 +153,8 @@ class Register:
         """Exakte IDs eines Anbieters in die globale Kartei (bestehende bleiben)."""
         for m in a.modelle():
             up = m.get("model") or m["id"]
+            if m["id"] not in self._map and isinstance(m.get("verhalten"), dict):
+                self._modell_verhalten[m["id"]] = m["verhalten"]
             self._map.setdefault(m["id"], (a, up))
 
     # ── öffentliche API ──────────────────────────────────────────────────
@@ -158,6 +169,23 @@ class Register:
         if self.qq is not None:
             return (self.qq, modell)
         raise KeyError(f"Modell nicht auflösbar: {modell!r} (kein QuiteQue konfiguriert?)")
+
+    def verhalten(self, modell):
+        """Verhalten (Wartezeiten, Wiederholungen, Temperatur …) für eine Modell-ID.
+        Liefert (werte, quellen, anbieter_id); unbekanntes Modell → Standard + Umgebung."""
+        try:
+            a, up = self.auflösen(modell)
+        except KeyError:
+            werte, quellen = verhalten_mod.zusammensetzen(modell)
+            return werte, quellen, ""
+        qq_modell = None
+        if a is self.qq:
+            qq_modell = up if up.isdigit() else (modell.split(":", 1)[1] if modell.startswith("qq:") else up)
+        werte, quellen = verhalten_mod.zusammensetzen(
+            modell, art=a.art, art_conf=self.verhalten_art,
+            anbieter_conf=getattr(a, "verhalten_conf", None),
+            modell_conf=self._modell_verhalten.get(modell), qq_modell=qq_modell)
+        return werte, quellen, a.id
 
     def modelle(self):
         """Vereinte Liste für /v1/models: {id, name, owned_by, context_window}."""

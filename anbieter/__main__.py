@@ -11,6 +11,7 @@ Anmelden/Verwalten (Phase 3/4b):
 Register/Gateway (Phase 1):
   modelle                    Vereinigte Modell-IDs (id, anbieter, ctx, name)
   pruefen [id]               gesundheit() je Register-Anbieter (oder nur einem)
+  verhalten <modell>         Wartezeiten, Wiederholungen, Slots, Temperatur je Modell und woher sie kommen
 """
 import sys
 
@@ -68,6 +69,10 @@ def main(argv):
                 continue
             g = a.gesundheit()
             print(f"{a.id}\t{g.get('status')}\t{g.get('detail', '')}")
+    elif cmd == "verhalten" and len(argv) > 2:
+        werte, quellen, aid = r.verhalten(argv[2])
+        print(f"Verhalten für {argv[2]} (Anbieter: {aid or 'unbekannt'}):")
+        _tabelle(["feld", "wert", "quelle"], [[k, "–" if v in (None, "") else v, quellen[k]] for k, v in werte.items()])
     else:
         print(__doc__)
         return 2

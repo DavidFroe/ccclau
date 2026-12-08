@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from anbieter import NetzFehler, Register, UpstreamFehler  # noqa: E402
 from anbieter.basis import MEDIEN  # noqa: E402
+from anbieter import verhalten as verhalten_mod  # noqa: E402
 
 PORT = int(os.environ.get("CLAU_GATEWAY_PORT", "7377"))
 HOST = "127.0.0.1"
@@ -111,12 +112,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": {"message": str(e), "type": "unknown_model"}})
         payload["model"] = upstream
         stream = bool(payload.get("stream"))
+        # Verhalten je Modell (anbieter/verhalten.py): Mindesttemperatur, Denktiefe, Wartezeit
+        werte = self.register.verhalten(modell)[0]
+        verhalten_mod.anwenden(payload, werte)
+        zeit = werte["timeout"]
 
         try:
             if stream:
-                self._stream(anbieter, payload)
+                self._stream(anbieter, payload, zeit)
             else:
-                self._json(200, anbieter.chat(payload, stream=False))
+                self._json(200, anbieter.chat(payload, stream=False, timeout=zeit))
         except UpstreamFehler as e:
             body = e.body if isinstance(e.body, dict) else {"error": {"message": str(e.body)}}
             return self._json(e.status, body)
@@ -125,13 +130,13 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # defensive: nie ohne Antwort abbrechen
             return self._json(500, {"error": {"message": str(e), "type": "gateway"}})
 
-    def _stream(self, anbieter, payload):
+    def _stream(self, anbieter, payload, zeit=None):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
         self.end_headers()
-        for zeile in anbieter.chat(payload, stream=True):
+        for zeile in anbieter.chat(payload, stream=True, timeout=zeit):
             self.wfile.write(zeile)
             self.wfile.flush()
 
