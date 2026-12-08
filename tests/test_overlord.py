@@ -7,8 +7,8 @@ import json, os, shutil, subprocess, sys, tempfile, time, uuid
 HIER = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HIER)
 CLAU = os.path.join(ROOT, "clau.sh")
-PY = os.path.join(ROOT, "overlord.py")
-MCP = os.path.join(ROOT, "overlord_mcp.py")
+PY = os.path.join(ROOT, "plugins", "overlord", "overlord.py")
+MCP = os.path.join(ROOT, "plugins", "overlord", "overlord_mcp.py")
 fehler = []
 
 def pruefe(name, ok, info=""):
@@ -64,6 +64,10 @@ try:
     pruefe("authline enthält command=…--overlord-agent,restrict + Schlüssel",
            'command="' in r.stdout and "--overlord-agent" in r.stdout and "restrict" in r.stdout
            and "ssh-ed25519" in r.stdout, r.stdout)
+    pruefe("authline ohne --clau weist auf den Zielpfad hin", "--clau" in r.stderr, r.stderr)
+    r = ov("authline", "arbeitsplatz", "--clau", "/home/ziel/ccclau/clau.sh")
+    pruefe("authline --clau setzt den Pfad des Zielrechners",
+           'command="/home/ziel/ccclau/clau.sh --overlord-agent",restrict ssh-ed25519' in r.stdout, r.stdout + r.stderr)
     r = ov("remove", "server")
     pruefe("remove entfernt Rechner", r.returncode == 0 and "server" not in ov("list").stdout, r.stdout)
 

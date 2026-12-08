@@ -618,10 +618,15 @@ clau --overlord list [--json]                              # Rechnerliste
 clau --overlord remove <name>                              # Rechner entfernen
 clau --overlord test <name>                                # Erreichbarkeit prüfen (status)
 clau --overlord status-all [--json]                        # Status aller Rechner parallel (Zeitlimit je Rechner)
-clau --overlord authline <name>                            # authorized_keys-Zeile (command=…,restrict) für die Gegenstelle
+clau --overlord authline <name> [--clau PFAD]              # authorized_keys-Zeile für die Gegenstelle (PFAD = clau auf dem Ziel, dort: command -v clau)
 clau --overlord run <name> <befehl> '<json>' [--timeout N] # Befehl an die Gegenstelle (nur feste Menge)
 clau --overlord                                            # Overlord-Sitzung starten (Übersicht + MCP)
 ```
+
+Der Overlord ist ein **eingebautes Plugin** (`plugins/overlord`, Schalter `CLAU_OVERLORD`, Standard aus).
+`clau --overlord` schaltet es nur für diese Sitzung ein. `clau --plugin-on overlord` schaltet es
+dauerhaft ein, sodass jede clau-Sitzung die anderen Rechner steuern kann. `clau --plugin-off overlord`
+schaltet es wieder aus. Die Gegenstelle (`--overlord-agent`) funktioniert unabhängig davon.
 
 **Einrichtung je Rechner** (Schlüssel nur mit Bestätigung des Menschen übertragen):
 1. `clau --overlord add arbeitsplatz user@example` erzeugt `~/.ssh/clau_overlord_arbeitsplatz`

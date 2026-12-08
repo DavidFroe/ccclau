@@ -1,0 +1,9 @@
+{
+  "name": "overlord",
+  "titel": "Overlord: clau auf anderen Rechnern per SSH steuern",
+  "schalter": "CLAU_OVERLORD",
+  "standard": "0",
+  "mcp": "overlord_mcp.py",
+  "konfig": [],
+  "dienst": null
+}

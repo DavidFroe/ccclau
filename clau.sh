@@ -1888,18 +1888,18 @@ for line in sys.stdin:
 print(json.dumps(d))'
 }
 
-_overlord_server_json() {
-  [[ "${CLAU_OVERLORD:-0}" == "1" && -f "$CLAU_DIR/overlord_mcp.py" ]] || return 0
-  python3 -c 'import json,os,sys
-py=os.environ.get("CLAU_PYTHON_EXE") or "python3"
-print(json.dumps({"type":"stdio","command":py,"args":[sys.argv[1]]}))' "$CLAU_DIR/overlord_mcp.py"
-}
+# Overlord ist ein eingebautes Plugin (plugins/overlord, Schalter CLAU_OVERLORD): der MCP-Server kommt
+# über die Plugin-Einbindung (_plugins_alle_json / _plugin_mcp_args), hier nur Skriptpfad + Systemhinweis.
+OVERLORD_SCRIPT="$CLAU_DIR/plugins/overlord/overlord.py"
 
 # Systemhinweis für die Overlord-Sitzung (Rechnerliste + Regeln) als claude-Argumente
 _overlord_claude_args() {
-  [[ "${CLAU_OVERLORD:-0}" == "1" ]] || return 0
+  # an: CLAU_OVERLORD=1 (clau --overlord / .clau.conf) oder dauerhaft per clau --plugin-on overlord
+  local w="${CLAU_OVERLORD:-}"
+  [[ -n "$w" ]] || w="$(python3 "$PLUGINS_SCRIPT" aktiv overlord 2>/dev/null)"
+  [[ "$w" == "1" ]] || return 0
   local f; f="${TMPDIR:-/tmp}/clau-overlord-hint-$(id -u).md"   # fester Name je Benutzer: bleibt nicht als Müll liegen
-  python3 "$CLAU_DIR/overlord.py" hint > "$f" 2>/dev/null || { rm -f "$f"; return 0; }
+  python3 "$OVERLORD_SCRIPT" hint > "$f" 2>/dev/null || { rm -f "$f"; return 0; }
   echo "--append-system-prompt-file"
   echo "$f"
 }
@@ -1915,7 +1915,7 @@ _owl_mcp_config() {
 import json, os, sys
 print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", "")}}))' "$SPAWN_MCP_SCRIPT")"
   fi
-  local ov; ov="$(_overlord_server_json)"
+  local ov=""
   python3 -c '
 import json, sys
 c = json.loads(sys.argv[1]); srv = c.setdefault("mcpServers", {})
@@ -3820,7 +3820,7 @@ Delegation / Overlord (Aufträge an andere Rechner):
   clau --overlord <add|list|remove|test|authline|run|status-all> ...
                                   Overlord-Zielrechner verwalten; ohne Subbefehl = Overlord-Sitzung
   clau --overlord-agent <befehl> '<json>'
-                                  Gegenstelle auf dem Zielrechner (overlord.py agent)
+                                  Gegenstelle auf dem Zielrechner (plugins/overlord/overlord.py agent)
 
 Model-Mappings:
   Claude Code (agentisch):  1=haiku(4.5)  2=sonnet(5)  3=opus(5.5)  4=fable(5)
@@ -5246,7 +5246,7 @@ _plugin_mcp_args() {
 # Ergebnis in CLAUDE_ARGS_MIT_PLUGINS.
 _mit_plugin_mcp() {
   local pa=() a
-  while IFS= read -r a; do pa+=("$a"); done < <(_plugin_mcp_args)
+  while IFS= read -r a; do pa+=("$a"); done < <(_plugin_mcp_args; _overlord_claude_args)
   CLAUDE_ARGS_MIT_PLUGINS=("$@" "${pa[@]}")
   return 0
 }
@@ -8890,14 +8890,14 @@ parse_args() {
       --overlord-agent)
         # Gegenstelle auf dem Zielrechner: clau --overlord-agent <befehl> '<json>' → überlord.py agent
         shift
-        exec python3 "$CLAU_DIR/overlord.py" agent "$@"
+        exec python3 "$OVERLORD_SCRIPT" agent "$@"
         ;;
       --overlord)
         # Subbefehle: add|list|remove|test|authline|run|status-all → overlord.py; sonst Overlord-Sitzung
         shift
         case "${1:-}" in
           add|list|remove|test|authline|run|status-all)
-            exec python3 "$CLAU_DIR/overlord.py" "$@"
+            exec python3 "$OVERLORD_SCRIPT" "$@"
             ;;
           *)
             ACTION="overlord"

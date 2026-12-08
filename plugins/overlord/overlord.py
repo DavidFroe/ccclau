@@ -26,6 +26,8 @@ import time
 from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# clau-Repo (clau.sh, git): als Plugin liegt diese Datei in <clau>/plugins/overlord/
+ROOT = os.environ.get("CLAU_DIR") or os.path.abspath(os.path.join(HERE, "..", ".."))
 
 # ── Pfade (per Umgebung überschreibbar, für Tests) ────────────────────────────
 def _home():
@@ -43,7 +45,7 @@ def ssh_dir():
     return os.environ.get("OVERLORD_SSH_DIR") or os.path.join(_home(), ".ssh")
 
 def clau_bin():
-    return os.environ.get("CLAU_BIN") or os.path.join(HERE, "clau.sh")
+    return os.environ.get("CLAU_BIN") or os.path.join(ROOT, "clau.sh")
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
 AGENT_BEFEHLE = ("status", "sessions", "spawn", "send", "lesen", "stop", "update")
@@ -164,9 +166,9 @@ def _tmux_sessions():
 
 def _clau_revision():
     try:
-        n = subprocess.run(["git", "-C", HERE, "rev-list", "--count", "HEAD"],
+        n = subprocess.run(["git", "-C", ROOT, "rev-list", "--count", "HEAD"],
                            capture_output=True, text=True).stdout.strip()
-        h = subprocess.run(["git", "-C", HERE, "rev-parse", "--short", "HEAD"],
+        h = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
                            capture_output=True, text=True).stdout.strip()
         return f"{n} ({h})"
     except Exception:
@@ -174,7 +176,7 @@ def _clau_revision():
 
 def _clau_release():
     try:
-        with open(os.path.join(HERE, "clau.sh"), errors="replace") as f:
+        with open(os.path.join(ROOT, "clau.sh"), errors="replace") as f:
             for line in f:
                 if line.startswith('CLAU_RELEASE='):
                     return line.split("=", 1)[1].strip().strip('"')
@@ -260,7 +262,7 @@ def agent_stop(a):
     return {"ok": True, "sitzung": sitz, "zustand": "beendet (hart)"}
 
 def agent_update(_a):
-    p = subprocess.run(["git", "-C", HERE, "pull", "--ff-only"],
+    p = subprocess.run(["git", "-C", ROOT, "pull", "--ff-only"],
                        capture_output=True, text=True, timeout=120)
     return {"ok": p.returncode == 0, "exit": p.returncode,
             "out": (p.stdout or p.stderr).strip()[:400], "revision": _clau_revision()}
@@ -349,9 +351,15 @@ def cmd_test(name):
     print(f"  tmux:     {'ja' if obj.get('tmux') else 'nein'} · Sessions: {obj.get('sessions')}")
     return 0
 
-def cmd_authline(name=None):
-    """Zeigt die authorized_keys-Zeile (command=... ,restrict) für die Gegenstelle."""
-    clau = shlex.quote(clau_bin())
+def cmd_authline(name=None, ziel_clau=None):
+    """Zeigt die authorized_keys-Zeile (command=... ,restrict) für die Gegenstelle.
+    Die Zeile steht auf dem ZIEL, also gehört dort dessen clau-Pfad hinein: --clau PFAD
+    (auf dem Ziel: command -v clau). Ohne --clau wird der eigene Pfad genommen, mit Hinweis."""
+    if not ziel_clau:
+        print("Hinweis: command= nutzt den clau-Pfad DIESES Rechners. Liegt clau auf dem Ziel woanders,"
+              " den Pfad angeben: authline <name> --clau <pfad auf dem ziel> (dort: command -v clau)",
+              file=sys.stderr)
+    clau = shlex.quote(ziel_clau or clau_bin())
     line = f'command="{clau} --overlord-agent",restrict'
     if name:
         pub = read_pub(name)
@@ -454,7 +462,13 @@ def main(argv):
     if cmd == "test":
         return cmd_test(argv[1] if len(argv) > 1 else "")
     if cmd == "authline":
-        return cmd_authline(argv[1] if len(argv) > 1 else None)
+        rest = argv[1:]
+        ziel_clau = None
+        if "--clau" in rest:
+            i = rest.index("--clau")
+            ziel_clau = rest[i + 1] if i + 1 < len(rest) else None
+            rest = rest[:i] + rest[i + 2:]
+        return cmd_authline(rest[0] if rest else None, ziel_clau)
     if cmd == "hint":
         print(cmd_hint()); return 0
     if cmd == "run":
