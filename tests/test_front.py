@@ -308,6 +308,16 @@ class Ziele(unittest.TestCase):
         con.close()
 
 
+class Hinweise(unittest.TestCase):
+    def test_werkzeug_texte(self):
+        sys.path.insert(0, REPO)
+        import front_start as fs
+        self.assertEqual(fs.werkzeug_text("mcp_clau-kicad_kicad_bauteile"), "suche die Bauteile")
+        self.assertEqual(fs.werkzeug_text("mcp_clau-kicad_kicad_export"), "exportiere")
+        self.assertEqual(fs.werkzeug_text("mcp_clau-sitzungen_sitzung_starten"), "starte eine Claude-Code-Sitzung")
+        self.assertEqual(fs.werkzeug_text("read_session"), "read session")
+
+
 class Token(Basis):
     """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
 

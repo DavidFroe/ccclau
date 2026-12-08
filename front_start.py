@@ -278,6 +278,44 @@ def ziele_aufraeumen(home):
     return n
 
 
+# Zwischenmeldungen im Chat, während der Bot Werkzeuge nutzt – lesbar statt „clau-kicad::kicad_bauteile(…)“
+WERKZEUG_TEXTE = {
+    "projekte": "schaue die Projekte durch", "zusammenfassung": "lese das Projekt", "erc": "prüfe den Schaltplan (ERC)",
+    "drc": "prüfe die Platine (DRC)", "stueckliste": "erstelle die Stückliste", "export": "exportiere",
+    "bauteile": "suche die Bauteile", "projekt_anlegen": "lege das Projekt an", "projekt_kopieren": "kopiere das Projekt",
+    "projekt_umbenennen": "benenne das Projekt um", "projekt_papierkorb": "lege das Projekt in den Papierkorb",
+    "projekt_paket": "packe das Projekt als ZIP", "eingang": "schaue, was du geschickt hast",
+    "datei_ablegen": "lege die Datei ab", "projekt_aus_zip": "packe das Projekt aus",
+    "message": "schicke dir die Datei", "sitzung_starten": "starte eine Claude-Code-Sitzung",
+    "sitzung_senden": "gebe den Auftrag an Claude Code", "sitzung_ausgabe": "lese, was Claude Code meldet",
+}
+
+
+def werkzeug_text(name):
+    n = re.sub(r"^mcp_clau-[a-z0-9]+_", "", name or "")
+    n = re.sub(r"^kicad_", "", n)
+    for k, t in WERKZEUG_TEXTE.items():
+        if n == k or n.startswith(k):
+            return t
+    return n.replace("_", " ")
+
+
+def hinweise_deutsch():
+    try:
+        from nanobot.utils import tool_hints
+    except Exception:
+        return
+
+    def format_tool_hints(tool_calls, max_length=40):
+        texte = []
+        for tc in tool_calls or []:
+            t = werkzeug_text(getattr(tc, "name", "") or "")
+            if t and t not in texte:
+                texte.append(t)
+        return ("⏳ Moment, ich " + ", ".join(texte) + " …") if texte else ""
+    tool_hints.format_tool_hints = format_tool_hints
+
+
 def deutsch_und_name(home):
     """nanobot-Texte (Begrüßung, /help, Befehlsmenü, Kopplungsnachricht) deutsch und mit dem
     Telegram-Namen des Bots statt „nanobot“. Fehlt etwas (andere Version): still überspringen."""
@@ -356,6 +394,10 @@ def main(argv=None):
               "BLEIBT AKTIV!" % n, file=sys.stderr)
 
     deutsch_und_name(home)
+    hinweise_deutsch()
+    # Das lokale Modell braucht bei voller Auslastung oder Modellwechsel mitunter > 90 s (nanobot-Standard)
+    os.environ.setdefault("NANOBOT_STREAM_IDLE_TIMEOUT_S", "300")
+    os.environ.setdefault("NANOBOT_OPENAI_COMPAT_TIMEOUT_S", "300")
     from nanobot.cli.entry import main as nanobot_main
     return nanobot_main()
 
