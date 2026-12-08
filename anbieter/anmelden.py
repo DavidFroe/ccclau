@@ -5,7 +5,8 @@ Schlüssel werden per getpass eingegeben (nie Echo, nie in Ausgabe/Log) und in
 Der Eintrag selbst (base_url, Pfad zur Schlüsseldatei, Modelle) liegt in
 ~/.config/clau/anbieter.json (600) — der Schlüssel nie dort.
 
-Abo-Anmeldungen (abo_oauth/abo_cli) kommen in Phase 4b — hier nur Hinweis.
+Abo-Anmeldungen (abo_oauth/abo_cli) laufen über anbieter/abo.py (OAuth) bzw.
+abo_cli.py (CLI-Brücke) — `anmelden <id> --abo`, `abmelden <id>`.
 Sonderfälle (unabhängig vom Katalog): qwenplan, ollama, vllm.
 """
 import getpass
@@ -15,10 +16,12 @@ import sys
 import urllib.error
 import urllib.request
 
+from . import abo as abo_mod
+from . import abo_cli
 from . import katalog as katalog_mod
 from .openai_kompatibel import MODELL_PFAD, OpenAIKompatibel
 
-ABO_HINWEIS = "Abo-Anmeldung folgt in Phase 4b; bitte API-Key verwenden."
+ABO_HINWEIS = "Keine API-Key-Anmeldung für diesen Anbieter — bitte mit --abo anmelden."
 QWENPLAN_WARNUNG = "nur interaktiv – nicht für Bot/Dienste verwenden"
 
 
@@ -72,6 +75,25 @@ def definition(id):
         return None
     return {"id": id, "name": e.get("name") or id, "base_url": e.get("base_url"),
             "art": "api_key", "hinweis": "", "schluessel_plicht": True}
+
+
+def _abo_eintraege(id):
+    """Alle Abo-Auth-Einträge (abo_oauth/abo_cli) eines Katalog-Anbieters."""
+    e = katalog_mod.eintrag(id)
+    if not e:
+        return []
+    return [a for a in (e.get("auth") or []) if a.get("art") in ("abo_oauth", "abo_cli")]
+
+
+def abo_faehig(id):
+    """True, wenn der Katalog eine Abo-Anmeldung (OAuth oder CLI) anbietet."""
+    return bool(_abo_eintraege(id))
+
+
+def abo_art(id):
+    """Die Abo-Art aus abo.ABO für eine id (oder None)."""
+    e = abo_mod.eintrag(id)
+    return e.get("art") if e else None
 
 
 # ── anbieter.json ────────────────────────────────────────────────────────
@@ -134,12 +156,20 @@ def _schluessel_speichern(id, schluessel):
 
 
 def _anbieter_objekt(eintrag):
+    art = eintrag.get("art", "api_key")
+    if art in ("abo", "cli"):
+        try:
+            key = abo_mod.bearer(abo_mod.token_laden(eintrag["id"]))
+        except abo_mod.AboFehler:
+            key = ""
+    else:
+        key = _key_laden(eintrag)
     return OpenAIKompatibel(
         id=eintrag["id"], name=eintrag.get("name") or eintrag["id"],
-        base_url=eintrag["base_url"], key=_key_laden(eintrag),
+        base_url=eintrag["base_url"], key=key,
         extra_headers=eintrag.get("header"), max_tokens=eintrag.get("max_tokens", 0),
         ctx=eintrag.get("ctx", 128000), modelle=eintrag.get("modelle", []),
-        art=eintrag.get("art", "api_key"))
+        art=art)
 
 
 def _modelle_live(obj):
@@ -155,12 +185,64 @@ def _modelle_live(obj):
 
 
 # ── Befehle ──────────────────────────────────────────────────────────────
-def anmelden(id, schluessel=None, basis=None, eingabe=input, ausgabe=print):
-    """Anbieter anmelden: Schlüssel holen, Datei 600 + Eintrag 600 anlegen."""
+def _anmelden_abo(id, defn, eingabe, ausgabe):
+    """Abo-Anmeldung: OAuth-Flow (geraet/pkce) oder CLI-Brücke (cli)."""
+    e_abo = abo_mod.eintrag(id)
+    art = e_abo.get("art") if e_abo else None
+
+    if art == "cli":
+        abo_cli.pruefen(e_abo.get("programm", "claude"), ausgabe)
+        roh = _json_laden()
+        roh["anbieter"] = [x for x in roh["anbieter"] if x.get("id") != id]
+        roh["anbieter"].append({
+            "id": id, "typ": "openai_kompatibel", "name": defn["name"],
+            "base_url": defn["base_url"], "schluessel_datei": None,
+            "art": "cli", "modelle": [],
+        })
+        _json_speichern(roh)
+        ausgabe(f"✓ {id} angemeldet (CLI-Brücke).")
+        return 0
+
+    if art in ("geraet", "pkce"):
+        cfg = {k: v for k, v in e_abo.items() if k not in ("art", "hinweis")}
+        if e_abo.get("hinweis"):
+            ausgabe(f"Hinweis: {e_abo['hinweis']}")
+        try:
+            if art == "geraet":
+                rec = abo_mod.geraetecode(cfg, ausgabe=ausgabe)
+            else:
+                rec = abo_mod.pkce(cfg, ausgabe=ausgabe, eingabe=eingabe)
+        except abo_mod.AboFehler as ex:
+            ausgabe(str(ex), file=sys.stderr)
+            return 1
+        abo_mod.token_speichern(id, rec)
+        roh = _json_laden()
+        roh["anbieter"] = [x for x in roh["anbieter"] if x.get("id") != id]
+        roh["anbieter"].append({
+            "id": id, "typ": "openai_kompatibel", "name": defn["name"],
+            "base_url": defn["base_url"], "schluessel_datei": None,
+            "art": "abo", "modelle": [],
+        })
+        _json_speichern(roh)
+        ausgabe(f"✓ {id} per Abo angemeldet.")
+        return 0
+
+    ausgabe(f"{id}: {e_abo.get('hinweis', 'Endpunkte fehlen')}", file=sys.stderr)
+    return 1
+
+
+def anmelden(id, schluessel=None, basis=None, abo=False, eingabe=input, ausgabe=print):
+    """Anbieter anmelden: API-Key (wie bisher) oder per Abo (--abo)."""
     defn = definition(id)
     if defn is None:
         ausgabe(f"Unbekannter Anbieter: {id} (siehe 'katalog').", file=sys.stderr)
         return 1
+
+    if abo:
+        if not abo_faehig(id):
+            ausgabe(f"{id} bietet keine Abo-Anmeldung an.", file=sys.stderr)
+            return 1
+        return _anmelden_abo(id, defn, eingabe, ausgabe)
 
     if id not in SPECIAL:
         nutz, grund = katalog_mod.nutzbar(id)
@@ -168,8 +250,13 @@ def anmelden(id, schluessel=None, basis=None, eingabe=input, ausgabe=print):
             ausgabe(f"{id}: {grund}", file=sys.stderr)
             return 1
         if not katalog_mod.api_key_faehig(id):
-            ausgabe(ABO_HINWEIS, file=sys.stderr)
+            ausgabe(ABO_HINWEIS if abo_faehig(id) else "Keine API-Key-Anmeldung möglich.",
+                    file=sys.stderr)
             return 1
+        if abo_faehig(id):
+            ant = eingabe(f"{id}: API-Key oder Abo? (key/abo, Enter=key) ").strip().lower()
+            if ant in ("abo", "a"):
+                return _anmelden_abo(id, defn, eingabe, ausgabe)
 
     base = (basis or defn["base_url"] or "").strip()
     if not base:
@@ -250,8 +337,17 @@ def entfernen(id, ja=False, eingabe=input, ausgabe=print):
     return 0
 
 
+def abmelden(id, ausgabe=print):
+    """Abo-Abmeldung: nur die Token-Datei löschen (Eintrag bleibt)."""
+    if abo_mod.token_loeschen(id):
+        ausgabe(f"✓ {id} abgemeldet (Token entfernt).")
+        return 0
+    ausgabe(f"{id} war nicht per Abo angemeldet.", file=sys.stderr)
+    return 1
+
+
 def liste(ausgabe=print):
-    """Angemeldete Anbieter mit Live-Status."""
+    """Angemeldete Anbieter mit Live-Status und Auth-Art (key/abo)."""
     roh = _json_laden()
     # QuiteQue kommt aus der clau-Konfiguration (OWL_BASE_URL) und braucht keine Anmeldung
     try:
@@ -265,8 +361,10 @@ def liste(ausgabe=print):
         ausgabe("Keine weiteren angemeldeten Anbieter (clau --anbieter anmelden <id>).")
         return 0
     for e in roh["anbieter"]:
+        art = e.get("art", "api_key")
+        auth = "abo" if art in ("abo", "cli") else "key"
         g = _anbieter_objekt(e).gesundheit()
-        ausgabe(f"{e['id']}\t{e.get('name', '')}\t{g.get('status')}\t{g.get('detail', '')}")
+        ausgabe(f"{e['id']}\t{e.get('name', '')}\t{auth}\t{g.get('status')}\t{g.get('detail', '')}")
     return 0
 
 

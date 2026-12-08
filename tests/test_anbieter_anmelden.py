@@ -140,11 +140,11 @@ class AnmeldenTest(Basis):
         self.assertIn("noch nicht unterstützt", err)
 
     def test_abo_hinweis(self):
-        # github-copilot: nur abo_oauth (kein api_key) → Abo-Hinweis
+        # github-copilot: nur abo_oauth (kein api_key) → Hinweis auf --abo
         rc, out, err = self._ausfuehren(
             anmelden.anmelden, "github-copilot", schluessel="sk-test", basis=self.base)
         self.assertNotEqual(rc, 0)
-        self.assertIn("Phase 4b", err)
+        self.assertIn("--abo", err)
 
     def test_unbekannt(self):
         rc, out, err = self._ausfuehren(

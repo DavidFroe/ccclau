@@ -208,11 +208,64 @@ Regeln:
 
 - **Nur `api_stil: openai`** ist jetzt sofort nutzbar (läuft über `OpenAIKompatibel`).
   `anthropic`/`google`/`eigen` werden abgelehnt: „API-Stil X noch nicht unterstützt".
-- **Abo-Anmeldungen** (`abo_oauth`/`abo_cli`, z. B. GitHub Copilot) folgen in
-  **Phase 4b** — bis dahin: „Abo-Anmeldung folgt in Phase 4b; bitte API-Key verwenden."
+- **Abo-Anmeldungen** (`abo_oauth`/`abo_cli`) laufen seit **Phase 4b** über
+  `anmelden <id> --abo` (siehe Abschnitt „Abo-Anmeldung" unten).
 - **Sonderfälle** (unabhängig vom Katalog): `qwenplan` (Basis aus `providers.py`,
   Warnung „nur interaktiv – nicht für Bot/Dienste verwenden"), `ollama`/`vllm`
   (lokal, Basis-URL wird abgefragt, Key optional).
+
+## Abo-Anmeldung (Phase 4b)
+
+Anbieter mit Abo-Login werden per OAuth angemeldet — ohne API-Key. Die
+OAuth-Konstanten (Endpunkte, `client_id`, Scopes, Ablauf) stammen **ausschließlich**
+aus OpenClaw (MIT-Lizenz, `extensions/*/…`); die Herkunft steht je Anbieter im
+Kommentar in `anbieter/abo.py`. Drei Arten:
+
+- **`geraet`** — RFC 8628 Device-Flow: clau zeigt Code + URL, der Nutzer meldet
+  sich im Browser an, clau pollt den Token-Endpunkt (`interval`/`slow_down`/`expires_in`).
+- **`pkce`** — Authorization-Code + PKCE (S256): clau zeigt die Autorisierungs-URL;
+  der Rückruf kommt per lokalem Server auf `127.0.0.1` (Zufallsport) **oder** wird
+  als komplette URL von Hand eingefügt (der Server hat keinen Browser). `state` wird geprüft.
+- **`cli`** — Brücke über ein externes CLI (Anthropic → offizielles `claude`); die
+  Anmeldung läuft dort selbst (`/login`), clau prüft nur und nutzt es als Brücke.
+  Kein Token-Auslesen aus fremden Dateien.
+
+Der Token wird in `~/.config/clau/anbieter/<id>.token` (Rechte 600) gespeichert und
+bei Ablauf < 60 s automatisch aufgefrischt. **Token/Secrets tauchen nie in
+Ausgaben, Logs oder Fehlermeldungen auf.** Zeitlimit: 30 s je Anfrage.
+
+```
+clau --anbieter anmelden <id> --abo   # Abo/OAuth (oder CLI-Brücke)
+clau --anbieter abmelden <id>         # Token-Datei löschen
+clau --anbieter testen <id>           # nutzt das (frische) Token
+clau --anbieter liste                 # zeigt je Anbieter „abo" oder „key"
+```
+
+Bietet der Katalog für einen Anbieter **beides** (API-Key und Abo), wird ohne
+`--abo` gefragt („API-Key oder Abo?"). Bekannte Hinweise (z. B. „Qwen Token Plan
+nur interaktiv", „Google-Consumer-OAuth von Google eingestellt") werden nur als
+Hinweistext beim Anmelden angezeigt — es wird nichts gesperrt.
+
+**Keine Geheimnisse im Repo:** Client-Secrets stehen nicht im Code. Wo ein Anbieter eins braucht
+(z. B. Google), kommt es aus der Umgebung bzw. `~/.config/clau/clau.conf`:
+`CLAU_ABO_<ID>_CLIENT_ID` und `CLAU_ABO_<ID>_CLIENT_SECRET` (ID in Großbuchstaben, `-` → `_`),
+etwa `CLAU_ABO_GOOGLE_CLIENT_ID`. Diese Werte überschreiben auch die Tabelle in `anbieter/abo.py`.
+
+| Anbieter | Art | Hinweis |
+|----------|-----|---------|
+| github-copilot | geraet | Kein Refresh-Token — bei Ablauf neu anmelden. |
+| xai | geraet | Endpunkte per Discovery. |
+| radius | geraet | (Katalog sagt „pkce", OpenClaw-Code sagt device.) |
+| opencode-go | geraet | JSON-Body. |
+| minimax | geraet | Region „global"; für CN: account.minimaxi.com. |
+| chutes | pkce | `client_id` ist hier nicht fest. |
+| openrouter | pkce | Liefert einen API-Key statt eines OAuth-Tokens. |
+| google | pkce | Consumer-OAuth von Google eingestellt; DPoP (ES256) nötig — evtl. nicht nutzbar. |
+| openai | unbekannt | Endpunkte fehlen: Autorisierungs-URL/Codex-Device nicht eindeutig. |
+| meta | unbekannt | Endpunkte fehlen (kein OpenClaw-Quelltext). |
+| microsoft-foundry | unbekannt | Endpunkte fehlen (Entra/az, kein OpenClaw-Quelltext). |
+| opencode | unbekannt | Endpunkte fehlen (eigene Zen-Console, nicht eingelesen). |
+| anthropic | cli | Anmeldung über das offizielle claude-CLI (`/login`). |
 
 ## Phasenplan
 
@@ -221,5 +274,6 @@ Regeln:
 - **Phase 2 (erledigt):** Medien (Bild/Audio/Video/Embeddings) — `medien()`, Gateway-Routen, Tests.
 - **Phase 3 (erledigt):** Katalog aus OpenClaw + `clau --anbieter` (anmelden/testen/
   entfernen/liste/katalog) für OpenAI-kompatible Anbieter per API-Key.
-- **Phase 4:** Abo-Anmeldungen (`abo_oauth`/`abo_cli`) — **4b**; weitere API-Stile
-  (`anthropic`/`google`/`eigen`).
+- **Phase 4b (erledigt):** Abo-Anmeldungen (`abo_oauth`/`abo_cli`) — Device/PKCE/CLI,
+  Token-Datei 600, Auto-Refresh, `--abo`/`abmelden`, Register nutzt frische Tokens.
+- **Phase 4 (rest):** weitere API-Stile (`anthropic`/`google`/`eigen`).

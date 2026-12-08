@@ -1,10 +1,11 @@
 """CLI: python3 -m anbieter <befehl>
 
-Anmelden/Verwalten (Phase 3):
-  anmelden <id>              Anbieter anmelden (API-Key per getpass, Datei 600)
+Anmelden/Verwalten (Phase 3/4b):
+  anmelden <id> [--abo]      API-Key per getpass (Datei 600); --abo = Abo/OAuth
+  abmelden <id>              Abo-Abmeldung (Token-Datei löschen)
   testen <id> [--modelle]    gesundheit() + Modellanzahl; --modelle übernimmt 20
   entfernen <id> [--ja]      Eintrag + Schlüsseldatei löschen
-  liste                      angemeldete Anbieter mit Live-Status
+  liste                      angemeldete Anbieter (key/abo) mit Live-Status
   katalog [suchtext]         Katalog durchsuchen (78 Anbieter)
 
 Register/Gateway (Phase 1):
@@ -30,9 +31,14 @@ def main(argv):
 
     if cmd == "anmelden":
         if len(argv) < 3:
-            print("anmelden erwartet: <id>", file=sys.stderr)
+            print("anmelden erwartet: <id> [--abo]", file=sys.stderr)
             return 2
-        return anmelden.anmelden(argv[2])
+        return anmelden.anmelden(argv[2], abo="--abo" in argv)
+    if cmd == "abmelden":
+        if len(argv) < 3:
+            print("abmelden erwartet: <id>", file=sys.stderr)
+            return 2
+        return anmelden.abmelden(argv[2])
     if cmd == "testen":
         if len(argv) < 3:
             print("testen erwartet: <id>", file=sys.stderr)

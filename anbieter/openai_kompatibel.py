@@ -46,10 +46,11 @@ class OpenAIKompatibel(Anbieter):
 
     def __init__(self, id, name, base_url, key="", extra_headers=None,
                  max_tokens=0, ctx=128000, modelle=None, timeout=300,
-                 art="api_key", faehigkeiten=("text", "stream")):
+                 art="api_key", faehigkeiten=("text", "stream"), key_resolver=None):
         super().__init__(id, name, art=art, faehigkeiten=faehigkeiten)
         self.base_url = base_url.rstrip("/")
         self.key = key or ""
+        self.key_resolver = key_resolver
         self.extra_headers = dict(extra_headers or {})
         self.max_tokens = int(max_tokens or 0)
         self.ctx = int(ctx or 0)
@@ -74,8 +75,14 @@ class OpenAIKompatibel(Anbieter):
     def _header(self):
         h = {"Content-Type": "application/json",
              "User-Agent": "clau-gateway/1.0"}
-        if self.key:
-            h["Authorization"] = "Bearer " + self.key
+        key = self.key
+        if self.key_resolver is not None:
+            try:
+                key = self.key_resolver() or key
+            except Exception:
+                pass   # kein frisches Token → auf den (leeren) Key zurückfallen
+        if key:
+            h["Authorization"] = "Bearer " + key
         h.update(self.extra_headers)
         return h
 

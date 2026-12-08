@@ -19,9 +19,18 @@ import sys
 
 import clau_conf
 
+from . import abo as abo_mod
 from .basis import Anbieter
 from .openai_kompatibel import OpenAIKompatibel
 from .quiteque import QuiteQue
+
+
+def _abo_resolver(aid):
+    """Liefert den frischen Abo-Bearer (mit Auto-Refresh); leer bei Fehler."""
+    try:
+        return abo_mod.bearer(abo_mod.token_laden(aid))
+    except abo_mod.AboFehler:
+        return ""
 
 
 def pfad_anbieter():
@@ -92,6 +101,7 @@ class Register:
             if eintrag.get("id") in self.anbieter:
                 self.warnungen.append(f"Anbieter-ID doppelt, übersprungen: {eintrag.get('id')}")
                 continue
+            art = eintrag.get("art", "api_key")
             a = OpenAIKompatibel(
                 id=eintrag["id"], name=eintrag.get("name") or eintrag["id"],
                 base_url=eintrag["base_url"],
@@ -100,7 +110,8 @@ class Register:
                 max_tokens=eintrag.get("max_tokens", 0),
                 ctx=eintrag.get("ctx", 128000),
                 modelle=eintrag.get("modelle", []),
-                art=eintrag.get("art", "api_key"))
+                art=art,
+                key_resolver=(_abo_resolver(eintrag["id"]) if art == "abo" else None))
             self.anbieter[a.id] = a
             self._kartei(a)
 
