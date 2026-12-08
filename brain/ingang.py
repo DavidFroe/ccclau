@@ -14,7 +14,8 @@ import re
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW = os.path.join(REPO, "brain", "raw")
+from brain import ordner as _brain_ordner  # noqa: E402  (CLAU_BRAIN_DIR)
+RAW = _brain_ordner("raw")
 QUELLEN = ("md", "txt", "pdf")
 
 
@@ -83,6 +84,7 @@ def add_text(text, quelle="eingabe", paperless_id=None, paperless_url=None):
     if not text:
         raise ValueError("Kein Text übergeben.")
     datum = datetime.date.today().isoformat()
+    os.makedirs(RAW, exist_ok=True)               # neues Brain (CLAU_BRAIN_DIR): Eingang anlegen
     pfad = os.path.join(RAW, f"{datum}-{slug(text)}.md")
     n = 2
     while os.path.exists(pfad):
@@ -102,6 +104,7 @@ def add_datei(pfad, quelle=None, paperless_id=None, paperless_url=None):
         raise ValueError(f"Kein Text in {os.path.basename(pfad)}.")
     quelle = quelle or os.path.basename(pfad)
     datum = datetime.date.today().isoformat()
+    os.makedirs(RAW, exist_ok=True)
     ziel = os.path.join(RAW, f"{datum}-{slug(os.path.splitext(os.path.basename(pfad))[0])}.md")
     n = 2
     while os.path.exists(ziel):

@@ -28,7 +28,8 @@ import clau_conf
 from brain import qq
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WIKI = os.path.join(REPO, "brain", "wiki")
+from brain import ordner as _brain_ordner  # noqa: E402  (CLAU_BRAIN_DIR)
+WIKI = _brain_ordner("wiki")
 # Dateien, die nicht Teil der Ähnlichkeitssuche sind (Struktur, Durchsicht)
 _AUSSCHLUSS = ("_struktur.md", "eingang.md")
 

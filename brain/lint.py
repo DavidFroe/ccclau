@@ -16,7 +16,8 @@ import sys
 import clau_conf
 from brain import index as index_mod
 
-WIKI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "brain", "wiki")
+from brain import ordner as _brain_ordner  # noqa: E402  (CLAU_BRAIN_DIR)
+WIKI = _brain_ordner("wiki")
 
 
 def _seiten(wiki):

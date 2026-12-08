@@ -18,7 +18,8 @@ import sqlite3
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WIKI = os.path.join(REPO, "brain", "wiki")
+from brain import ordner as _brain_ordner  # noqa: E402  (CLAU_BRAIN_DIR)
+WIKI = _brain_ordner("wiki")
 # Seiten, die nicht gesucht werden (Strukturdefinition)
 _AUSSCHLUSS_PREFIX = "_"
 
