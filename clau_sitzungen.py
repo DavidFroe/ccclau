@@ -18,6 +18,7 @@ import re
 import shlex
 import socket
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -196,8 +197,22 @@ def _freier_port():
 DIREKT_MODELLE = ("sonnet", "opus", "haiku", "fable")
 
 
+def _rolle(feld):
+    """Modelle je Rolle (rollen.py, ~/.config/clau/rollen.json) – Rolle „subagent“."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import rollen
+        return rollen.wert("subagent", feld)
+    except Exception:
+        return ""
+
+
 def standard_modell():
-    return os.environ.get("CLAU_SITZUNGEN_MODELL") or "sonnet"
+    return os.environ.get("CLAU_SITZUNGEN_MODELL") or _rolle("modell") or "sonnet"
+
+
+def standard_effort():
+    return os.environ.get("CLAU_SITZUNGEN_EFFORT") or _rolle("effort") or "medium"
 
 
 def direkt(modell):
@@ -554,7 +569,7 @@ class Manager:
             d = {
                 "id": sid, "plugin": plugin, "titel": titel or plugin,
                 "claude_session_id": None, "modell": modell or standard_modell(),
-                "effort": effort or "medium", "zustand": "laeuft",
+                "effort": effort or standard_effort(), "zustand": "laeuft",
                 "letzte_aktivitaet": jetzt_iso(), "kontext_tokens": 0,
                 "letzte_antwort": "", "auftraege": 0,
             }

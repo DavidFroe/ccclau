@@ -41,6 +41,16 @@ TOOLS = [
     {"name": "bot_neustarten", "description": "Diesen Bot in ein paar Sekunden neu starten (übernimmt Plugins/Updates). "
      "Vorher dem Nutzer sagen, dass der Bot kurz weg ist.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "modelle_je_rolle", "description": "Welches Modell/Harness dieser Rechner nimmt für agent (Hauptsitzung), "
+     "subagent (Arbeiter + Plugin-Sitzungen) und nanobot (diesen Telegram-Bot).",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "modell_fuer_rolle_setzen", "description": "Modell/Harness/Denktiefe für eine Rolle setzen. agent: modell, harness "
+     "(claude|nano|opencode|atomic|pi), effort; subagent: modell, effort; nanobot: modell (wirkt nach bot_neustarten). "
+     "Leerer Wert = Standard. Modelle z. B. sonnet, opus, haiku, owl:<ID>. Kostenpflichtige Modelle nur nach Rückfrage.",
+     "inputSchema": {"type": "object", "properties": {
+         "rolle": {"type": "string", "enum": ["agent", "subagent", "nanobot"]},
+         "modell": {"type": "string"}, "harness": {"type": "string"}, "effort": {"type": "string"}},
+         "required": ["rolle"]}},
     {"name": "admin_anleitung", "description": "Anleitung für Admin-Aufgaben (Verwaltung, Software, Sitzungen). "
      "Vor Verwaltungsarbeiten einmal lesen.",
      "inputSchema": {"type": "object", "properties": {}}},
@@ -108,6 +118,13 @@ def werkzeug(name, a):
         subprocess.Popen(["bash", "-c", befehl], start_new_session=True, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return "Neustart in ca. 3 s ausgelöst – der Bot ist gleich kurz weg und meldet sich wieder.", False
+    if name == "modelle_je_rolle":
+        return py("rollen.py", "zeigen")
+    if name == "modell_fuer_rolle_setzen":
+        paare = ["%s=%s" % (k, a[k]) for k in ("modell", "harness", "effort") if k in a]
+        if not paare:
+            return "Nichts zu setzen – modell, harness oder effort angeben.", True
+        return py("rollen.py", "setze", a["rolle"], *paare)
     if name == "admin_anleitung":
         try:
             with open(ANLEITUNG, encoding="utf-8") as f:

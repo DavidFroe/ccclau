@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Modelle je Rolle: welches Modell (und welcher Harness) ccclau auf diesem Rechner nimmt für
+  agent     – die Hauptsitzung (clau)
+  subagent  – Arbeiter (clau --spawn) und Plugin-Sitzungen des Bots
+  nanobot   – den Telegram-Bot (Frontend)
+
+Gilt für den ganzen Rechner: ~/.config/clau/rollen.json (nicht im Git).
+Ausdrücklich Gesetztes geht immer vor (clau -m, .clau.conf, Umgebungsvariablen, Vorlagen).
+
+Aufruf:
+  rollen.py zeigen                         Übersicht
+  rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
+  rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
+Felder: modell, harness, effort
+"""
+import json
+import os
+import sys
+
+ROLLEN = ("agent", "subagent", "nanobot")
+FELDER = ("modell", "harness", "effort")
+HARNESSE = ("claude", "nano", "opencode", "atomic", "pi")
+EFFORTS = ("low", "medium", "high", "max")
+# Was gilt, wenn nichts eingestellt ist (nur zur Anzeige – die Programme haben dieselben Standards)
+STANDARD = {
+    "agent": {"modell": "(Anbieter-Start, sonst owl:222)", "harness": "claude", "effort": "(Modell-Standard)"},
+    "subagent": {"modell": "sonnet (Plugin-Sitzungen) / Pflichtangabe -m (spawn)", "harness": "claude", "effort": "medium"},
+    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-"},
+}
+# Welche Felder je Rolle überhaupt wirken
+# Subagenten (spawn, Plugin-Sitzungen) laufen immer mit Claude Code – dort wirkt kein anderer Harness.
+ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort"), "nanobot": ("modell",)}
+BESCHREIBUNG = {"agent": "Hauptsitzung (clau)", "subagent": "Arbeiter (--spawn) + Plugin-Sitzungen",
+                "nanobot": "Telegram-Bot"}
+
+
+def pfad():
+    basis = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(basis, "clau", "rollen.json")
+
+
+def lesen():
+    try:
+        with open(pfad(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def wert(rolle, feld):
+    v = (lesen().get(rolle) or {}).get(feld)
+    return str(v) if v else ""
+
+
+def pruefen(rolle, feld, v):
+    if rolle not in ROLLEN:
+        return "Rolle muss eine von %s sein" % ", ".join(ROLLEN)
+    if feld not in ERLAUBT[rolle]:
+        return "%s: Feld %s wirkt hier nicht (erlaubt: %s)" % (rolle, feld, ", ".join(ERLAUBT[rolle]))
+    if not v:
+        return None
+    if any(c in v for c in " \t\n\"'`$;|&<>\\"):
+        return "ungültiger Wert: %r" % v
+    if feld == "harness" and v not in HARNESSE:
+        return "Harness muss einer von %s sein" % ", ".join(HARNESSE)
+    if feld == "effort" and v not in EFFORTS:
+        return "Effort muss einer von %s sein" % ", ".join(EFFORTS)
+    return None
+
+
+def setzen(rolle, paare):
+    d = lesen()
+    r = dict(d.get(rolle) or {})
+    for feld, v in paare:
+        fehler = pruefen(rolle, feld, v)
+        if fehler:
+            raise ValueError(fehler)
+        if rolle == "nanobot" and feld == "modell" and v.startswith("owl:"):
+            v = v[4:]          # der Bot spricht QuiteQue direkt an: nur die ID
+        if v:
+            r[feld] = v
+        else:
+            r.pop(feld, None)
+    d[rolle] = r
+    p = pfad()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1, ensure_ascii=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+    return r
+
+
+def zeigen():
+    d = lesen()
+    zeilen = []
+    for rolle in ROLLEN:
+        r = d.get(rolle) or {}
+        teile = []
+        for feld in ERLAUBT[rolle]:
+            v = r.get(feld)
+            teile.append("%s=%s" % (feld, v if v else STANDARD[rolle][feld] + " (Standard)"))
+        zeilen.append("%-9s %-38s %s" % (rolle, BESCHREIBUNG[rolle], "  ".join(teile)))
+    return "\n".join(zeilen)
+
+
+def main(argv):
+    if not argv or argv[0] == "zeigen":
+        print(zeigen())
+        return 0
+    if argv[0] == "wert" and len(argv) == 3:
+        print(wert(argv[1], argv[2]))
+        return 0
+    if argv[0] == "setze" and len(argv) >= 3:
+        paare = []
+        for a in argv[2:]:
+            if "=" not in a:
+                print("erwartet feld=wert, nicht %r" % a, file=sys.stderr)
+                return 1
+            k, _, v = a.partition("=")
+            paare.append((k.strip(), v.strip()))
+        try:
+            setzen(argv[1], paare)
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        print(zeigen())
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

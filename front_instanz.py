@@ -35,6 +35,7 @@ import sys
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 import plugins  # gemeinsame Plugin-Logik (aktive_plugins, finden)
+import rollen  # Modelle je Rolle (nanobot)
 from front_start import meta_lesen, meta_schreiben  # clau.json je Bot (nicht in config.json)
 
 PERSONAS = os.path.join(REPO, "personas")
@@ -324,6 +325,12 @@ def aktualisieren(name):
     t["exec"] = dict(t.get("exec") or {}, enable=True)
     t["file"] = dict(t.get("file") or {}, enable=True)
     t["restrict_to_workspace"] = False
+    # Modelle je Rolle: Modell des Bots (CLAU_FRONT_MODELL > rollen.json „nanobot“ > bisheriger Wert)
+    m = os.environ.get("CLAU_FRONT_MODELL") or rollen.wert("nanobot", "modell")
+    if m:
+        for preset in (cfg.get("modelPresets") or {}).values():
+            if isinstance(preset, dict) and "model" in preset:
+                preset["model"] = m[4:] if m.startswith("owl:") else m
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 
@@ -367,7 +374,7 @@ def config_bauen(name, persona, home, addr, gw_port, ws_port):
         },
         "modelPresets": {"qq": {
             # 222 = Universal: nimmt das gerade geladene lokale Modell (CLAU_FRONT_MODELL überschreibt)
-            "model": os.environ.get("CLAU_FRONT_MODELL") or "222",
+            "model": os.environ.get("CLAU_FRONT_MODELL") or rollen.wert("nanobot", "modell") or "222",
             "provider": "custom",
             "supports_images": False,
             "context_window_tokens": 94000,

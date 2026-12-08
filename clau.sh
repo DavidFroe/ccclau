@@ -3291,6 +3291,36 @@ _global_conf_schreiben() {
   _global_snapshot
 }
 
+# Modelle je Rolle (rollen.py): _rolle <agent|subagent|nanobot> <modell|harness|effort> → Wert oder leer
+_rolle() { python3 "$CLAU_DIR/rollen.py" wert "$1" "$2" 2>/dev/null || true; }
+
+# Menü „Modelle je Rolle“: welches Modell/Harness dieser Rechner für Agent, Subagent und Telegram-Bot nimmt
+_rollen_menu() {
+  local c r f v
+  while true; do
+    echo
+    echo "Modelle je Rolle (gilt für diesen Rechner; -m, .clau.conf und Vorlagen gehen vor):"
+    python3 "$CLAU_DIR/rollen.py" zeigen | sed 's/^/  /'
+    echo "  1) Agent: Modell     2) Agent: Harness     3) Agent: Denktiefe"
+    echo "  4) Subagent: Modell  5) Subagent: Denktiefe"
+    echo "  6) Telegram-Bot: Modell (wirkt nach Neustart des Bots)"
+    echo "  0) Zurück"
+    printf "Auswahl [0-6]: "; read -r c
+    case "$c" in
+      1) r=agent f=modell ;;    2) r=agent f=harness ;;   3) r=agent f=effort ;;
+      4) r=subagent f=modell ;; 5) r=subagent f=effort ;; 6) r=nanobot f=modell ;;
+      *) return 0 ;;
+    esac
+    case "$f" in
+      modell)  echo "Modell, z. B. sonnet, opus, haiku, owl:141, owl:45 (ID aus der Modellliste). Leer = Standard." ;;
+      harness) echo "Harness: claude | nano | opencode | atomic | pi. Leer = Standard (claude)." ;;
+      effort)  echo "Denktiefe: low | medium | high | max. Leer = Standard." ;;
+    esac
+    printf "Neuer Wert: "; read -r v
+    python3 "$CLAU_DIR/rollen.py" setze "$r" "$f=$v" >/dev/null && echo "✅ gespeichert" || true
+  done
+}
+
 load_config() {
   local _ov _envsave=()
   for _ov in "${CLAU_ENV_OVERRIDES[@]}"; do
@@ -3327,6 +3357,11 @@ load_config() {
     CLAU_WEBSEARCH=0
     export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
   fi
+  # Modelle je Rolle (clau --rollen, ~/.config/clau/rollen.json): Standard für die Hauptsitzung,
+  # wenn weder Umgebung noch .clau.conf etwas setzen
+  [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(_rolle agent modell)"
+  [[ -n "${CLAU_BACKEND:-}" ]] || CLAU_BACKEND="$(_rolle agent harness)"
+  [[ -n "${CLAU_EFFORT:-}" ]] || CLAU_EFFORT="$(_rolle agent effort)"
   # Startmodell aus der Anbieter-Einrichtung (providers.py), sonst wie bisher owl:222
   [[ -n "${CLAU_MODEL:-}" ]] || CLAU_MODEL="$(python3 "$CLAU_DIR/providers.py" start 2>/dev/null || true)"
   : "${CLAU_MODEL:=owl:222}"
@@ -3748,6 +3783,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --anbieter <befehl>            Anbieter verwalten: anmelden|abmelden|testen|entfernen|liste|katalog [text]
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
+  clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
+                                  nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
 
 Telegram / Handy:
   clau --tg-token                 Bot-Token reinpasten (wird geprüft & gespeichert)
@@ -4117,7 +4154,7 @@ choose_model_interactive() {
         pi=$((pi + 1))
       done
     fi
-    echo "  k) Anbieter/API-Keys einrichten"
+    echo "  k) Anbieter/API-Keys einrichten   r) Modelle je Rolle (Agent · Subagent · Telegram-Bot)"
     if [[ "$owl_da" -eq 1 ]]; then
     echo "  --- Lokal (PropellerA, gratis) + Free-Plan, via owlAPI ---"
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' "" "Name" "ID" "Ctx" "Sessions" "Info"
@@ -4195,6 +4232,7 @@ choose_model_interactive() {
       k|K)
         python3 "$CLAU_DIR/providers.py" setup || true
         choose_model_interactive; return ;;
+      r|R) _rollen_menu; continue ;;
       p[1-9]|p[1-9][0-9])
         local pn="${choice#p}"
         if [[ "$pn" -le "${#prov[@]}" ]]; then
@@ -6945,6 +6983,9 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
   local self; self="$(readlink -f "${BASH_SOURCE[0]}")"
   prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
+  # Modelle je Rolle: Standard für Arbeiter, wenn weder -m/--effort noch die Vorlage etwas sagen
+  [[ -n "$model" ]] || model="$(_rolle subagent modell)"
+  [[ -n "$effort" ]] || effort="$(_rolle subagent effort)"
   [[ -z "$model" ]] || normalize_model_name "$model"
   local mdl="${CLI_MODEL_OVERRIDE:-}"
   # Ordner-Vertrauensfrage von Claude Code vorab bestätigen (sonst wartet die Sitzung auf einen Tastendruck)
@@ -8886,6 +8927,10 @@ parse_args() {
         shift
         _spawn_cmd "$@"
         exit $?
+        ;;
+      --rollen)
+        shift
+        exec python3 "$CLAU_DIR/rollen.py" "$@"
         ;;
       --fortschritt)
         shift
