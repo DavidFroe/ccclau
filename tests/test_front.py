@@ -281,6 +281,30 @@ class Versand(unittest.TestCase):
                 fs._anhang_erlaubt(schlecht, ws)
 
 
+class Ziele(unittest.TestCase):
+    def test_alte_ziele_werden_entfernt(self):
+        import sqlite3
+        sys.path.insert(0, REPO)
+        import front_start as fs
+        self.assertIn("update_goal", fs.STANDARD_SPERRE)
+        t = tempfile.mkdtemp(prefix="clau-ziel.")
+        self.addCleanup(shutil.rmtree, t, ignore_errors=True)
+        os.makedirs(os.path.join(t, "sessions", "x"))
+        db = os.path.join(t, "sessions", "x", "sessions.sqlite3")
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE sessions (key TEXT, metadata TEXT)")
+        con.execute("INSERT INTO sessions VALUES ('a', ?)", (json.dumps({"goal_state": {"status": "active"},
+                                                                         "andere": 1}),))
+        con.execute("INSERT INTO sessions VALUES ('b', '{}')")
+        con.commit()
+        con.close()
+        self.assertEqual(fs.ziele_aufraeumen(t), 1)
+        con = sqlite3.connect(db)
+        self.assertEqual(json.loads(con.execute("SELECT metadata FROM sessions WHERE key='a'").fetchone()[0]),
+                         {"andere": 1})
+        con.close()
+
+
 class Token(Basis):
     """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
 

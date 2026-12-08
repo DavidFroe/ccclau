@@ -24,7 +24,10 @@ import os
 import re
 import sys
 
-STANDARD_SPERRE = ["subagent", "cron", "send_session_message"]
+STANDARD_SPERRE = ["subagent", "cron", "send_session_message", "create_goal", "update_goal"]
+# create_goal/update_goal: „Langzeit-Ziele“ lassen den Bot von selbst weiterarbeiten; ein altes Ziel führte
+# mit dem lokalen Modell zur Endlosschleife (update_goal immer wieder). Alte Ziele räumt ziele_aufraeumen weg.
+ZIEL_SCHLUESSEL = ("goal_state", "thread_goal", "_sustained_goal_continuation_rounds")
 # "message" bleibt AN, aber eingeschränkt (versand_einschraenken): nur in den aktuellen Chat,
 # Anhänge nur aus dem eigenen Home (keine versteckten Ordner), max. 45 MB.
 VERSAND_MAX = 45 * 1024 * 1024
@@ -228,6 +231,32 @@ def versand_einschraenken():
     return True
 
 
+def ziele_aufraeumen(home):
+    """Aktive Langzeit-Ziele aus den gespeicherten Sitzungen entfernen (Bot läuft dabei noch nicht).
+    Liefert die Zahl der bereinigten Sitzungen. Fehler → 0 (Start geht weiter)."""
+    import glob
+    import sqlite3
+    n = 0
+    for db in glob.glob(os.path.join(home, "sessions", "*", "sessions.sqlite3")):
+        try:
+            con = sqlite3.connect(db, timeout=5)
+            with con:
+                for key, meta in con.execute("SELECT key, metadata FROM sessions").fetchall():
+                    try:
+                        m = json.loads(meta or "{}")
+                    except ValueError:
+                        continue
+                    if isinstance(m, dict) and any(k in m for k in ZIEL_SCHLUESSEL):
+                        for k in ZIEL_SCHLUESSEL:
+                            m.pop(k, None)
+                        con.execute("UPDATE sessions SET metadata=? WHERE key=?", (json.dumps(m), key))
+                        n += 1
+            con.close()
+        except sqlite3.Error:
+            continue
+    return n
+
+
 def deutsch_und_name(home):
     """nanobot-Texte (Begrüßung, /help, Befehlsmenü, Kopplungsnachricht) deutsch und mit dem
     Telegram-Namen des Bots statt „nanobot“. Fehlt etwas (andere Version): still überspringen."""
@@ -282,6 +311,10 @@ def main(argv=None):
         home = str(get_home_path())
 
     namen = sperrliste(home)
+    if "update_goal" in namen:
+        z = ziele_aufraeumen(home)
+        if z:
+            print("alte Langzeit-Ziele entfernt: %d Sitzung(en)" % z, file=sys.stderr)
     if "message" in namen or not versand_einschraenken():
         namen = list(dict.fromkeys(namen + ["message"]))
     try:
