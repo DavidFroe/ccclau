@@ -559,6 +559,18 @@ class Rollen(unittest.TestCase):
         self.assertIn("KiCad", nutzer)
         self.assertNotIn("nur-admin", front_start.prompt_fuer_rolle(v, True))
 
+    def test_keine_admin_worte_fuer_nutzer(self):
+        """Für jede Persona: der Nutzer-Prompt (ohne Admin-Blöcke) enthält keine Admin-Begriffe."""
+        import front_start
+        p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "personas")
+        namen = [n for n in sorted(os.listdir(p)) if n.endswith(".md") and n[0] not in "_R"]
+        self.assertTrue(namen)
+        for n in namen:
+            with open(os.path.join(p, n), encoding="utf-8") as f:
+                nutzer = front_start.prompt_fuer_rolle(f.read(), False)
+            for w in ("sitzung_starten", "spawn", "Overlord", "Arbeiter", "Panel"):
+                self.assertNotIn(w, nutzer, "%s: %s" % (n, w))
+
     def test_admins_aus(self):
         self.assertEqual(front_start.admins_aus({}, ["5", "6"]), ["5"])
         self.assertEqual(front_start.admins_aus({"admins": []}, ["5"]), [])
