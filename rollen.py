@@ -14,7 +14,10 @@ Aufruf:
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
   rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text]   Preset anlegen/ändern
   rollen.py preset-weg <name>              Preset entfernen
-Felder: modell, harness, effort; beim Telegram-Bot modell und bilder (ja|nein: Modell versteht Bilder)
+Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
+statusmeldung (Minuten; 0 = aus); bei den Subagenten außerdem parallel (Zahl gleichzeitiger Harness-Sitzungen,
+der Bot zählt nicht mit) und debug (Meldestufe an den Nutzer: 0 alles, 1 jeder Denkschritt, 2 jeder erledigte
+Punkt, 3 nur Endbericht).
 
 Subagenten-Presets: die Kombinationen Harness + Modell, die Unteragenten benutzen dürfen
 (z. B. pi-auto = pi + owl:279, cc-141 = claude + owl:141). Plugins wählen daraus
@@ -32,12 +35,16 @@ EFFORTS = ("low", "medium", "high", "max")
 # Was gilt, wenn nichts eingestellt ist (nur zur Anzeige – die Programme haben dieselben Standards)
 STANDARD = {
     "agent": {"modell": "(Anbieter-Start, sonst owl:222)", "harness": "claude", "effort": "(Modell-Standard)"},
-    "subagent": {"modell": "sonnet (Plugin-Sitzungen) / Pflichtangabe -m (spawn)", "harness": "claude", "effort": "medium"},
-    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein"},
+    "subagent": {"modell": "sonnet (Plugin-Sitzungen) / Pflichtangabe -m (spawn)", "harness": "claude", "effort": "medium",
+                 "parallel": "1", "debug": "3"},
+    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein", "statusmeldung": "20"},
 }
 # Welche Felder je Rolle überhaupt wirken
 # Subagenten (spawn, Plugin-Sitzungen) laufen immer mit Claude Code – dort wirkt kein anderer Harness.
-ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort"), "nanobot": ("modell", "bilder")}
+ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort", "parallel", "debug"),
+           "nanobot": ("modell", "bilder", "statusmeldung")}
+# Zahlenfelder: (kleinster, größter Wert)
+ZAHLEN = {"parallel": (1, 32), "debug": (0, 3), "statusmeldung": (0, 1440)}
 BESCHREIBUNG = {"agent": "Hauptsitzung (clau)", "subagent": "Arbeiter (--spawn) + Plugin-Sitzungen",
                 "nanobot": "Telegram-Bot"}
 
@@ -61,6 +68,15 @@ def wert(rolle, feld):
     return str(v) if v else ""
 
 
+def zahl(rolle, feld, standard=None):
+    """Zahlenwert eines Feldes (Standard aus STANDARD, wenn nicht gesetzt oder ungültig)."""
+    if standard is None:
+        standard = int(STANDARD[rolle][feld])
+    v = wert(rolle, feld)
+    lo, hi = ZAHLEN[feld]
+    return int(v) if v.isdigit() and lo <= int(v) <= hi else standard
+
+
 def pruefen(rolle, feld, v):
     if rolle not in ROLLEN:
         return "Rolle muss eine von %s sein" % ", ".join(ROLLEN)
@@ -76,6 +92,10 @@ def pruefen(rolle, feld, v):
         return "Effort muss einer von %s sein" % ", ".join(EFFORTS)
     if feld == "bilder" and v not in ("ja", "nein"):
         return "bilder muss ja oder nein sein"
+    if feld in ZAHLEN:
+        lo, hi = ZAHLEN[feld]
+        if not v.isdigit() or not lo <= int(v) <= hi:
+            return "%s muss eine Zahl von %d bis %d sein" % (feld, lo, hi)
     return None
 
 

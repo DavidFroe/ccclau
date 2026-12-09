@@ -56,8 +56,36 @@ def _umg_zahl(name, standard):
         return standard
 
 
+def _rollen_zahl(rolle, feld):
+    try:
+        import rollen
+        return rollen.zahl(rolle, feld)
+    except Exception:
+        return None
+
+
 def max_sitzungen():
-    return max(1, _umg_zahl("CLAU_SITZUNGEN_MAX", 1))
+    """Gleichzeitige Harness-Sitzungen (der Bot zählt nicht mit): Umgebung CLAU_SITZUNGEN_MAX, sonst
+    Einstellung subagent/parallel (clau → Rollen), Standard 1."""
+    if os.environ.get("CLAU_SITZUNGEN_MAX", "").strip():
+        return max(1, _umg_zahl("CLAU_SITZUNGEN_MAX", 1))
+    return max(1, _rollen_zahl("subagent", "parallel") or 1)
+
+
+def debug_stufe():
+    """Meldestufe an den Nutzer: 0 alles, 1 jeder Denkschritt, 2 jeder erledigte Punkt, 3 nur Endbericht."""
+    if os.environ.get("CLAU_SITZUNG_DEBUG", "").strip().isdigit():
+        return min(3, int(os.environ["CLAU_SITZUNG_DEBUG"]))
+    v = _rollen_zahl("subagent", "debug")
+    return 3 if v is None else v
+
+
+def status_minuten():
+    """Abstand der Statusmeldung „ich bin noch dran“ in Minuten (0 = aus)."""
+    if os.environ.get("CLAU_SITZUNG_STATUS_MIN", "").strip().isdigit():
+        return int(os.environ["CLAU_SITZUNG_STATUS_MIN"])
+    v = _rollen_zahl("nanobot", "statusmeldung")
+    return 20 if v is None else v
 
 
 def leerlauf_sekunden():
@@ -152,6 +180,10 @@ class Sitzung:
         self.frage_event = threading.Event()
         self.frage_antwort = None
         self._schliesse = False
+        self.arbeit_seit = None         # Beginn des laufenden Auftrags (monotone Zeit)
+        self.letzte_meldung = 0.0       # wann zuletzt etwas an den Nutzer ging
+        self.rolle = None               # zuletzt gestartete Fachrolle (Preset) in diesem Auftrag
+        self.plan_stand = None          # (Zeitstempel, erledigte Zeilen) von PLAN.md
 
     # -- Persistenz --
     @property
@@ -964,9 +996,93 @@ class Manager:
             if s.d["zustand"] in ("laeuft", "wartet_auf_antwort") and not s._schliesse:
                 s.setze(zustand="pausiert")
                 s.speichern()
+                try:
+                    self._melden(s, "⚠️ Die Sitzung »%s« wurde unerwartet angehalten (Ausgabe des Harness endete)." % s.d.get("titel", ""))
+                except Exception:
+                    pass
             s.zug_fertig.set()
 
+    # -- Meldungen an den Nutzer (Telegram) --
+    def melder(self):
+        if getattr(self, "_melder", None) is None:
+            import sitzung_melder
+            self._melder = sitzung_melder.Melder()
+        return self._melder
+
+    def _tun_text(self, s):
+        """„Schaltungsentwickler konstruiert“ – nach der zuletzt gestarteten Fachrolle, sonst „arbeitet“."""
+        titel, verb = "", "arbeitet"
+        if s.rolle:
+            try:
+                p = _plugin_eintrag(s.d["plugin"]) or {}
+                for r in p.get("rollen") or []:
+                    if r["name"] == s.rolle:
+                        titel, verb = r.get("titel") or r["name"], r.get("taetigkeit") or "arbeitet"
+            except Exception:
+                pass
+        return ("%s %s" % (titel, verb)).strip()
+
+    def _melden(self, s, text):
+        s.letzte_meldung = time.monotonic()
+        self.melder().melden(text)
+
+    def _plan_geaendert(self, s):
+        """Neu abgehakte Punkte in PLAN.md (Projektordner) – für Stufe 2."""
+        ordner = s.d.get("projekt_ordner")
+        if not ordner:
+            return []
+        pfad = os.path.join(ordner, "PLAN.md")
+        try:
+            mt = os.stat(pfad).st_mtime
+            if s.plan_stand and s.plan_stand[0] == mt:
+                return []
+            with open(pfad, encoding="utf-8", errors="replace") as f:
+                erl = {z.strip()[5:].strip() for z in f if z.strip().lower().startswith(("- [x]", "* [x]"))}
+        except OSError:
+            return []
+        alt = s.plan_stand[1] if s.plan_stand else None
+        s.plan_stand = (mt, erl)
+        return sorted(erl - alt) if alt is not None else []
+
+    def _melde_ereignis(self, s, ev):
+        import sitzung_melder as sm
+        stufe = debug_stufe()
+        if ev.get("type") == "assistant" and isinstance(ev.get("message", {}).get("content"), list):
+            roll = {r["name"] for r in ((_plugin_eintrag(s.d["plugin"]) or {}).get("rollen") or [])}
+            for b in ev["message"]["content"]:
+                pre = (b.get("input") or {}).get("preset") if isinstance(b, dict) and b.get("type") == "tool_use" else None
+                if pre in roll:
+                    s.rolle = pre
+        vorn = "%s: " % self._tun_text(s)
+        for art_stufe, art, text in sm.ereignis_texte(ev):
+            if art == "ende":
+                self._melden(s, "✅ Fertig: %s\n%s" % (s.d.get("titel", ""), text))
+                s.arbeit_seit = None
+            elif stufe <= art_stufe:
+                sym = {"denken": "💭", "text": "💬", "werkzeug": "🔧", "ergebnis": "↩️"}.get(art, "•")
+                self._melden(s, "%s %s%s" % (sym, vorn, text))
+        if stufe <= 2 and ev.get("type") == "user":
+            for punkt in self._plan_geaendert(s):
+                self._melden(s, "☑️ %sPunkt erledigt: %s" % (vorn, punkt))
+
+    def _status_pruefen(self):
+        minuten = status_minuten()
+        if minuten <= 0:
+            return
+        jetzt = time.monotonic()
+        import sitzung_melder as sm
+        for s in self.alle():
+            if s.d["zustand"] != "laeuft" or not s.arbeit_seit or not s.ist_live():
+                continue
+            if jetzt - max(s.arbeit_seit, s.letzte_meldung) >= minuten * 60:
+                self._melden(s, "⏳ Ich bin seit %s an »%s« (%s). Bin noch dran." % (
+                    sm.dauer_text(jetzt - s.arbeit_seit), s.d.get("titel", ""), self._tun_text(s)))
+
     def _ereignis(self, s, ev):
+        try:
+            self._melde_ereignis(s, ev)
+        except Exception:
+            pass
         typ = ev.get("type")
         if typ == "system" and ev.get("subtype") == "init":
             if ev.get("session_id"):
@@ -1010,6 +1126,8 @@ class Manager:
             return None, "Sitzung läuft nicht (zustand %s). Zuerst fortsetzen." % s.d["zustand"]
         s.setze(zustand="laeuft", auftraege=s.d.get("auftraege", 0) + 1)
         s.speichern()
+        s.arbeit_seit = s.letzte_meldung = time.monotonic()
+        s.rolle = None
         s.verlauf_hinzufuegen("nutzer", text)
         arw = arbeitsordner_fuer(sid)
         n = s.d["auftraege"]
@@ -1278,6 +1396,10 @@ class Manager:
         s.setze(zustand="wartet_auf_antwort")
         s.speichern()
         s.verlauf_hinzufuegen("frage", frage.get("frage", ""))
+        try:
+            self._melden(s, "❓ %s fragt: %s" % (self._tun_text(s), str(frage.get("frage", ""))[:600]))
+        except Exception:
+            pass
         ok = s.frage_event.wait(timeout=max(1, zeitlimit_s))
         with s.lock:
             antwort = s.frage_antwort
@@ -1411,6 +1533,7 @@ class Manager:
             time.sleep(30)
             try:
                 self._leerlauf_pruefen()
+                self._status_pruefen()
             except Exception:
                 pass
 

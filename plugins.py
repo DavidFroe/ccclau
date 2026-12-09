@@ -215,7 +215,7 @@ def _rollen_erweitern(d):
 
 
 def _rollen_pruefen(d, ordner):
-    """Feld 'rollen': Liste von {name, titel, beschreibung, prompt (Datei im Plugin), harness?, modell?, nur_lesen?}."""
+    """Feld 'rollen': Liste von {name, titel, taetigkeit? (z. B. \"konstruiert\" – für Meldungen an den Nutzer), beschreibung, prompt (Datei im Plugin), harness?, modell?, nur_lesen?}."""
     r = d.get("rollen")
     if r is None:
         return []
@@ -246,7 +246,7 @@ def _rollen_pruefen(d, ordner):
                     fehler.append("rollen[%d].prompt zu lang (> %d Zeichen)" % (i, ROLLE_PROMPT_MAX))
         if e.get("harness") not in (None, "") and e.get("harness") not in ROLLE_HARNESSE:
             fehler.append("rollen[%d].harness muss claude oder pi sein" % i)
-        for feld in ("modell", "titel"):
+        for feld in ("modell", "titel", "taetigkeit"):
             if feld in e and not isinstance(e[feld], str):
                 fehler.append("rollen[%d].%s muss ein String sein" % (i, feld))
         if "nur_lesen" in e and not isinstance(e["nur_lesen"], bool):

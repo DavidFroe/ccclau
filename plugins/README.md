@@ -134,4 +134,6 @@ Ein Plugin kann seiner Claude-Code-Sitzung ein Team aus Fachrollen mitgeben (z. 
   ist beides nicht da, entfällt die Rolle.
 - In der Sitzung: pi-Rollen mit `pi_agent_starten(preset="<rolle>", …)`, Claude-Code-Rollen mit `clau_spawn`
   `starten(preset="<rolle>", …)`. Der Rollen-Prompt wird mitgegeben; `nur_lesen`-Rollen bekommen bei pi nur
+  Optional `taetigkeit` (z. B. "konstruiert", "testet"): so nennt der Sitzungsdienst die Rolle in seinen Meldungen an den
+  Nutzer („Schaltungsentwickler konstruiert: …“).
   Lese-Werkzeuge. Die Rollenliste steht im Sitzungsauftrag.

@@ -78,7 +78,9 @@ nanobot (Frontend, Persona) ── MCP-Werkzeuge ──► HTTP-API 127.0.0.1:17
 | `CLAU_SITZUNGEN_PORT` | `17777` | HTTP-Port (nur 127.0.0.1) |
 | `CLAU_SITZUNGEN_API` | `http://127.0.0.1:<port>` | Adresse für MCP/Tests |
 | `CLAU_SITZUNGEN_DIR` | `~/.local/share/clau/sitzungen` | Zustände, Verläufe, Arbeitsordner |
-| `CLAU_SITZUNGEN_MAX` | `1` | max. parallele Sitzungen |
+| `CLAU_SITZUNGEN_MAX` | `1` | max. parallele Sitzungen (sonst Einstellung Subagenten → parallel, `clau` → Rollen; der Bot zählt nicht mit) |
+| `CLAU_SITZUNG_DEBUG` | `3` | Meldestufe (sonst Subagenten → debug) |
+| `CLAU_SITZUNG_STATUS_MIN` | `20` | Statusmeldung alle N Minuten (sonst Bot → statusmeldung; 0 = aus) |
 | `CLAU_SITZUNG_LEERLAUF` | `7200` | Sekunden bis Auto-Pause (2 h) |
 | `CLAU_SITZUNG_KONTEXT_MAX` | 70 % Modell-Kontext | Schwelle für „Kontext fast voll“ |
 | `CLAU_SITZUNG_MEDIA_DIR` | `~/.local/share/clau/nanobot/media` | einzige Quelle für `datei_ablegen` |
@@ -117,3 +119,24 @@ Ist es größer als 200k (z. B. Qwen4 Max, 1 M), bekommt Claude Code das Platzha
 Compact-Grenze `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (80 % des Fensters, `CLAU_AUTO_COMPACT_PCT`, + 33k Reserve; Untergrenze
 100k). Ohne bekanntes Fenster gilt Claude Codes Standard (200k). Eine bereits laufende Sitzung behält ihre alte Grenze
 bis zum nächsten Start.
+
+## Meldungen an den Nutzer (proaktiv)
+
+Der Sitzungsdienst liest die Ausgabe des Harness (stream-json) und schickt sie selbst per Telegram an die erlaubten
+Chats der Bots (`sitzung_melder.py`, im Namen des Bots, ohne Umweg über dessen Modell). Meldungen werden ein paar Sekunden
+gesammelt und als eine Nachricht gesendet. Vor jeder Meldung steht die Fachrolle, z. B. „Schaltungsentwickler konstruiert:“
+(Rolle = zuletzt gestartetes Preset, Wortlaut aus `rollen[].titel` und `rollen[].taetigkeit` im plugin.json; ohne Rolle „arbeitet“).
+
+Meldestufe (`clau` → Rollen → Subagenten: debug; jede Stufe enthält die höheren):
+
+| Stufe | Inhalt |
+|---|---|
+| 0 | alles aus dem Harness: Denken, Text, Werkzeugaufrufe, Ergebnisse |
+| 1 | jede Zwischenmeldung (Text) bei jedem Denkschritt |
+| 2 | jeder erledigte Punkt (abgehakt in `PLAN.md` des Projekts) |
+| 3 | nur der Endbericht (Standard) |
+
+Immer, unabhängig von der Stufe: Rückfragen (❓), unerwartetes Anhalten (⚠️) und die **Statusmeldung** („ich bin seit … an …,
+bin noch dran“) – solange eine Sitzung arbeitet und seit N Minuten (Bot → statusmeldung, Standard 20, 0 = aus) nichts gemeldet wurde.
+Gleichzeitige Sitzungen: Subagenten → parallel (Standard 1; der Bot zählt nicht mit; wirkt nach Neustart des Dienstes).
+
