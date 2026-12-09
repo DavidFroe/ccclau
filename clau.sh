@@ -3390,7 +3390,7 @@ _rollen_menu() {
     echo "  8) Subagenten: gleichzeitige Harness-Sitzungen (Standard 1; der Bot zählt nicht mit)"
     echo "  9) Subagenten: Meldestufe an den Nutzer (0 alles, 1 jeder Denkschritt, 2 jeder erledigte Punkt, 3 nur Endbericht)"
     echo " 10) Telegram-Bot: Statusmeldung „ich bin noch dran“ alle N Minuten (0 = aus)"
-    echo " 11) Telegram-Bot: Besinnungs-Hinweis nach N Schritten in einer Antwort (Standard 10, 0 = aus; nach Neustart des Bots)"
+    echo " 11) Telegram-Bot: Besinnungs-Hinweis nach N tausend Token in einer Antwort (Standard 40, 0 = aus; nach Neustart des Bots)"
     echo "  0) Zurück"
     printf "Auswahl [0-11]: "; read -r c
     case "$c" in
@@ -3406,7 +3406,7 @@ _rollen_menu() {
       effort)  echo "Denktiefe: low | medium | high | max. Leer = Standard." ;;
       parallel) echo "Anzahl gleichzeitiger Harness-Sitzungen (1-32). Leer = 1. Wirkt nach Neustart des Sitzungsdienstes." ;;
       debug)   echo "Meldestufe: 0 = alles aus dem Harness, 1 = jeder Denkschritt, 2 = jeder erledigte Punkt, 3 = nur Endbericht. Leer = 3." ;;
-      besinnung) echo "Schritte (Werkzeugaufrufe) in einer Antwort, nach denen der Bot einen Hinweis zum Innehalten bekommt (0 = aus). Leer = 10." ;;
+      besinnung) echo "Tausend Token (geschätzt), die der Bot in einer Antwort verbrauchen darf, bevor er einen Hinweis zum Innehalten bekommt (0 = aus). Leer = 40." ;;
       statusmeldung) echo "Minuten zwischen Statusmeldungen, solange eine Sitzung arbeitet (0 = aus). Leer = 20." ;;
     esac
     printf "Neuer Wert: "; read -r v

@@ -15,7 +15,7 @@ Aufruf:
   rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text]   Preset anlegen/ändern
   rollen.py preset-weg <name>              Preset entfernen
 Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
-statusmeldung (Minuten; 0 = aus) und besinnung (nach so vielen Schritten in einer Antwort
+statusmeldung (Minuten; 0 = aus) und besinnung (nach so vielen tausend Token in einer Antwort
 bekommt er den Hinweis „geh einen Schritt zurück, gib es an die Fachsitzung ab“; 0 = aus); bei den Subagenten außerdem parallel (Zahl gleichzeitiger Harness-Sitzungen,
 der Bot zählt nicht mit) und debug (Meldestufe an den Nutzer: 0 alles, 1 jeder Denkschritt, 2 jeder erledigte
 Punkt, 3 nur Endbericht).
@@ -38,14 +38,14 @@ STANDARD = {
     "agent": {"modell": "(Anbieter-Start, sonst owl:222)", "harness": "claude", "effort": "(Modell-Standard)"},
     "subagent": {"modell": "sonnet (Plugin-Sitzungen) / Pflichtangabe -m (spawn)", "harness": "claude", "effort": "medium",
                  "parallel": "1", "debug": "3"},
-    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein", "statusmeldung": "20", "besinnung": "10"},
+    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein", "statusmeldung": "20", "besinnung": "40"},
 }
 # Welche Felder je Rolle überhaupt wirken
 # Subagenten (spawn, Plugin-Sitzungen) laufen immer mit Claude Code – dort wirkt kein anderer Harness.
 ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort", "parallel", "debug"),
            "nanobot": ("modell", "bilder", "statusmeldung", "besinnung")}
 # Zahlenfelder: (kleinster, größter Wert)
-ZAHLEN = {"parallel": (1, 32), "debug": (0, 3), "statusmeldung": (0, 1440), "besinnung": (0, 200)}
+ZAHLEN = {"parallel": (1, 32), "debug": (0, 3), "statusmeldung": (0, 1440), "besinnung": (0, 2000)}
 BESCHREIBUNG = {"agent": "Hauptsitzung (clau)", "subagent": "Arbeiter (--spawn) + Plugin-Sitzungen",
                 "nanobot": "Telegram-Bot"}
 

@@ -296,10 +296,22 @@ def ist_admin(sender_id, admins):
 BESINNUNG_MARKE = "[Besinnung]"
 
 
-def besinnung_text(schritte, n):
-    """Hinweis an den Bot, wenn er n Schritte in einer Antwort braucht (Vielfaches der eingestellten Schrittzahl)."""
-    kopf = "%s Du bist jetzt bei Schritt %d dieser Antwort. Das deutet auf ein größeres Problem hin. " % (BESINNUNG_MARKE, n)
-    if n >= 2 * schritte:
+def _token_schaetzung(m):
+    """Grobe Tokenzahl einer Nachricht (ca. 3 Zeichen je Token; Text, Werkzeugaufrufe, Ergebnisse)."""
+    c = m.get("content")
+    if isinstance(c, list):
+        c = " ".join(str(x.get("text", "")) if isinstance(x, dict) else str(x) for x in c)
+    z = len(c) if isinstance(c, str) else 0
+    if m.get("tool_calls"):
+        z += len(json.dumps(m["tool_calls"], ensure_ascii=False))
+    return z // 3 + 4
+
+
+def besinnung_text(tausend, tok, hinweise):
+    """Hinweis an den Bot, wenn diese Antwort schon viele Token verbraucht hat (tok geschätzt, hinweise = bisherige)."""
+    kopf = "%s Diese Antwort hat schon etwa %d000 Token verbraucht. Das deutet auf ein größeres Problem hin. " % (
+        BESINNUNG_MARKE, max(1, tok // 1000))
+    if hinweise >= 1:
         return (kopf + "Halte jetzt an. Fasse in zwei, drei Sätzen den Stand und das Hindernis für den Nutzer zusammen, "
                 "frage ihn, wenn du eine Entscheidung brauchst, und beende diese Antwort. Du bist Projektleiter, nicht "
                 "Ingenieur: nicht weiter selbst suchen oder rechnen, nicht mit sleep warten.")
@@ -309,27 +321,28 @@ def besinnung_text(schritte, n):
             "selbst beim Nutzer. Hast du für diese Antwort nichts mehr zu tun, beende sie.")
 
 
-def besinnung_faellig(messages, schritte):
-    """Schritte (Modellantworten mit Werkzeugaufrufen) seit der letzten echten Nutzernachricht; n, wenn jetzt ein
-    Hinweis fällig ist (n ist ein Vielfaches von schritte), sonst 0. Ohne Zustand: zählt aus dem Verlauf."""
-    if schritte <= 0:
-        return 0
-    n = 0
+def besinnung_faellig(messages, tausend):
+    """(geschätzte Token, bisherige Hinweise), wenn jetzt ein Hinweis fällig ist, sonst None. Gezählt wird seit der
+    letzten echten Nutzernachricht (Hinweise selbst zählen nicht); fällig bei tausend·1000, danach bei jedem weiteren
+    Vielfachen. Ohne Zustand: alles aus dem Verlauf."""
+    if tausend <= 0:
+        return None
+    tok = hinweise = 0
     for m in reversed(messages):
-        r = m.get("role")
         c = m.get("content")
-        if r == "user":
+        if m.get("role") == "user":
             if isinstance(c, str) and c.startswith(BESINNUNG_MARKE):
+                hinweise += 1
                 continue
             break
-        if r == "assistant" and m.get("tool_calls"):
-            n += 1
-    return n if n and n % schritte == 0 else 0
+        tok += _token_schaetzung(m)
+    return (tok, hinweise) if tok >= (hinweise + 1) * tausend * 1000 else None
 
 
 def besinnung_einbauen():
-    """Vor jedem Modellaufruf eines Telegram-Laufs: nach N Schritten (rollen.json nanobot/besinnung, Standard 10,
-    0 = aus) und danach bei jedem Vielfachen einen Systemhinweis anhängen (Runner._try_drain_injections)."""
+    """Vor jedem Modellaufruf eines Telegram-Laufs: nach N tausend Token in einer Antwort (rollen.json
+    nanobot/besinnung, Standard 40, 0 = aus) und danach bei jedem Vielfachen einen Systemhinweis anhängen
+    (Runner._try_drain_injections)."""
     try:
         from nanobot.agent.runner import AgentRunner
     except Exception:
@@ -341,10 +354,10 @@ def besinnung_einbauen():
         try:
             if str(getattr(spec, "session_key", "") or "").startswith("telegram:") and not kw.get("terminal"):
                 import rollen
-                schritte = rollen.zahl("nanobot", "besinnung")
-                n = besinnung_faellig(messages, schritte)
-                if n:
-                    messages.append({"role": "user", "content": besinnung_text(schritte, n)})
+                tausend = rollen.zahl("nanobot", "besinnung")
+                f = besinnung_faellig(messages, tausend)
+                if f:
+                    messages.append({"role": "user", "content": besinnung_text(tausend, *f)})
         except Exception:
             pass
         return erg

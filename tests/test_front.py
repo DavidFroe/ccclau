@@ -379,24 +379,26 @@ class FreigabeLive(unittest.TestCase):
 
 
 class Besinnung(unittest.TestCase):
-    def test_faellig_und_text(self):
+    def test_faellig_nach_token(self):
         sys.path.insert(0, REPO)
         import front_start as fs
+        gross = {"role": "tool", "content": "x" * 3000}                # ~1000 Token je Ergebnis
         a = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
-        t = {"role": "tool", "content": "ok"}
         verlauf = [{"role": "user", "content": "Wie weit?"}]
+        hinweise = []
         for i in range(1, 25):
-            verlauf += [a, t]
-            erwartet = i if i % 10 == 0 else 0
-            self.assertEqual(fs.besinnung_faellig(verlauf, 10), erwartet, i)
-            if erwartet:
-                verlauf.append({"role": "user", "content": fs.besinnung_text(10, i)})   # Hinweis zählt nicht als Nutzer
-        self.assertEqual(fs.besinnung_faellig(verlauf, 0), 0)                            # aus
+            verlauf += [a, gross]
+            f = fs.besinnung_faellig(verlauf, 10)                       # 10 000 Token
+            if f:
+                hinweise.append(i)
+                verlauf.append({"role": "user", "content": fs.besinnung_text(10, *f)})
+        self.assertEqual(hinweise, [10, 20])                           # Hinweise zählen nicht als Verbrauch; zweiter bei 20 000
+        self.assertIsNone(fs.besinnung_faellig(verlauf, 0))            # aus
         verlauf.append({"role": "user", "content": "neue Frage"})
-        self.assertEqual(fs.besinnung_faellig(verlauf + [a, t] * 3, 10), 0)              # neue Nutzernachricht: Zähler neu
-        self.assertIn("Fachsitzung", fs.besinnung_text(10, 10))
-        self.assertIn("beende diese Antwort", fs.besinnung_text(10, 20))
-        self.assertNotIn("Team", fs.besinnung_text(10, 10))
+        self.assertIsNone(fs.besinnung_faellig(verlauf + [a, gross] * 3, 10))   # neue Nutzernachricht: Zähler neu
+        self.assertIn("Fachsitzung", fs.besinnung_text(10, 10000, 0))
+        self.assertIn("beende diese Antwort", fs.besinnung_text(10, 20000, 1))
+        self.assertNotIn("Team", fs.besinnung_text(10, 10000, 0))
 
     def test_einbau(self):
         sys.path.insert(0, REPO)
@@ -413,11 +415,11 @@ class Besinnung(unittest.TestCase):
                                            "nanobot.agent.runner": mod}):
             self.assertTrue(fs.besinnung_einbauen())
         a = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
-        msgs = [{"role": "user", "content": "los"}] + [a, {"role": "tool", "content": "x"}] * 10
-        spec = types.SimpleNamespace(session_key="telegram:1")
-        asyncio.run(AgentRunner()._try_drain_injections(spec, msgs))
+        viel = [{"role": "user", "content": "los"}] + [a, {"role": "tool", "content": "x" * 3000}] * 50   # ~50 000 Token
+        msgs = list(viel)
+        asyncio.run(AgentRunner()._try_drain_injections(types.SimpleNamespace(session_key="telegram:1"), msgs))
         self.assertTrue(msgs[-1]["content"].startswith(fs.BESINNUNG_MARKE))
-        msgs2 = [{"role": "user", "content": "los"}] + [a, {"role": "tool", "content": "x"}] * 10
+        msgs2 = list(viel)
         asyncio.run(AgentRunner()._try_drain_injections(types.SimpleNamespace(session_key="dream:1"), msgs2))
         self.assertEqual(msgs2[-1]["role"], "tool")                                      # Traum-Läufe bleiben unberührt
 
