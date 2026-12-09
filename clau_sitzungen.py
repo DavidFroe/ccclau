@@ -107,6 +107,31 @@ def verlauf_pfad(sid):
     return os.path.join(SITZUNGEN_DIR, sid + ".jsonl")
 
 
+PROJEKT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+PROJEKT_NOTIZ_MAX = 6000
+
+
+def projektordner_fuer(plugin, projekt):
+    """Projektordner <agent.arbeitsordner des Plugins>/<projekt>. Liefert (pfad, fehler); der Pfad liegt sicher
+    unterhalb der Wurzel (kein .., keine Symlinks hinaus)."""
+    if not PROJEKT_RE.match(projekt or "") or projekt in (".", ".."):
+        return None, "Projektname ungültig: %r" % (projekt,)
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import plugins
+        p = _plugin_eintrag(plugin) or {}
+        ref = (p.get("agent") or {}).get("arbeitsordner", "")
+        wurzel = os.path.expanduser(plugins._conf_laden(plugin).get(ref, "")) if ref else ""
+    except Exception:
+        wurzel = ""
+    if not wurzel or not os.path.isdir(wurzel):
+        return None, "Das Plugin '%s' hat keinen eingestellten Projektordner." % plugin
+    pfad = os.path.realpath(os.path.join(wurzel, projekt))
+    if os.path.dirname(pfad) != os.path.realpath(wurzel) or not os.path.isdir(pfad):
+        return None, "Projektordner '%s' nicht gefunden (es gibt nur Projekte mit eigenem Ordner)." % projekt
+    return pfad, None
+
+
 def arbeitsordner_fuer(sid):
     return os.path.join(SITZUNGEN_DIR, sid, "arbeit")
 
@@ -569,13 +594,26 @@ def mcp_config_pfad_bauen(plugin, sid):
     return pfad
 
 
-def agent_md_pfad_bauen(plugin, sid):
+def agent_md_pfad_bauen(plugin, sid, projekt_ordner=None):
     """Angehängter System-Prompt: Plugin-Persona + Plan-Pflicht + Rückfragen-Regeln."""
     p = _plugin_eintrag(plugin)
     teile = []
     if p is not None and p.get("persona") and os.path.isfile(os.path.join(p["ordner"], p["persona"])):
         with open(os.path.join(p["ordner"], p["persona"]), encoding="utf-8") as f:
             teile.append(f.read().strip())
+    if projekt_ordner:
+        notiz = ""
+        try:
+            with open(os.path.join(projekt_ordner, "PROJEKT.md"), encoding="utf-8", errors="replace") as f:
+                notiz = f.read(PROJEKT_NOTIZ_MAX).strip()
+        except OSError:
+            pass
+        teile.append(
+            "## Projekt: %s\n"
+            "Dein Arbeitsordner IST der Projektordner (PLAN.md legst du dort ab). Zwei Notizdateien gehören dazu: "
+            "PROJEKT.md (Dauerhaftes, steht unten) und TAGEBUCH.md (was wann gemacht wurde, nur bei Bedarf lesen, "
+            "nur anhängen).\n\n%s" % (os.path.basename(projekt_ordner),
+                                       notiz or "(PROJEKT.md gibt es noch nicht – bei der ersten Arbeit anlegen.)"))
     teile.append(
         "## Arbeitsweise (Sitzung)\n"
         "Du arbeitest in einer Plugin-Sitzung. Lege VOR der Arbeit einen Plan an: "
@@ -696,7 +734,12 @@ class Manager:
                 self.sitzungen[s.sid] = s
 
     # -- Aktionen --
-    def starten(self, plugin, titel, modell=None, effort=None):
+    def starten(self, plugin, titel, modell=None, effort=None, projekt=None):
+        projekt_pfad = None
+        if projekt:
+            projekt_pfad, fehler = projektordner_fuer(plugin, projekt)
+            if fehler:
+                return None, fehler
         with self.lock:
             if self.live_anzahl() >= max_sitzungen():
                 aktiv = [s.d["id"] for s in self.sitzungen.values()
@@ -713,6 +756,8 @@ class Manager:
                 "letzte_aktivitaet": jetzt_iso(), "kontext_tokens": 0,
                 "letzte_antwort": "", "auftraege": 0,
             }
+            if projekt_pfad:
+                d["projekt"], d["projekt_ordner"] = projekt, projekt_pfad
             s = Sitzung(d)
             self.sitzungen[sid] = s
         s.speichern()
@@ -731,8 +776,11 @@ class Manager:
         return s, None
 
     def _prozess_starten(self, s, arw):
+        cwd = s.d.get("projekt_ordner") or arw
+        if not os.path.isdir(cwd):
+            return False, "Projektordner '%s' gibt es nicht mehr." % cwd
         mcp_pfad = mcp_config_pfad_bauen(s.d["plugin"], s.sid)
-        agent_pfad = agent_md_pfad_bauen(s.d["plugin"], s.sid)
+        agent_pfad = agent_md_pfad_bauen(s.d["plugin"], s.sid, s.d.get("projekt_ordner"))
         attrappe = os.environ.get("CLAU_SITZUNGEN_CLAUDE")
         if attrappe or direkt(s.d["modell"]):
             s.proxy_proc, s.proxy_port = None, None   # direkt über die Abo-Anmeldung von Claude Code
@@ -744,7 +792,7 @@ class Manager:
         args = claude_befehl(s, mcp_pfad, agent_pfad)
         env = prozess_umgebung(s.proxy_port)
         try:
-            s.proc = subprocess.Popen(args, cwd=arw, env=env,
+            s.proc = subprocess.Popen(args, cwd=cwd, env=env,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, text=True, bufsize=1)
         except OSError as e:
@@ -1415,7 +1463,7 @@ def http_start(manager, port=None):
             d = self._koerper()
             if u.path == "/starten":
                 s, fe = mgr.starten(d.get("plugin", ""), d.get("titel", ""),
-                                    d.get("modell"), d.get("effort"))
+                                    d.get("modell"), d.get("effort"), d.get("projekt") or None)
                 self._antwort({"id": s.sid} if s else None, fe)
             elif u.path == "/senden":
                 er, fe = mgr.senden(d.get("id", ""), d.get("text", ""),

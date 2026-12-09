@@ -18,8 +18,10 @@ INT = {"type": "integer"}
 
 TOOLS = [
     ("sitzungen_liste", "Alle Plugin-Sitzungen (id, Plugin, Titel, Zustand, Modell, Kontext).", {}, []),
-    ("sitzung_starten", "Neue Plugin-Sitzung starten (ein Plugin pro Sitzung). Bei vollem Kontingent Fehler.",
-     {"plugin": STR, "titel": STR, "modell": STR, "effort": STR}, ["plugin"]),
+    ("sitzung_starten", "Neue Plugin-Sitzung starten (ein Plugin pro Sitzung). Bei vollem Kontingent Fehler. "
+     "projekt: Name eines bestehenden Projekts – dessen Ordner wird der Arbeitsordner der Sitzung, PROJEKT.md "
+     "(Zweck, Entscheidungen) kommt automatisch in ihren Auftrag. Bei Arbeit an einem Projekt IMMER angeben.",
+     {"plugin": STR, "titel": STR, "modell": STR, "effort": STR, "projekt": STR}, ["plugin"]),
     ("sitzung_senden", "Auftrag an eine laufende Sitzung senden. Wartet bis Antwort fertig, Frage offen oder Zeitlimit (dann 'läuft noch').",
      {"id": STR, "text": STR, "warten_s": INT}, ["id", "text"]),
     ("sitzung_ausgabe", "Ausgabe einer Sitzung lesen. art: letzte|nutzer|zusammenfassung|verlauf.",
@@ -117,7 +119,7 @@ def run(name, a):
             d = {"roh": roh}
         return _kuerzen(json.dumps(d, ensure_ascii=False, indent=1)), bad
     if name == "sitzung_starten":
-        roh, bad = _aufruf("/starten", {k: a[k] for k in ("plugin", "titel", "modell", "effort") if a.get(k)})
+        roh, bad = _aufruf("/starten", {k: a[k] for k in ("plugin", "titel", "modell", "effort", "projekt") if a.get(k)})
         return _kuerzen(roh), bad
     if name == "sitzung_senden":
         roh, bad = _aufruf("/senden", {"id": a["id"], "text": a["text"],

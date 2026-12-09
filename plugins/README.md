@@ -106,3 +106,11 @@ Gegenstück in `plugins/` bleibt bis zur Umstellung erhalten (bei gleichem Namen
 | Plugin | Repo | Status |
 |---|---|---|
 | `kicad` | [clau-plugin-kicad](https://github.com/DavidFroe/clau-plugin-kicad) | auf GitHub; `clau --plugin-add git@github.com:DavidFroe/clau-plugin-kicad.git` |
+
+## Projekt als Arbeitsordner (`sitzung_starten projekt=<Name>`)
+
+Hat das Plugin `agent.arbeitsordner` (Konfig-Schlüssel mit der Projektwurzel), kann eine Sitzung mit `projekt=<Name>`
+gestartet werden: `<Wurzel>/<Name>` (muss existieren, keine Pfade, keine Symlinks hinaus) ist dann ihr Arbeitsordner.
+Liegt dort eine `PROJEKT.md`, kommt sie (bis 6000 Zeichen) in den Sitzungsauftrag; eine `TAGEBUCH.md` wird nur
+erwähnt, nicht mitgeschickt. Das Plugin pflegt beide Dateien (z. B. kicad: `kicad_projekt_info`, `kicad_projekt_notiz`,
+`kicad_tagebuch`). Die Sicherungscommits des Dienstes laufen weiter im eigenen Sitzungsordner, nicht im Projekt.
