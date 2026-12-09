@@ -78,6 +78,8 @@ class Dienst(unittest.TestCase):
         self.m = cs.Manager.__new__(cs.Manager)
         self.msgs = []
         self.m._melder = SimpleNamespace(melden=self.msgs.append)
+        os.environ["CLAU_SITZUNGEN_DIR"] = self.t
+        cs.SITZUNGEN_DIR = self.t
         self.s = cs.Sitzung({"id": "x", "plugin": "kicad", "titel": "Zaun", "zustand": "laeuft",
                              "projekt_ordner": self.t})
         plugin = {"rollen": [{"name": "entwickler", "titel": "Schaltungsentwickler", "taetigkeit": "konstruiert"}]}
@@ -104,6 +106,7 @@ class Dienst(unittest.TestCase):
         self.assertEqual(len(self.msgs), 1)
         self.assertIn("Alles gebaut", self.msgs[0])
         self.assertNotIn("Team", self.msgs[0])
+        self.assertIn("meldung", [v["rolle"] for v in self.s.verlauf_lesen(10)])
 
     def test_plan_punkte_stufe2(self):
         pl = os.path.join(self.t, "PLAN.md")

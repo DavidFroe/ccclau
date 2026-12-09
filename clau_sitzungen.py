@@ -1024,6 +1024,7 @@ class Manager:
 
     def _melden(self, s, text):
         s.letzte_meldung = time.monotonic()
+        s.verlauf_hinzufuegen("meldung", text)      # der Bot kann nachlesen, was der Nutzer bekommen hat
         self.melder().melden(text)
 
     def _plan_geaendert(self, s):

@@ -24,7 +24,7 @@ TOOLS = [
      {"plugin": STR, "titel": STR, "modell": STR, "effort": STR, "projekt": STR}, ["plugin"]),
     ("sitzung_senden", "Auftrag an eine laufende Sitzung senden. Wartet bis Antwort fertig, Frage offen oder Zeitlimit (dann 'läuft noch').",
      {"id": STR, "text": STR, "warten_s": INT}, ["id", "text"]),
-    ("sitzung_ausgabe", "Ausgabe einer Sitzung lesen. art: letzte|nutzer|zusammenfassung|verlauf.",
+    ("sitzung_ausgabe", "Ausgabe einer Sitzung lesen. art: letzte|nutzer|zusammenfassung|verlauf (im Verlauf steht mit rolle „meldung“, was der Dienst dem Nutzer von sich aus geschickt hat).",
      {"id": STR, "art": STR, "n": INT}, ["id"]),
     ("sitzung_frage", "Offene Rückfrage der Sitzung (mit Optionen), falls eine anhängt.", {"id": STR}, ["id"]),
     ("sitzung_antworten", "Auf die offene Frage der Sitzung antworten (Nutzer-Antwort zurückgeben).",
