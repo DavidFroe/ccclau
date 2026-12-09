@@ -40,6 +40,12 @@ except ValueError:
 if PRESETS and not MODEL:
     _erst = next(iter(PRESETS.values()))
     MODEL, LABEL = _erst["model"], _erst.get("label", _erst["model"])
+# Rollen: Prompt je Preset-Name und Rollen, die nur lesen dürfen (vom Sitzungsdienst gesetzt)
+try:
+    PROMPTS = json.loads(os.environ.get("CLAU_PI_SUB_PROMPTS_JSON") or "{}")
+except ValueError:
+    PROMPTS = {}
+NUR_LESEN = {n for n in (os.environ.get("CLAU_PI_SUB_NUR_LESEN") or "").split(",") if n}
 MAX_PAR = max(1, int(os.environ.get("CLAU_PI_SUB_MAX", "2") or 2))
 TIMEOUT = int(os.environ.get("CLAU_PI_SUB_TIMEOUT", "1800") or 1800)
 LOG_DIR = os.environ.get("CLAU_PI_SUB_LOG_DIR",
@@ -88,7 +94,8 @@ _n = [0]
 
 class Job:
     def __init__(self, jid, auftrag, nur_lesen, gross=False, preset=""):
-        self.id, self.auftrag, self.nur_lesen = jid, auftrag, nur_lesen
+        self.id, self.auftrag, self.nur_lesen = jid, auftrag, nur_lesen or preset in NUR_LESEN
+        self.rolle_prompt = PROMPTS.get(preset, "") if preset else ""
         self.modell = GROSS if (gross and GROSS) else MODEL
         self.label = GROSS_LABEL if (gross and GROSS) else LABEL
         if preset in PRESETS:
@@ -116,7 +123,8 @@ class Job:
             cmd = [PI_BIN, "-p", "--no-session", "-ne", "-ns", "-np"]
             if self.modell:
                 cmd += ["--model", self.modell]
-            cmd += ["--tools", RO_TOOLS if self.nur_lesen else RW_TOOLS, "--append-system-prompt", SYS_ADD, "--", self.auftrag]
+            cmd += ["--tools", RO_TOOLS if self.nur_lesen else RW_TOOLS, "--append-system-prompt",
+                    SYS_ADD + (("\n\n## Deine Rolle\n" + self.rolle_prompt) if self.rolle_prompt else ""), "--", self.auftrag]
             try:
                 p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TIMEOUT,
                                    env=dict(os.environ, PI_OFFLINE="1", PI_TELEMETRY="0"), cwd=os.getcwd())

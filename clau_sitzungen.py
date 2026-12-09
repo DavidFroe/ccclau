@@ -13,6 +13,7 @@ Gespeichert: ~/.local/share/clau/sitzungen/<id>.json (600), Verlauf daneben als 
 """
 
 import json
+import shutil
 import os
 import re
 import shlex
@@ -501,18 +502,100 @@ def plugin_einstellung(plugin, key):
         return ""
 
 
+def abo_claude_da():
+    """Claude Code installiert und mit Abo angemeldet (claude auth status → loggedIn)? Ergebnis wird je Prozess gemerkt."""
+    if "abo" in _ABO_MERKER:
+        return _ABO_MERKER["abo"]
+    ok = False
+    exe = os.environ.get("CLAU_SITZUNGEN_CLAUDE") or "claude"
+    if shutil.which(exe):
+        try:
+            r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+            try:
+                ok = bool(json.loads(r.stdout).get("loggedIn"))
+            except ValueError:
+                ok = r.returncode == 0 and "logged in" in r.stdout.lower() and "not logged" not in r.stdout.lower()
+        except (OSError, subprocess.TimeoutExpired):
+            ok = False
+    _ABO_MERKER["abo"] = ok
+    return ok
+
+
+_ABO_MERKER = {}
+
+
+def standard_team_modell_pi():
+    """Standardmodell für pi-Rollen: Modell der Rolle „subagent“ (clau --rollen), sonst das erste pi-Preset."""
+    m = _rolle("modell")
+    if m and not direkt(m):
+        return m
+    try:
+        import rollen
+        for p in rollen.presets():
+            if p.get("harness") == "pi" and p.get("modell"):
+                return p["modell"]
+    except Exception:
+        pass
+    return ""
+
+
+def rollen_laden(plugin):
+    """Team-Rollen des Plugins (plugin.json „rollen“) mit aufgelöster Einstellung:
+    Einstellung des Admins > Vorgabe im Plugin > automatisch (Claude Code mit Abo → sonnet; sonst pi mit dem
+    Standardmodell; beides nicht da → Rolle entfällt). Liefert Liste von
+    {name, titel, beschreibung, harness, modell, effort, nur_lesen, prompt}."""
+    p = _plugin_eintrag(plugin)
+    if not p or not p.get("rollen"):
+        return []
+    import plugins
+    conf = plugins._conf_laden(plugin)
+    aus = []
+    for r in p["rollen"]:
+        wert = lambda feld: (conf.get(plugins.rolle_schluessel(plugin, r["name"], feld)) or "").strip()  # noqa: E731
+        harness = wert("HARNESS") or r.get("harness") or ""
+        modell = wert("MODELL") or r.get("modell") or ""
+        if harness == "claude" and not modell:
+            modell = "sonnet" if abo_claude_da() else standard_team_modell_pi()
+        elif harness == "pi" and not modell:
+            modell = standard_team_modell_pi()
+        elif not harness:
+            if modell and not direkt(modell):
+                harness = "pi"                                   # owl-Modell ohne Harness-Angabe: schlankes pi
+            elif abo_claude_da():
+                harness, modell = "claude", modell or "sonnet"   # Abo-Modell, Claude Code
+            else:
+                harness, modell = "pi", standard_team_modell_pi()
+        if not modell or (harness == "pi" and direkt(modell)):
+            continue
+        pfad = wert("PROMPT") or r["prompt"]
+        pfad = os.path.expanduser(pfad)
+        if not os.path.isabs(pfad):
+            pfad = os.path.join(p["ordner"], pfad)
+        try:
+            with open(pfad, encoding="utf-8", errors="replace") as f:
+                text = f.read(plugins.ROLLE_PROMPT_MAX).strip()
+        except OSError:
+            continue
+        aus.append({"name": r["name"], "titel": r.get("titel") or r["name"], "beschreibung": r["beschreibung"],
+                    "harness": harness, "modell": modell, "effort": r.get("effort") or ("low" if not direkt(modell) else "medium"),
+                    "nur_lesen": bool(r.get("nur_lesen")), "prompt": text,
+                    "info": "%s: %s" % (r.get("titel") or r["name"], r["beschreibung"])})
+    return aus
+
+
 def sub_presets(plugin):
-    """Erlaubte Subagenten-Presets des Plugins (Einrichtungsfeld …_SUB_PRESETS, Namen mit Komma) aus der
-    globalen Liste (rollen.py presets). Unbekannte Namen fallen weg."""
+    """Erlaubte Subagenten-Presets des Plugins: die Rollen des Plugins (rollen_laden) und die Presets aus dem
+    Einrichtungsfeld …_SUB_PRESETS (Namen mit Komma) aus der globalen Liste (rollen.py presets). Unbekannte Namen fallen weg."""
+    rl = rollen_laden(plugin)
     namen = [n.strip() for n in plugin_einstellung(plugin, "SUB_PRESETS").replace(" ", ",").split(",") if n.strip()]
     if not namen:
-        return []
+        return rl
     try:
         import rollen
         alle = {p["name"]: p for p in rollen.presets()}
     except Exception:
-        return []
-    return [alle[n] for n in namen if n in alle]
+        return rl
+    return rl + [alle[n] for n in namen if n in alle and n not in [r["name"] for r in rl]]
 
 
 def pi_sub_server(plugin):
@@ -523,6 +606,8 @@ def pi_sub_server(plugin):
     if pis:
         modell, gross = pis[0]["modell"], ""
         env["CLAU_PI_SUB_PRESETS"] = " ".join("%s=%s" % (p["name"], p["modell"]) for p in pis)
+        env["CLAU_PI_SUB_PROMPTS_JSON"] = json.dumps({p["name"]: p["prompt"] for p in pis if p.get("prompt")}, ensure_ascii=False)
+        env["CLAU_PI_SUB_NUR_LESEN"] = ",".join(p["name"] for p in pis if p.get("nur_lesen"))
     elif not sub_presets(plugin) and plugin_einstellung(plugin, "SUB_HARNESS") == "pi":
         modell, gross = plugin_einstellung(plugin, "SUB_MODELL"), plugin_einstellung(plugin, "SUB_MODELL_GROSS")
     else:
@@ -534,7 +619,10 @@ def pi_sub_server(plugin):
         r = subprocess.run(["bash", clau, "--pi-sub-json", modell, gross],
                            capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
         zeile = [z for z in r.stdout.splitlines() if z.startswith("{")]
-        return json.loads(zeile[-1]) if zeile else None
+        srv = json.loads(zeile[-1]) if zeile else None
+        if srv is not None and any(p.get("prompt") or p.get("nur_lesen") for p in pis):   # Rollen-Prompts kommen aus dem Plugin
+            srv.setdefault("env", {}).update({k: env[k] for k in ("CLAU_PI_SUB_PROMPTS_JSON", "CLAU_PI_SUB_NUR_LESEN")})
+        return srv
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
 
@@ -544,7 +632,7 @@ def spawn_server(plugin):
     ccs = [p for p in sub_presets(plugin) if p.get("harness") == "claude"]
     if not ccs:
         return None
-    presets = {p["name"]: {k: p[k] for k in ("modell", "effort", "info") if p.get(k)} for p in ccs}
+    presets = {p["name"]: {k: p[k] for k in ("modell", "effort", "info", "prompt") if p.get(k)} for p in ccs}
     return {"type": "stdio", "command": sys.executable, "args": [os.path.join(CLAU_DIR, "clau_spawn_mcp.py")],
             "env": {"CLAU_SPAWN_PRESETS_JSON": json.dumps(presets, ensure_ascii=False),
                     "CLAU_QQ_USER": _global("CLAU_QQ_USER", "ccclau"), "OWL_BASE_URL": _global("OWL_BASE_URL"),
@@ -614,6 +702,17 @@ def agent_md_pfad_bauen(plugin, sid, projekt_ordner=None):
             "PROJEKT.md (Dauerhaftes, steht unten) und TAGEBUCH.md (was wann gemacht wurde, nur bei Bedarf lesen, "
             "nur anhängen).\n\n%s" % (os.path.basename(projekt_ordner),
                                        notiz or "(PROJEKT.md gibt es noch nicht – bei der ersten Arbeit anlegen.)"))
+    team = rollen_laden(plugin)
+    if team:
+        zeilen = []
+        for r in team:
+            wie = ('pi_agent_starten(preset="%s", auftrag=…)' % r["name"]) if r["harness"] == "pi" else \
+                  ('clau_spawn: starten(preset="%s", auftrag=…)' % r["name"])
+            zeilen.append("- **%s** (%s, %s%s): %s → %s" % (r["name"], r["harness"], r["modell"],
+                                                          ", nur lesen" if r["nur_lesen"] else "", r["beschreibung"], wie))
+        teile.append("## Dein Team (Fachrollen)\nTeilaufgaben gibst du an diese Rollen ab; die Rolle bringt ihren Prompt mit. "
+                     "Der Auftrag muss vollständig sein (Ziel, Dateien, Fertig-Kriterium), die Rolle kennt deinen Verlauf nicht. "
+                     "Prüfe ihr Ergebnis, bevor du es übernimmst.\n" + "\n".join(zeilen))
     teile.append(
         "## Arbeitsweise (Sitzung)\n"
         "Du arbeitest in einer Plugin-Sitzung. Lege VOR der Arbeit einen Plan an: "

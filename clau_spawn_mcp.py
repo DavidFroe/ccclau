@@ -162,6 +162,9 @@ def run(name, a):
             if n not in PRESETS:
                 return "unbekanntes Preset %r, erlaubt: %s" % (n, ", ".join(PRESETS)), True
             a = dict(a, modell=PRESETS[n]["modell"], effort=PRESETS[n].get("effort") or a.get("effort"))
+            rolle = PRESETS[n].get("prompt") if a.get("preset") else ""      # Rollen-Prompt nur bei ausdrücklicher Rolle
+            if rolle and a.get("auftrag"):
+                a["auftrag"] = "## Deine Rolle\n%s\n\n## Auftrag\n%s" % (rolle, a["auftrag"])
         cmd = ["--spawn"]
         if a.get("agent"):
             cmd += ["--agent", a["agent"]]

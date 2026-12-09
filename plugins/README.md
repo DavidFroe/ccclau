@@ -114,3 +114,24 @@ gestartet werden: `<Wurzel>/<Name>` (muss existieren, keine Pfade, keine Symlink
 Liegt dort eine `PROJEKT.md`, kommt sie (bis 6000 Zeichen) in den Sitzungsauftrag; eine `TAGEBUCH.md` wird nur
 erwähnt, nicht mitgeschickt. Das Plugin pflegt beide Dateien (z. B. kicad: `kicad_projekt_info`, `kicad_projekt_notiz`,
 `kicad_tagebuch`). Die Sicherungscommits des Dienstes laufen weiter im eigenen Sitzungsordner, nicht im Projekt.
+
+## Fachrollen für Unteragenten (`rollen`, optional)
+
+Ein Plugin kann seiner Claude-Code-Sitzung ein Team aus Fachrollen mitgeben (z. B. kicad: Entwickler, Simulant, Prüfer):
+
+```json
+"rollen": [{"name": "pruefer", "titel": "Schaltungsprüfer", "beschreibung": "Reviewt, ändert nichts.",
+            "prompt": "rollen/pruefer.md", "nur_lesen": true}]
+```
+
+- `prompt`: Datei im Plugin-Ordner (max. 4000 Zeichen), die Rollenbeschreibung. `harness` (`claude`|`pi`) und `modell`
+  sind optionale Vorgaben des Plugins.
+- Je Rolle erzeugt ccclau drei Einstellungsfelder (kein Eintrag in `konfig` nötig):
+  `CLAU_<PLUGIN>_ROLLE_<NAME>_HARNESS`, `…_MODELL`, `…_PROMPT` (eigene Prompt-Datei). Einstellbar mit
+  `clau --plugin-setup`.
+- Auflösung je Rolle: Einstellung des Admins > Vorgabe im Plugin > **automatisch**: Claude Code mit Abo-Modell
+  (`sonnet`), wenn Claude Code angemeldet ist; sonst pi mit dem Standardmodell (Rolle „subagent“, `clau --rollen`);
+  ist beides nicht da, entfällt die Rolle.
+- In der Sitzung: pi-Rollen mit `pi_agent_starten(preset="<rolle>", …)`, Claude-Code-Rollen mit `clau_spawn`
+  `starten(preset="<rolle>", …)`. Der Rollen-Prompt wird mitgegeben; `nur_lesen`-Rollen bekommen bei pi nur
+  Lese-Werkzeuge. Die Rollenliste steht im Sitzungsauftrag.

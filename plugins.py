@@ -175,6 +175,85 @@ def _git_origin(ordner):
     return _git_laufen(ordner, "config", "--get", "remote.origin.url")
 
 
+ROLLE_FELDER = ("HARNESS", "MODELL", "PROMPT")
+ROLLE_HARNESSE = ("claude", "pi")
+ROLLE_PROMPT_MAX = 4000
+
+
+def rolle_schluessel(plugin, rolle, feld):
+    """Einstellungs-Schlüssel einer Rolle: CLAU_<PLUGIN>_ROLLE_<ROLLE>_<HARNESS|MODELL|PROMPT>."""
+    return "CLAU_%s_ROLLE_%s_%s" % (re.sub(r"\W", "_", plugin).upper(), re.sub(r"\W", "_", rolle).upper(), feld)
+
+
+def _rollen_felder(d):
+    """Aus plugin.json "rollen" erzeugte Einstellungsfelder (3 je Rolle): (konfig-Keys, einrichtung-Einträge)."""
+    keys, ein = [], []
+    for r in d.get("rollen") or []:
+        if not isinstance(r, dict) or not isinstance(r.get("name"), str):
+            continue
+        titel = r.get("titel") or r["name"]
+        texte = {
+            "HARNESS": "Rolle %s – Harness: claude (Claude Code) oder pi; leer = automatisch (Claude Code mit Abo, sonst pi)" % titel,
+            "MODELL": "Rolle %s – Modell (z. B. sonnet, owl:270); leer = automatisch (Abo-Modell bzw. Standardmodell)" % titel,
+            "PROMPT": "Rolle %s – Prompt-Datei (leer = mitgelieferter Prompt)" % titel,
+        }
+        for feld in ROLLE_FELDER:
+            k = rolle_schluessel(d.get("name", ""), r["name"], feld)
+            keys.append(k)
+            ein.append({"key": k, "frage": texte[feld], "art": "text", "standard": ""})
+    return keys, ein
+
+
+def _rollen_erweitern(d):
+    """Hängt die Rollen-Felder an konfig und einrichtung (einmalig)."""
+    keys, ein = _rollen_felder(d)
+    if keys:
+        d["konfig"] = builtins.list(d.get("konfig") or []) + [k for k in keys if k not in (d.get("konfig") or [])]
+        d["einrichtung"] = builtins.list(d.get("einrichtung") or []) + [
+            e for e in ein if e["key"] not in [x.get("key") for x in (d.get("einrichtung") or []) if isinstance(x, dict)]]
+    return d
+
+
+def _rollen_pruefen(d, ordner):
+    """Feld 'rollen': Liste von {name, titel, beschreibung, prompt (Datei im Plugin), harness?, modell?, nur_lesen?}."""
+    r = d.get("rollen")
+    if r is None:
+        return []
+    if not isinstance(r, builtins.list):
+        return ["rollen muss eine Liste sein"]
+    fehler, namen = [], set()
+    for i, e in enumerate(r):
+        if not isinstance(e, dict):
+            fehler.append("rollen[%d] muss ein Objekt sein" % i)
+            continue
+        n = e.get("name")
+        if not isinstance(n, str) or not NAME_RE.match(n):
+            fehler.append("rollen[%d].name muss [a-z0-9_-]{1,40} sein (ist %r)" % (i, n))
+        elif n in namen:
+            fehler.append("rolle %s doppelt" % n)
+        else:
+            namen.add(n)
+        if not isinstance(e.get("beschreibung"), str) or not e.get("beschreibung"):
+            fehler.append("rollen[%d].beschreibung fehlt (ein Satz: wofür die Rolle da ist)" % i)
+        pr = e.get("prompt")
+        if not isinstance(pr, str) or not pr or not _im_ordner(ordner, pr):
+            fehler.append("rollen[%d].prompt muss eine Datei im Plugin-Ordner sein" % i)
+        elif not os.path.isfile(os.path.join(ordner, pr)):
+            fehler.append("rollen[%d].prompt-Datei fehlt: %s" % (i, pr))
+        else:
+            with open(os.path.join(ordner, pr), encoding="utf-8", errors="replace") as f:
+                if len(f.read()) > ROLLE_PROMPT_MAX:
+                    fehler.append("rollen[%d].prompt zu lang (> %d Zeichen)" % (i, ROLLE_PROMPT_MAX))
+        if e.get("harness") not in (None, "") and e.get("harness") not in ROLLE_HARNESSE:
+            fehler.append("rollen[%d].harness muss claude oder pi sein" % i)
+        for feld in ("modell", "titel"):
+            if feld in e and not isinstance(e[feld], str):
+                fehler.append("rollen[%d].%s muss ein String sein" % (i, feld))
+        if "nur_lesen" in e and not isinstance(e["nur_lesen"], bool):
+            fehler.append("rollen[%d].nur_lesen muss true/false sein" % i)
+    return fehler
+
+
 def finden():
     aus = []
     gesehen = set()
@@ -204,6 +283,7 @@ def finden():
             d["skript"] = os.path.join(ordner, d["mcp"])
             if not _skript_erlaubt(d["skript"], d["ordner"]):
                 continue
+            _rollen_erweitern(d)
             d["ort"] = ort
             d["repo"] = os.path.exists(os.path.join(ordner, ".git"))
             gesehen.add(pname)
@@ -357,6 +437,8 @@ def vertrag_pruefen(ordner):
     schalter = d.get("schalter")
     if not isinstance(schalter, str) or not schalter.startswith("CLAU_"):
         fehler.append("schalter muss mit CLAU_ beginnen (ist %r)" % (schalter,))
+    fehler.extend(_rollen_pruefen(d, ordner))
+    _rollen_erweitern(d)
     fehler.extend(_einrichtung_pruefen(d, ordner))
     fehler.extend(_agent_pruefen(d, ordner))
     fehler.extend(_sitzung_mcp_pruefen(d, ordner))
