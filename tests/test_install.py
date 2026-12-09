@@ -184,7 +184,8 @@ class EnsureNanoOhnePip(Basis):
 class AdresseErgaenzen(Basis):
     def test_ip_wird_zu_url(self):
         master, slave = pty.openpty()
-        os.write(master, b"203.0.113.7\n")
+        # „j“ für „Trotzdem speichern?“: die Test-Adresse antwortet nie (netzunabhängig)
+        os.write(master, b"203.0.113.7\nj\n")
         e = self.env(kuratierter_pfad(self.t))
         r = subprocess.run(["bash", REPO + "/clau.sh", "--setup-endpoints"],
                            stdin=slave, stdout=slave, stderr=slave, cwd=self.t, env=e, timeout=60)

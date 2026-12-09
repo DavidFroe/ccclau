@@ -160,11 +160,11 @@ class Adresse(Basis):
         os.close(master)
 
     def test_abfrage_speichert_adresse(self):
-        self.pty_lauf(b"http://qq.test:7077/\n")
+        self.pty_lauf(b"http://qq.test:7077/\nj\n")   # „j“: Trotzdem speichern (Adresse antwortet nie)
         self.assertEqual(clau_conf.lesen(self.glob)["OWL_BASE_URL"], "http://qq.test:7077")
 
     def test_abfrage_lehnt_unsinn_ab(self):
-        self.pty_lauf(b"keine url\n")
+        self.pty_lauf(b"keine url\nkeine url\nkeine url\n")   # drei Versuche, dann Ende
         self.assertFalse(os.path.exists(self.glob) and "OWL_BASE_URL" in self.lies(self.glob))
 
     def test_ohne_terminal_wird_nie_gefragt(self):

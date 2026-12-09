@@ -104,7 +104,7 @@ Dauerhaftes sagt (Präferenzen, Fakten, Entscheidungen).
 
 
 # Höchstzahl Werkzeugschritte je Nachricht für den Bot (nanobot max_tool_iterations, dort Standard 200)
-MAX_SCHRITTE = int(os.environ.get("CLAU_FRONT_MAX_SCHRITTE") or 40)
+MAX_SCHRITTE = int(os.environ.get("CLAU_FRONT_MAX_SCHRITTE") or 30)
 
 def fehler(msg):
     print("Fehler: " + msg, file=sys.stderr)

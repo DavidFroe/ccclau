@@ -30,7 +30,8 @@ class Personas(unittest.TestCase):
             # Nutzer sehen den Text ohne <!-- nur-admin -->-Abschnitte: der muss kurz bleiben (Kontext klein)
             nutzer = re.sub(r"<!-- nur-admin -->.*?<!-- /nur-admin -->", "", t, flags=re.S)
             self.assertLess(len(nutzer.split()), 400, n)
-            self.assertLess(len(t.split()), 500, n)
+            # gesamt inkl. nur-admin-Abschnitt (verwalter ist mit der Admin-Anleitung länger); Nutzer-Text oben < 400
+            self.assertLess(len(t.split()), 1100, n)
             self.assertIn("## Beispiele", t, n)
             self.assertIn("## Darf", t, n)
 

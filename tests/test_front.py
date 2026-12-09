@@ -93,9 +93,9 @@ class Anlegen(Basis):
         self.assertEqual(self.config("archivar")["modelPresets"]["qq"]["model"], "222")
 
     def test_schrittlimit(self):
-        """Bremse gegen Endlos-Bauen: 40 Werkzeugschritte je Nachricht; aktualisieren zieht es nach, eigener Wert bleibt."""
+        """Bremse gegen Endlos-Bauen: 30 Werkzeugschritte je Nachricht; aktualisieren zieht es nach, eigener Wert bleibt."""
         self.fi("anlegen", "archivar")
-        self.assertEqual(self.config("archivar")["agents"]["defaults"]["max_tool_iterations"], 40)
+        self.assertEqual(self.config("archivar")["agents"]["defaults"]["max_tool_iterations"], 30)
         with open(os.path.join(REPO, "front_instanz.py"), encoding="utf-8") as f:
             self.assertIn('.setdefault("max_tool_iterations", MAX_SCHRITTE)', f.read())
 
