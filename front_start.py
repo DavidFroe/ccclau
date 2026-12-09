@@ -430,8 +430,15 @@ WERKZEUG_TEXTE = {
     "projekt_umbenennen": "benenne das Projekt um", "projekt_papierkorb": "lege das Projekt in den Papierkorb",
     "projekt_paket": "packe das Projekt als ZIP", "eingang": "schaue, was du geschickt hast",
     "datei_ablegen": "lege die Datei ab", "projekt_aus_zip": "packe das Projekt aus",
-    "message": "schicke dir die Datei", "sitzung_starten": "starte eine Claude-Code-Sitzung",
-    "sitzung_senden": "gebe den Auftrag an Claude Code", "sitzung_ausgabe": "lese, was Claude Code meldet",
+    "message": "schicke dir die Datei",
+    # Das Team (Entwickler, Simulant, Prüfer …) – nicht „Claude Code“: der Harness dahinter ist austauschbar
+    "auftrag_geben": "gebe dem Team den Auftrag", "sitzung_starten": "stelle das Team zusammen",
+    "sitzung_senden": "gebe dem Team den Auftrag", "sitzung_ausgabe": "frage das Team nach dem Stand",
+    "sitzungen_liste": "schaue nach dem Team", "sitzung_frage": "schaue, ob das Team etwas fragt",
+    "sitzung_antworten": "gebe dem Team die Antwort", "sitzung_pausieren": "pausiere das Team",
+    "sitzung_fortsetzen": "setze das Team fort", "sitzung_beenden": "beende die Teamarbeit",
+    "notiz_schreiben": "schreibe die Notiz", "notizen": "lese die Notizen", "projekt_info": "lese das Projektgedächtnis",
+    "tagebuch": "lese das Tagebuch", "simulation": "starte die Simulation",
 }
 
 

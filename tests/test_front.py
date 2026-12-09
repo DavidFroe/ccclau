@@ -383,7 +383,12 @@ class Hinweise(unittest.TestCase):
         import front_start as fs
         self.assertEqual(fs.werkzeug_text("mcp_clau-kicad_kicad_bauteile"), "suche die Bauteile")
         self.assertEqual(fs.werkzeug_text("mcp_clau-kicad_kicad_export"), "exportiere")
-        self.assertEqual(fs.werkzeug_text("mcp_clau-sitzungen_sitzung_starten"), "starte eine Claude-Code-Sitzung")
+        self.assertEqual(fs.werkzeug_text("mcp_clau-sitzungen_sitzung_starten"), "stelle das Team zusammen")
+        self.assertEqual(fs.werkzeug_text("mcp_clau-kicad_kicad_auftrag_geben"), "gebe dem Team den Auftrag")
+        self.assertEqual(fs.werkzeug_text("mcp_clau-sitzungen_sitzung_ausgabe"), "frage das Team nach dem Stand")
+        self.assertEqual(fs.werkzeug_text("mcp_clau-kicad_kicad_notiz_schreiben"), "schreibe die Notiz")
+        for name in ("sitzung_starten", "sitzung_senden", "sitzung_ausgabe", "auftrag_geben", "sitzungen_liste"):
+            self.assertNotIn("Claude", fs.werkzeug_text("mcp_clau-sitzungen_" + name))
         self.assertEqual(fs.werkzeug_text("read_session"), "read session")
 
 
