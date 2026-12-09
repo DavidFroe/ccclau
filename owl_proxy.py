@@ -593,6 +593,7 @@ class StreamTranslator:
         self.len_pending = False
         self.err_retries_left = STREAM_ABBRUCH_VERSUCHE   # Abbrüche des Backend-Streams ohne Antwort: Wiederholungen
         self.err_content = False    # Fehlertext kam als normaler Antworttext (QuiteQue)
+        self.guthaben_leer = False  # balance_depleted: Guthaben aufgebraucht, kein Retry
         self.err_pending = False
         self.fin_seen = False       # finish_reason vom Backend gesehen
         self.noend_retried = False  # Stream ohne Antwort und ohne finish_reason: nur einmal neu anfragen
@@ -671,7 +672,12 @@ class StreamTranslator:
 
         text = delta.get("content") or ""
         if (text and not self.text_started and not self.tool_buffers and self.err_retries_left > 0
-                and text.lstrip().startswith("[Fehler") and _transient_stream_error(text)):
+                and (text.lstrip().startswith("[Fehler") or "balance_depleted" in text)):
+            if "balance_depleted" in text:
+                # Guthaben leer: KEINE Wiederholung (die scheitert genauso), gleich als Fehler
+                self.err_retries_left = 0
+                self.guthaben_leer = True
+                return "".join(out)
             # QuiteQue schickt den Verbindungsabriss zum Backend als Antworttext -- nicht anzeigen, neu anfragen
             self.err_content = True
             return "".join(out)
@@ -1090,12 +1096,17 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 log(f"  → als Kontext-Überlauf an Claude Code gemeldet: {ctx_msg[:120]}")
                 self._fail(400, ctx_msg, sse)
                 return
-            msg = f"owlAPI backend {status}: {body_text}"
-            if status == 400 and est_input_tokens > 60000:
-                msg += ("  [Kontext-Window des Modells wahrscheinlich überschritten — "
-                        "Session ist zu groß. Beende die Session und starte "
-                        "`clau --compact`, um sie zu komprimieren und fortzusetzen.]")
-            self._fail(status, msg, sse)
+            if "balance_depleted" in body_text:
+                self._fail(status,
+                    "QuiteQue-Guthaben aufgebraucht. Bitte aufladen: "
+                    + os.environ.get("OWL_BASE_URL", "http://11.0.0.13:7077").rstrip("/") + "/account", sse)
+            else:
+                msg = f"owlAPI backend {status}: {body_text}"
+                if status == 400 and est_input_tokens > 60000:
+                    msg += ("  [Kontext-Window des Modells wahrscheinlich überschritten — "
+                            "Session ist zu groß. Beende die Session und starte "
+                            "`clau --compact`, um sie zu komprimieren und fortzusetzen.]")
+                self._fail(status, msg, sse)
             return
         except (NichtGesendet, requests.exceptions.InvalidHeader, requests.exceptions.InvalidURL,
                 requests.exceptions.MissingSchema, UnicodeError, TypeError, ValueError) as e:
@@ -1275,6 +1286,13 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 melde_status(ph, modell=tr.target)
             try:
                 out = tr.chunk(payload)
+                if getattr(tr, "guthaben_leer", False):
+                    tr.guthaben_leer = False
+                    log(f"  Guthaben aufgebraucht -- kein Retry")
+                    self._stream_abort(tr,
+                        "[QuiteQue-Guthaben aufgebraucht. Bitte aufladen: "
+                        + os.environ.get("OWL_BASE_URL", "http://11.0.0.13:7077").rstrip("/") + "/account]", write_lock)
+                    return False
                 if tr.err_content:
                     tr.err_content = False
                     log(f"  Backend-Stream als Fehlertext abgebrochen nach {time.monotonic()-t0:.1f}s -- Wiederholung folgt")
