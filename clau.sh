@@ -8648,12 +8648,12 @@ choose_bot_menu() {
       4) [[ -n "$n" ]] || { echo "Erst 1) einrichten."; continue; }
          if _koppeln_scharf; then
            if ask_yes_no "Freischalten ist scharf. Jetzt abschalten?"; then
-             tmux kill-session -t "=clau-koppeln" 2>/dev/null
-             pkill -f "^python3 [^ ]*front_instanz\.py koppeln" 2>/dev/null; echo "🔒 Abgeschaltet."
+             tmux kill-session -t "=clau-koppeln" 2>/dev/null || true   # set -e: kein Fenster/Prozess ist kein Fehler
+             pkill -f "^python3 [^ ]*front_instanz\.py koppeln" 2>/dev/null || true; echo "🔒 Abgeschaltet."
            fi
            continue
          fi
-         tmux kill-session -t "=clau-koppeln" 2>/dev/null   # altes, fertiges Fenster aufräumen
+         tmux kill-session -t "=clau-koppeln" 2>/dev/null || true   # altes, fertiges Fenster aufräumen (set -e: ohne || true brach das Menü still ab)
          printf "Wie lange scharf? [Stunden, Enter=24]: "; read -r v
          [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 ]] || v=24
          if _have tmux; then
