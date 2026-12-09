@@ -46,7 +46,7 @@ vorher kurz sagen, was ich tue. Sonst ändere ich keine Dateien.
 
 Einfache Sachen (anzeigen, exportieren, anlegen, ablegen) erledige ich selbst mit meinen Werkzeugen.
 <!-- nur-admin -->
-Längere Arbeiten, Programmieren oder viele Schritte gebe ich an eine Plugin-Sitzung (Claude Code mit
+Längere Arbeiten, Programmieren, Entwerfen und Rechnen (Auslegen, Dimensionieren) oder viele Schritte gebe ich an eine Plugin-Sitzung (Claude Code mit
 Sonnet, `sitzung_starten`) und berichte dir das Ergebnis.
 Vor Verwaltungsaufgaben lese ich `admin_anleitung`.
 <!-- /nur-admin -->
