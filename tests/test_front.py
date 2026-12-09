@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKRIPT = os.path.join(REPO, "front_instanz.py")
@@ -375,6 +376,50 @@ class FreigabeLive(unittest.TestCase):
         os.utime(cfg, ns=(10 ** 18 + 3, 10 ** 18 + 3))
         self.assertTrue(k.is_allowed("111"))
         self.assertFalse(k.is_allowed("222|anna"))
+
+
+class Besinnung(unittest.TestCase):
+    def test_faellig_und_text(self):
+        sys.path.insert(0, REPO)
+        import front_start as fs
+        a = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
+        t = {"role": "tool", "content": "ok"}
+        verlauf = [{"role": "user", "content": "Wie weit?"}]
+        for i in range(1, 25):
+            verlauf += [a, t]
+            erwartet = i if i % 10 == 0 else 0
+            self.assertEqual(fs.besinnung_faellig(verlauf, 10), erwartet, i)
+            if erwartet:
+                verlauf.append({"role": "user", "content": fs.besinnung_text(10, i)})   # Hinweis zählt nicht als Nutzer
+        self.assertEqual(fs.besinnung_faellig(verlauf, 0), 0)                            # aus
+        verlauf.append({"role": "user", "content": "neue Frage"})
+        self.assertEqual(fs.besinnung_faellig(verlauf + [a, t] * 3, 10), 0)              # neue Nutzernachricht: Zähler neu
+        self.assertIn("Fachsitzung", fs.besinnung_text(10, 10))
+        self.assertIn("beende diese Antwort", fs.besinnung_text(10, 20))
+        self.assertNotIn("Team", fs.besinnung_text(10, 10))
+
+    def test_einbau(self):
+        sys.path.insert(0, REPO)
+        import asyncio
+        import types
+        import front_start as fs
+        mod = types.ModuleType("nanobot.agent.runner")
+
+        class AgentRunner:
+            async def _try_drain_injections(self, spec, messages, **kw):
+                return False
+        mod.AgentRunner = AgentRunner
+        with mock.patch.dict(sys.modules, {"nanobot": types.ModuleType("nanobot"), "nanobot.agent": types.ModuleType("nanobot.agent"),
+                                           "nanobot.agent.runner": mod}):
+            self.assertTrue(fs.besinnung_einbauen())
+        a = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
+        msgs = [{"role": "user", "content": "los"}] + [a, {"role": "tool", "content": "x"}] * 10
+        spec = types.SimpleNamespace(session_key="telegram:1")
+        asyncio.run(AgentRunner()._try_drain_injections(spec, msgs))
+        self.assertTrue(msgs[-1]["content"].startswith(fs.BESINNUNG_MARKE))
+        msgs2 = [{"role": "user", "content": "los"}] + [a, {"role": "tool", "content": "x"}] * 10
+        asyncio.run(AgentRunner()._try_drain_injections(types.SimpleNamespace(session_key="dream:1"), msgs2))
+        self.assertEqual(msgs2[-1]["role"], "tool")                                      # Traum-Läufe bleiben unberührt
 
 
 class Hinweise(unittest.TestCase):

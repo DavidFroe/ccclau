@@ -293,6 +293,65 @@ def ist_admin(sender_id, admins):
     return bool(sid) and (sid in admins or (name and (name in admins or "@" + name in admins)))
 
 
+BESINNUNG_MARKE = "[Besinnung]"
+
+
+def besinnung_text(schritte, n):
+    """Hinweis an den Bot, wenn er n Schritte in einer Antwort braucht (Vielfaches der eingestellten Schrittzahl)."""
+    kopf = "%s Du bist jetzt bei Schritt %d dieser Antwort. Das deutet auf ein größeres Problem hin. " % (BESINNUNG_MARKE, n)
+    if n >= 2 * schritte:
+        return (kopf + "Halte jetzt an. Fasse in zwei, drei Sätzen den Stand und das Hindernis für den Nutzer zusammen, "
+                "frage ihn, wenn du eine Entscheidung brauchst, und beende diese Antwort. Du bist Projektleiter, nicht "
+                "Ingenieur: nicht weiter selbst suchen oder rechnen, nicht mit sleep warten.")
+    return (kopf + "Geh einen Schritt zurück: Bist du auf dem richtigen Weg? Du bist Projektleiter, nicht Ingenieur. "
+            "Gib das Problem an die Fachsitzung ab (sitzung_senden; sie zieht ihre Fachrollen selbst hinzu) oder frage den "
+            "Nutzer, statt selbst zu forschen. Warte nicht mit sleep oder Abfragen auf die Sitzung: sie meldet sich von "
+            "selbst beim Nutzer. Hast du für diese Antwort nichts mehr zu tun, beende sie.")
+
+
+def besinnung_faellig(messages, schritte):
+    """Schritte (Modellantworten mit Werkzeugaufrufen) seit der letzten echten Nutzernachricht; n, wenn jetzt ein
+    Hinweis fällig ist (n ist ein Vielfaches von schritte), sonst 0. Ohne Zustand: zählt aus dem Verlauf."""
+    if schritte <= 0:
+        return 0
+    n = 0
+    for m in reversed(messages):
+        r = m.get("role")
+        c = m.get("content")
+        if r == "user":
+            if isinstance(c, str) and c.startswith(BESINNUNG_MARKE):
+                continue
+            break
+        if r == "assistant" and m.get("tool_calls"):
+            n += 1
+    return n if n and n % schritte == 0 else 0
+
+
+def besinnung_einbauen():
+    """Vor jedem Modellaufruf eines Telegram-Laufs: nach N Schritten (rollen.json nanobot/besinnung, Standard 10,
+    0 = aus) und danach bei jedem Vielfachen einen Systemhinweis anhängen (Runner._try_drain_injections)."""
+    try:
+        from nanobot.agent.runner import AgentRunner
+    except Exception:
+        return False
+    original = AgentRunner._try_drain_injections
+
+    async def drain(self, spec, messages, **kw):
+        erg = await original(self, spec, messages, **kw)
+        try:
+            if str(getattr(spec, "session_key", "") or "").startswith("telegram:") and not kw.get("terminal"):
+                import rollen
+                schritte = rollen.zahl("nanobot", "besinnung")
+                n = besinnung_faellig(messages, schritte)
+                if n:
+                    messages.append({"role": "user", "content": besinnung_text(schritte, n)})
+        except Exception:
+            pass
+        return erg
+    AgentRunner._try_drain_injections = drain
+    return True
+
+
 def werkzeug_rechte(home):
     """Rollen je Absender (User-ID). Zweck: Nutzer bleiben bei ihrer Aufgabe, der Kontext bleibt klein.
     1. ToolRegistry.get_definitions: Nutzer bekommen die Admin-Werkzeuge gar nicht erst angeboten
@@ -548,6 +607,8 @@ def main(argv=None):
 
     deutsch_und_name(home)
     hinweise_deutsch()
+    if not besinnung_einbauen():
+        print("Hinweis: Besinnungs-Hinweis nicht eingebaut (andere nanobot-Version?)", file=sys.stderr)
     if not werkzeug_rechte(home):
         print("ABORT: Rollen-Sperre (Admin/Nutzer) nicht möglich (andere nanobot-Version?) — starte nicht.",
               file=sys.stderr)
