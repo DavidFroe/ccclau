@@ -109,3 +109,11 @@ mit Kennzeichen `[<plugin>]`.
   lokales Gitea. Externes Spiegeln nur auf ausdrücklichen Nutzerbefehl.
 - **Dateiablage:** nur aus dem Bot-media-Ordner (realpath-Prüfung, keine Symlinks,
   kein `..`, max. Größe), nie überschreiben.
+
+## Kontextfenster der Modelle
+
+Das Fenster kommt wie in `clau.sh` aus `backends.py ctx <id>` bzw. der Modellliste (`~/.cache/clau/owl_models.json`).
+Ist es größer als 200k (z. B. Qwen4 Max, 1 M), bekommt Claude Code das Platzhalter-Modell mit `[1m]` und die
+Compact-Grenze `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (80 % des Fensters, `CLAU_AUTO_COMPACT_PCT`, + 33k Reserve; Untergrenze
+100k). Ohne bekanntes Fenster gilt Claude Codes Standard (200k). Eine bereits laufende Sitzung behält ihre alte Grenze
+bis zum nächsten Start.

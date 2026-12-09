@@ -70,7 +70,7 @@ def kontext_max(modell):
     abs_wert = os.environ.get("CLAU_SITZUNG_KONTEXT_MAX", "").strip()
     if abs_wert.isdigit():
         return int(abs_wert)
-    basis = MODELL_KONTEXT.get(modell, KONTEXT_DEFAULT)
+    basis = MODELL_KONTEXT.get(modell) or kontext_fenster(modell) or KONTEXT_DEFAULT
     return int(basis * 0.70)
 
 
@@ -302,8 +302,48 @@ def proxy_starten(modell):
     return proc, port
 
 
-def prozess_umgebung(port):
+COMPACT_RESERVE = 33000     # wie clau.sh: Claude Code zieht von der Compact-Grenze noch ~33k ab
+
+
+def kontext_fenster(modell):
+    """Kontextfenster (Token) eines owl-/Anbieter-Modells wie clau.sh: backends.py ctx, sonst Modellliste im Cache
+    (owl_models.json). 0 = unbekannt (dann gilt Claude Codes eigener Standard von 200k)."""
+    owl = owl_id(modell)
+    if not owl or direkt(modell):
+        return 0
+    try:
+        r = subprocess.run([sys.executable, os.path.join(CLAU_DIR, "backends.py"), "ctx", owl],
+                           capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        if r.stdout.strip().isdigit() and int(r.stdout.strip()) > 0:
+            return int(r.stdout.strip())
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"),
+                         "clau", "owl_models.json")
+    try:
+        with open(cache, encoding="utf-8") as f:
+            for m in json.load(f).get("data", []):
+                if str(m.get("numerical_id")) == owl and int(m.get("context_window") or 0) > 0:
+                    return int(m["context_window"])
+    except (OSError, ValueError, AttributeError):
+        pass
+    return 0
+
+
+def compact_fenster(cw):
+    """Wert für CLAUDE_CODE_AUTO_COMPACT_WINDOW (wie clau.sh _apply_compact_window): Zielschwelle (80 % des Fensters,
+    CLAU_AUTO_COMPACT_PCT) + Reserve, höchstens das Fenster, zwischen 100k und 1M. 0 = nicht setzen."""
+    if cw <= 0:
+        return 0
+    pct = _umg_zahl("CLAU_AUTO_COMPACT_PCT", 80)
+    w = min(cw * pct // 100 + COMPACT_RESERVE, cw)
+    return max(100000, min(w, 1000000))
+
+
+def prozess_umgebung(port, cw=0):
     env = dict(os.environ)
+    if cw and compact_fenster(cw):
+        env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = str(compact_fenster(cw))
     if port:
         env["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:%d" % port
         env["ANTHROPIC_API_KEY"] = "sk-ant-api03-owl-dummy-key-not-real"
@@ -772,11 +812,14 @@ def claude_befehl(sitzung, mcp_pfad, agent_pfad):
     exe_attrappe = os.environ.get("CLAU_SITZUNGEN_CLAUDE")
     exe = exe_attrappe or "claude"
     d = sitzung.d
+    # Claude Code traut dem Platzhalter nur 200k zu; mit „[1m]“ 1M (wie _owl_cc_model in clau.sh). Der Proxy schneidet den Zusatz ab.
+    cw_gross = not exe_attrappe and not direkt(d["modell"]) and kontext_fenster(d["modell"]) > 200000
     args = [exe, "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose",
-            "--model", d["modell"] if (direkt(d["modell"]) or exe_attrappe) else PLATZHALTER_MODELL,
+            "--model", d["modell"] if (direkt(d["modell"]) or exe_attrappe) else
+            PLATZHALTER_MODELL + ("[1m]" if cw_gross else ""),
             "--effort", d["effort"],
             "--append-system-prompt-file", agent_pfad,
             "--mcp-config", mcp_pfad,
@@ -889,7 +932,7 @@ class Manager:
                 return False, "Proxy-Start fehlgeschlagen (OWL_BASE_URL fehlt?)."
             time.sleep(0.5)
         args = claude_befehl(s, mcp_pfad, agent_pfad)
-        env = prozess_umgebung(s.proxy_port)
+        env = prozess_umgebung(s.proxy_port, kontext_fenster(s.d["modell"]) if s.proxy_port else 0)
         try:
             s.proc = subprocess.Popen(args, cwd=cwd, env=env,
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,

@@ -94,7 +94,7 @@ class Modellnamen(unittest.TestCase):
         self.assertEqual(cs.owl_id("OWL:279"), "279")
         self.assertEqual(cs.owl_id("141"), "141")
         s = SimpleNamespace(d={"modell": "owl:270", "effort": "medium", "plugin": "kicad"})
-        with mock.patch.dict(os.environ, {}, clear=False):
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(cs, "kontext_fenster", return_value=0):
             os.environ.pop("CLAU_SITZUNGEN_CLAUDE", None)
             args = cs.claude_befehl(s, "/m.json", "/a.md")
             self.assertEqual(args[args.index("--model") + 1], "claude-sonnet-4-6")      # Proxy nimmt OWL_MODEL
