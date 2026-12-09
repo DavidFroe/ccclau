@@ -113,6 +113,32 @@ class Anlegen(Basis):
         with self.assertRaises(ValueError):
             rollen.setzen("nanobot", [("werkzeugmeldungen", "vielleicht")])
 
+    def test_persona_wird_nachgezogen(self):
+        """Änderungen an personas/<name>.md erreichen bestehende Bots (SOUL.md) – einmal je Änderung, mit Sicherung."""
+        self.fi("anlegen", "archivar")
+        soul = os.path.join(self.t, "home", ".local", "share", "clau", "front", "archivar", "workspace", "SOUL.md")
+        if not os.path.isfile(soul):
+            soul = os.path.join(os.path.dirname(self.config_pfad("archivar")), "workspace", "SOUL.md")
+        stand = os.path.join(os.path.dirname(os.path.dirname(soul)), "PERSONA_STAND")
+        self.assertTrue(os.path.isfile(stand))
+        self.assertEqual([n for n in os.listdir(os.path.dirname(soul)) if n.startswith("SOUL.md.vor-persona-")], [])
+        with open(soul, "w", encoding="utf-8") as f:                 # wie ein Bot aus der Zeit vor dem Nachziehen
+            f.write("# Alt\nveraltete Persona\n")
+        os.remove(stand)
+        r = self.fi("aktualisieren", "archivar")
+        with open(soul, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("veraltete Persona", text)
+        self.assertTrue(text.startswith("# Archivar") or text.startswith("# "), text[:40])
+        sicherungen = [n for n in os.listdir(os.path.dirname(soul)) if n.startswith("SOUL.md.vor-persona-")]
+        self.assertEqual(len(sicherungen), 1)
+        with open(soul, "a", encoding="utf-8") as f:                 # eigene Ergänzung bleibt, solange die Persona gleich ist
+            f.write("\nEigene Zeile\n")
+        self.fi("aktualisieren", "archivar")
+        with open(soul, encoding="utf-8") as f:
+            self.assertIn("Eigene Zeile", f.read())
+        self.assertEqual(len([n for n in os.listdir(os.path.dirname(soul)) if n.startswith("SOUL.md.vor-persona-")]), 1)
+
     def test_rechte_600(self):
         self.fi("anlegen", "archivar")
         self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)

@@ -13,7 +13,8 @@ Befehle:
   einrichten                     geführt: installieren, Persona, Name, Token, Telegram-ID, starten
                                  (clau --bot ruft das auf)
 
-aktualisieren läuft bei anlegen und vor starten automatisch: es spiegelt die aktiven
+aktualisieren läuft bei anlegen und vor starten automatisch: es zieht eine geänderte Persona in SOUL.md nach
+(Sicherung der alten Datei) und spiegelt die aktiven
 Plugins (gleiche Schalter-Logik wie clau) als MCP-Server in die Config und baut den
 Fähigkeiten-Block in SOUL.md zwischen Markern (Härtung bleibt zuletzt). Die eingebauten
 nanobot-Werkzeuge exec/file/web bleiben aus; startbare interne Werkzeuge (subagent, cron, …)
@@ -24,6 +25,8 @@ Nur Standardbibliothek. Die QuiteQue-Adresse kommt aus $OWL_BASE_URL bzw.
 """
 import argparse
 import getpass
+import hashlib
+import time
 import json
 import os
 import re
@@ -295,6 +298,33 @@ def _soul_mit_block(soul, block):
     return soul.rstrip() + "\n\n" + block + "\n"
 
 
+def persona_nachziehen(home):
+    """Persona-Datei (personas/<persona>.md) in workspace/SOUL.md nachziehen, wenn sie sich seit dem letzten Stand
+    geändert hat (Hash in <home>/PERSONA_STAND). Vorher Sicherung SOUL.md.vor-persona-<Zeit>. Name- und Fähigkeiten-Block
+    setzen start/aktualisieren danach neu. Ohne das erreichten Persona-Änderungen bestehende Bots nie."""
+    try:
+        with open(os.path.join(home, "PERSONA"), encoding="utf-8") as f:
+            persona = f.read().strip()
+        with open(persona_pfad(persona), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return False
+    stand_pfad = os.path.join(home, "PERSONA_STAND")
+    neu = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    try:
+        with open(stand_pfad, encoding="utf-8") as f:
+            if f.read().strip() == neu:
+                return False
+    except OSError:
+        pass
+    soul_pfad = os.path.join(home, "workspace", "SOUL.md")
+    if os.path.isfile(soul_pfad):
+        shutil.copy2(soul_pfad, soul_pfad + ".vor-persona-" + time.strftime("%Y%m%d-%H%M%S"))
+    schreib_datei(soul_pfad, text)
+    schreib_datei(stand_pfad, neu + "\n")
+    return True
+
+
 def aktualisieren(name):
     """Aktive Plugins in die Instanz spiegeln: tools.mcp_servers + Fähigkeiten-Block in SOUL.md.
     Fremde mcp_servers-Einträge (ohne Präfix clau-) bleiben; Einträge deaktivierter Plugins
@@ -347,6 +377,8 @@ def aktualisieren(name):
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 
+    if persona_nachziehen(home):
+        print("Persona neu in SOUL.md übernommen (Sicherung: SOUL.md.vor-persona-…)")
     soul_pfad = os.path.join(home, "workspace", "SOUL.md")
     if os.path.isfile(soul_pfad):
         with open(soul_pfad, encoding="utf-8") as f:
@@ -432,6 +464,7 @@ def anlegen(persona, name=None):
     schreib_datei(os.path.join(ws, "USER.md"), USER_VORLAGE)
     schreib_datei(os.path.join(ws, "memory", "MEMORY.md"), MEM_VORLAGE)
     schreib_datei(os.path.join(home, "PERSONA"), persona + "\n")
+    schreib_datei(os.path.join(home, "PERSONA_STAND"), hashlib.sha256(soul.encode("utf-8")).hexdigest() + "\n")
 
     gw_port, ws_port = freie_ports()
     cfg = config_bauen(name, persona, home, addr, gw_port, ws_port)

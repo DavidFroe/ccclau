@@ -22,7 +22,7 @@ TOOLS = [
      "projekt: Name eines bestehenden Projekts – dessen Ordner wird der Arbeitsordner der Sitzung, PROJEKT.md "
      "(Zweck, Entscheidungen) kommt automatisch in ihren Auftrag. Bei Arbeit an einem Projekt IMMER angeben.",
      {"plugin": STR, "titel": STR, "modell": STR, "effort": STR, "projekt": STR}, ["plugin"]),
-    ("sitzung_senden", "Auftrag an eine laufende Sitzung senden. Wartet bis Antwort fertig, Frage offen oder Zeitlimit (dann 'läuft noch').",
+    ("sitzung_senden", "Auftrag an eine laufende Sitzung senden. Wartet höchstens 20 s auf die Antwort, sonst Status 'läuft noch' (Ergebnis später mit sitzung_ausgabe; Stand-, Rückfrage- und Endmeldungen gehen automatisch an den Nutzer).",
      {"id": STR, "text": STR, "warten_s": INT}, ["id", "text"]),
     ("sitzung_ausgabe", "Ausgabe einer Sitzung lesen. art: letzte|nutzer|zusammenfassung|verlauf (im Verlauf steht mit rolle „meldung“, was der Dienst dem Nutzer von sich aus geschickt hat).",
      {"id": STR, "art": STR, "n": INT}, ["id"]),
@@ -81,6 +81,9 @@ def api_token():
         return ""
 
 
+WARTEN_MAX = 20   # nanobot bricht MCP-Aufrufe nach 30 s ab („Kommunikationsproblem“, Ausgang unbekannt): kürzer warten
+
+
 def _aufruf(pfad, daten=None, methode=None, timeout=300):
     url = API + pfad
     if daten is not None:
@@ -123,7 +126,7 @@ def run(name, a):
         return _kuerzen(roh), bad
     if name == "sitzung_senden":
         roh, bad = _aufruf("/senden", {"id": a["id"], "text": a["text"],
-                                       "warten_s": int(a.get("warten_s") or 120)}, timeout=600)
+                                       "warten_s": WARTEN_MAX if a.get("warten_s") is None else max(1, min(WARTEN_MAX, int(a.get("warten_s") or 1)))}, timeout=60)
         try:
             d = json.loads(roh)
             if isinstance(d, dict) and d.get("antwort"):
