@@ -99,6 +99,20 @@ class Anlegen(Basis):
         with open(os.path.join(REPO, "front_instanz.py"), encoding="utf-8") as f:
             self.assertIn('.setdefault("max_tool_iterations", MAX_SCHRITTE)', f.read())
 
+    def test_werkzeugmeldungen_standard_aus(self):
+        """Keine „Moment, ich …“-Zwischenmeldungen (nanobot channels.sendToolHints), außer rollen.json sagt ja."""
+        self.fi("anlegen", "archivar")
+        self.assertIs(self.config("archivar")["channels"]["sendToolHints"], False)
+        os.makedirs(self.t + "/cfg/clau", exist_ok=True)
+        with open(self.t + "/cfg/clau/rollen.json", "w") as f:
+            json.dump({"nanobot": {"werkzeugmeldungen": "ja"}}, f)
+        self.fi("aktualisieren", "archivar")
+        self.assertIs(self.config("archivar")["channels"]["sendToolHints"], True)
+        sys.path.insert(0, REPO)
+        import rollen
+        with self.assertRaises(ValueError):
+            rollen.setzen("nanobot", [("werkzeugmeldungen", "vielleicht")])
+
     def test_rechte_600(self):
         self.fi("anlegen", "archivar")
         self.assertEqual(stat.S_IMODE(os.stat(self.config_pfad("archivar")).st_mode), 0o600)

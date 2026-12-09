@@ -342,6 +342,8 @@ def aktualisieren(name):
     # Schrittlimit je Nachricht nachziehen (nanobot-Standard 200 → Bot baute große Aufgaben endlos selbst);
     # ein von Hand gesetzter Wert bleibt
     cfg.setdefault("agents", {}).setdefault("defaults", {}).setdefault("max_tool_iterations", MAX_SCHRITTE)
+    # „⏳ Moment, ich …“-Zwischenmeldungen zu Werkzeugaufrufen: Standard aus (klingt menschlicher), einstellbar
+    cfg.setdefault("channels", {})["sendToolHints"] = rollen.wert("nanobot", "werkzeugmeldungen") == "ja"
     _zugang_eintragen(cfg)   # OWL-Token + QuiteQue-Nutzer (ändern sich ohne Neuanlage)
     schreib_config(name, cfg)
 

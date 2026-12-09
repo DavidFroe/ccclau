@@ -16,7 +16,8 @@ Aufruf:
   rollen.py preset-weg <name>              Preset entfernen
 Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
 statusmeldung (Minuten; 0 = aus) und besinnung (nach so vielen tausend Token in einer Antwort
-bekommt er den Hinweis „geh einen Schritt zurück, gib es an die Fachsitzung ab“; 0 = aus); bei den Subagenten außerdem parallel (Zahl gleichzeitiger Harness-Sitzungen,
+bekommt er den Hinweis „geh einen Schritt zurück, gib es an die Fachsitzung ab“; 0 = aus) und werkzeugmeldungen (ja|nein: „Moment, ich …“-Zwischenmeldungen
+zu Werkzeugaufrufen, Standard nein); bei den Subagenten außerdem parallel (Zahl gleichzeitiger Harness-Sitzungen,
 der Bot zählt nicht mit) und debug (Meldestufe an den Nutzer: 0 alles, 1 jeder Denkschritt, 2 jeder erledigte
 Punkt, 3 nur Endbericht).
 
@@ -38,12 +39,13 @@ STANDARD = {
     "agent": {"modell": "(Anbieter-Start, sonst owl:222)", "harness": "claude", "effort": "(Modell-Standard)"},
     "subagent": {"modell": "sonnet (Plugin-Sitzungen) / Pflichtangabe -m (spawn)", "harness": "claude", "effort": "medium",
                  "parallel": "1", "debug": "3"},
-    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein", "statusmeldung": "20", "besinnung": "40"},
+    "nanobot": {"modell": "222", "harness": "nanobot", "effort": "-", "bilder": "nein", "statusmeldung": "20", "besinnung": "40",
+               "werkzeugmeldungen": "nein"},
 }
 # Welche Felder je Rolle überhaupt wirken
 # Subagenten (spawn, Plugin-Sitzungen) laufen immer mit Claude Code – dort wirkt kein anderer Harness.
 ERLAUBT = {"agent": FELDER, "subagent": ("modell", "effort", "parallel", "debug"),
-           "nanobot": ("modell", "bilder", "statusmeldung", "besinnung")}
+           "nanobot": ("modell", "bilder", "statusmeldung", "besinnung", "werkzeugmeldungen")}
 # Zahlenfelder: (kleinster, größter Wert)
 ZAHLEN = {"parallel": (1, 32), "debug": (0, 3), "statusmeldung": (0, 1440), "besinnung": (0, 2000)}
 BESCHREIBUNG = {"agent": "Hauptsitzung (clau)", "subagent": "Arbeiter (--spawn) + Plugin-Sitzungen",
@@ -91,8 +93,8 @@ def pruefen(rolle, feld, v):
         return "Harness muss einer von %s sein" % ", ".join(HARNESSE)
     if feld == "effort" and v not in EFFORTS:
         return "Effort muss einer von %s sein" % ", ".join(EFFORTS)
-    if feld == "bilder" and v not in ("ja", "nein"):
-        return "bilder muss ja oder nein sein"
+    if feld in ("bilder", "werkzeugmeldungen") and v not in ("ja", "nein"):
+        return "%s muss ja oder nein sein" % feld
     if feld in ZAHLEN:
         lo, hi = ZAHLEN[feld]
         if not v.isdigit() or not lo <= int(v) <= hi:
