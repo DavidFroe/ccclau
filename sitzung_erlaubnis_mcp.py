@@ -25,9 +25,16 @@ TOOLS = [
      "Die Antwort des Nutzers kommt zurück; bei Zeitlimit wird abgelehnt.",
      {"frage": {"type": "string"},
       "optionen": {"type": "array", "items": {"type": "string"}},
-      "standard": {"type": "string"}},
-     ["frage"]),
+      "standard": {"type": "string"},
+      # Aufruf als --permission-prompt-tool von Claude Code: tool_name + input (+ tool_use_id)
+      "tool_name": {"type": "string"},
+      "input": {"type": "object"},
+      "tool_use_id": {"type": "string"}},
+     []),
 ]
+# Eigene Server der Sitzung (Plugin, Zusatz-Server, pi_sub, clau_spawn): deren Werkzeuge sind erlaubt,
+# sie wurden vom Admin für diese Sitzung eingerichtet. Alles andere wird dem Nutzer vorgelegt.
+EIGENE_SERVER = [x for x in os.environ.get("CLAU_SITZUNG_MCP_ERLAUBT", "").split(",") if x]
 
 
 # Zugangsschlüssel der lokalen API: ohne ihn könnte jede Webseite im Browser dieses Rechners
@@ -59,9 +66,35 @@ def _post(pfad, daten):
         return json.loads(r.read().decode("utf-8"))
 
 
+def _erlaubnis_antwort(a):
+    """Anfrage von Claude Code (--permission-prompt-tool): Antwort ist ein JSON-Text
+    {"behavior": "allow", "updatedInput": …} oder {"behavior": "deny", "message": …}."""
+    werkzeug, eingabe = str(a.get("tool_name") or ""), a.get("input")
+    eingabe = eingabe if isinstance(eingabe, dict) else {}
+    erlaubt = lambda: json.dumps({"behavior": "allow", "updatedInput": eingabe}, ensure_ascii=False)   # noqa: E731
+    abgelehnt = lambda m: json.dumps({"behavior": "deny", "message": m}, ensure_ascii=False)          # noqa: E731
+    teile = werkzeug.split("__", 2)
+    if len(teile) == 3 and teile[0] == "mcp" and teile[1] in EIGENE_SERVER + ["clau_sitzung"]:
+        return erlaubt()
+    kurz = json.dumps(eingabe, ensure_ascii=False)
+    kurz = kurz if len(kurz) <= 400 else kurz[:400] + " …"
+    frage = {"frage": "Claude Code möchte %s ausführen:\n%s\nErlauben?" % (werkzeug or "ein Werkzeug", kurz),
+             "optionen": ["1) Erlauben", "2) Ablehnen"], "standard": "2"}
+    try:
+        r = _post("/frage_warten", {"id": SID, "frage": frage, "zeitlimit_s": ZEITLIMIT})
+    except Exception as e:
+        return abgelehnt("Dienst nicht erreichbar (%r) – abgelehnt." % e)
+    antwort = str(r.get("antwort", "")).strip().lower()
+    if antwort[:1] == "1" or antwort.startswith(("erlaub", "ja", "ok", "yes", "allow")):
+        return erlaubt()
+    return abgelehnt("Der Nutzer hat nicht erlaubt: %s" % (antwort or "keine Antwort"))
+
+
 def run(name, a):
     if name != "erlaubnis":
         return "Unbekanntes Werkzeug: %s" % name, True
+    if a.get("tool_name"):
+        return _erlaubnis_antwort(a), False
     frage = {
         "frage": a.get("frage", ""),
         "optionen": a.get("optionen") or [],

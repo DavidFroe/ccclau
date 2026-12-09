@@ -238,6 +238,16 @@ def _global(schluessel, standard=""):
     return standard
 
 
+def owl_id(modell):
+    """„owl:270“ → „270“: so erwartet owl_proxy das Zielmodell (OWL_MODEL)."""
+    m = (modell or "").strip()
+    return m[4:] if m.lower().startswith("owl:") else m
+
+
+# Name, den Claude Code über den owl-Proxy anfragt (der Proxy nimmt OWL_MODEL) – wie owl_cli_model() in clau.sh
+PLATZHALTER_MODELL = "claude-sonnet-4-6"
+
+
 def proxy_starten(modell):
     """Startet einen owl-Proxy für das Modell. Liefert (proc, port) oder (None, None)."""
     script = os.path.join(CLAU_DIR, "owl_proxy.py")
@@ -250,7 +260,7 @@ def proxy_starten(modell):
     env = dict(os.environ)
     env.update({
         "OWL_PROXY_PORT": str(port),
-        "OWL_MODEL": modell,
+        "OWL_MODEL": owl_id(modell),
         "OWL_BASE_URL": base + "/v1",
         "OWL_PROXY_USER": _global("CLAU_QQ_USER", "ccclau"),
         "OWL_PROXY_TIMEOUT": os.environ.get("CLAU_OWL_TIMEOUT", "1800"),
@@ -535,18 +545,20 @@ def mcp_server_bauen(plugin, sid):
         for e in plugins.sitzung_mcp(plugin):
             if e["name"] not in servers:
                 servers[e["name"]] = {"type": "stdio", "command": "bash", "args": [e["skript"]], "env": umg}
-    servers["clau_sitzung"] = {
-        "type": "stdio",
-        "command": os.environ.get("CLAU_PYTHON_EXE") or "python3",
-        "args": [os.path.join(CLAU_DIR, "sitzung_erlaubnis_mcp.py")],
-        "env": {"CLAU_SITZUNGEN_API": api_adresse(), "CLAU_SITZUNG_ID": sid},
-    }
     pi = pi_sub_server(plugin)
     if pi:
         servers["pi_sub"] = pi
     sp = spawn_server(plugin)
     if sp:
         servers["clau_spawn"] = sp
+    # Erlaubnis-Server zuletzt: kennt die Namen aller anderen Server und erlaubt deren Werkzeuge ohne Rückfrage
+    servers["clau_sitzung"] = {
+        "type": "stdio",
+        "command": os.environ.get("CLAU_PYTHON_EXE") or "python3",
+        "args": [os.path.join(CLAU_DIR, "sitzung_erlaubnis_mcp.py")],
+        "env": {"CLAU_SITZUNGEN_API": api_adresse(), "CLAU_SITZUNG_ID": sid,
+                "CLAU_SITZUNG_MCP_ERLAUBT": ",".join(k for k in servers)},
+    }
     return servers
 
 
@@ -620,13 +632,14 @@ def agent_md_pfad_bauen(plugin, sid):
 
 
 def claude_befehl(sitzung, mcp_pfad, agent_pfad):
-    exe = os.environ.get("CLAU_SITZUNGEN_CLAUDE") or "claude"
+    exe_attrappe = os.environ.get("CLAU_SITZUNGEN_CLAUDE")
+    exe = exe_attrappe or "claude"
     d = sitzung.d
     args = [exe, "-p",
             "--input-format", "stream-json",
             "--output-format", "stream-json",
             "--verbose",
-            "--model", d["modell"],
+            "--model", d["modell"] if (direkt(d["modell"]) or exe_attrappe) else PLATZHALTER_MODELL,
             "--effort", d["effort"],
             "--append-system-prompt-file", agent_pfad,
             "--mcp-config", mcp_pfad,
