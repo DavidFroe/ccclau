@@ -14,7 +14,7 @@ Aufruf:
   rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
   rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
-  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text]   Preset anlegen/ändern
+  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text]   Preset anlegen/ändern
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-vorschlaege             bewährte Vorschläge anlegen (vorhandene bleiben)
 Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
@@ -163,9 +163,9 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info"):
-            raise ValueError("Preset-Feld muss harness, modell, effort oder info sein, nicht %r" % feld)
-        if feld != "info" and any(c in v for c in " \t\n\"'`$;|&<>\\"):
+        if feld not in ("harness", "modell", "effort", "info", "prompt"):
+            raise ValueError("Preset-Feld muss harness, modell, effort, info oder prompt sein, nicht %r" % feld)
+        if feld not in ("info", "prompt") and any(c in v for c in " \t\n\"'`$;|&<>\\"):
             raise ValueError("ungültiger Wert: %r" % v)
         if feld == "harness" and v not in PRESET_HARNESSE:
             raise ValueError("Harness eines Presets muss %s sein" % " oder ".join(PRESET_HARNESSE))
@@ -221,22 +221,28 @@ def plugin_presets_setzen(plugin, namen):
 
 # Vorschläge: bewährte Kombinationen (Menü „Presets“ → v). Vorhandene Presets bleiben unverändert.
 VORSCHLAEGE = [
-    ("pi-auto", "pi", "owl:279", "", "Qwen Auto (Abo-Router): Standard-Arbeiter für Teilaufgaben"),
-    ("pi-flash", "pi", "owl:278", "", "DeepSeek V4.1 Flash: schnell und billig (Suchen, Umbenennen, Kleinkram)"),
-    ("pi-max", "pi", "owl:270", "", "Qwen4 Max: nur für Schweres"),
-    ("cc-141", "claude", "owl:141", "low", "Claude Code lokal auf 141: gratis, Arbeiter für Entwicklung"),
-    ("cc-sonnet", "claude", "sonnet", "medium", "Claude Sonnet (Abo): Entwicklung, die richtig sitzen muss"),
-    ("cc-haiku", "claude", "haiku", "low", "Claude Haiku (Abo): Recherche und Zusammenfassen"),
+    ("pi-auto", "pi", "owl:279", "", "Qwen Auto (Abo-Router): Standard-Arbeiter für Teilaufgaben",
+     "Du bist ein Arbeiter. Erledige genau die genannte Teilaufgabe, ändere nichts darüber hinaus und melde am Ende in höchstens fünf Sätzen, was du getan und geprüft hast."),
+    ("pi-flash", "pi", "owl:278", "", "DeepSeek V4.1 Flash: schnell und billig (Suchen, Umbenennen, Kleinkram)",
+     "Du bist ein schneller Helfer für Kleinkram: suchen, auflisten, umbenennen, einfache Änderungen. Antworte knapp mit Fundstellen (Datei:Zeile). Bei Unklarheit nicht raten, sondern melden."),
+    ("pi-max", "pi", "owl:270", "", "Qwen4 Max: nur für Schweres",
+     "Du bekommst eine schwere Teilaufgabe. Plane kurz, arbeite gründlich, prüfe dein Ergebnis selbst und nenne offene Risiken."),
+    ("cc-141", "claude", "owl:141", "low", "Claude Code lokal auf 141: gratis, Arbeiter für Entwicklung",
+     "Du bist ein Entwicklungs-Arbeiter. Lies zuerst den betroffenen Code, ändere nur, was der Auftrag verlangt, führe vorhandene Tests aus und berichte Ergebnis und Testlage."),
+    ("cc-sonnet", "claude", "sonnet", "medium", "Claude Sonnet (Abo): Entwicklung, die richtig sitzen muss",
+     "Du bist ein sorgfältiger Entwickler. Prüfe Annahmen am Code, schreibe oder ergänze Tests, ändere nichts außerhalb des Auftrags und begründe Entscheidungen kurz."),
+    ("cc-haiku", "claude", "haiku", "low", "Claude Haiku (Abo): Recherche und Zusammenfassen",
+     "Du recherchierst und fasst zusammen. Nenne Quellen und trenne Gesichertes von Vermutungen. Ändere keine Dateien."),
 ]
 
 
 def vorschlaege_uebernehmen():
     """Legt die fehlenden Vorschläge an; gibt die Namen der neu angelegten zurück."""
     neu = []
-    for name, harness, modell, effort, info in VORSCHLAEGE:
+    for name, harness, modell, effort, info, prompt in VORSCHLAEGE:
         if preset(name):
             continue
-        paare = [("harness", harness), ("modell", modell), ("info", info)]
+        paare = [("harness", harness), ("modell", modell), ("info", info), ("prompt", prompt)]
         if effort:
             paare.append(("effort", effort))
         preset_setzen(name, paare)
@@ -275,7 +281,7 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("modell", "effort", "info") if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("modell", "effort", "info", "prompt") if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
     if argv[0] == "preset-vorschlaege":

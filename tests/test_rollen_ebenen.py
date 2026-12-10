@@ -44,6 +44,22 @@ with tempfile.TemporaryDirectory() as t:
     subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER)
     voll = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
     pruefe("presets-json leer", leer, "{}")
+    pruefe("preset prompt", bool(voll.get("cc-141", {}).get("prompt")), True)
     pruefe("presets-json cc-141", voll.get("cc-141", {}).get("effort"), "low")
     pruefe("spawn-mcp bekommt Presets", "CLAU_SPAWN_PRESETS_JSON" in clau and "presets-json" in clau, True)
+# Spawn-MCP: mit Presets ist preset Pflicht, ohne bleibt es frei
+def mcp_starten_schema(presets_json):
+    env = dict(os.environ)
+    env.pop("CLAU_SPAWN_PRESETS_JSON", None)
+    if presets_json:
+        env["CLAU_SPAWN_PRESETS_JSON"] = presets_json
+    anf = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
+    out = subprocess.run(["python3", "clau_spawn_mcp.py"], input=anf, env=env, capture_output=True, text=True, cwd=HIER, timeout=30).stdout
+    for z in out.splitlines():
+        try: d = json.loads(z)
+        except ValueError: continue
+        for w in (d.get("result") or {}).get("tools", []):
+            if w["name"] == "starten": return w["inputSchema"]
+pruefe("mcp mit presets: Pflicht", mcp_starten_schema('{"cc-141": {"modell": "owl:141", "prompt": "x"}}').get("required"), ["preset"])
+pruefe("mcp ohne presets: frei", mcp_starten_schema("").get("required"), [])
 print("OK" if not fehler else "FEHLGESCHLAGEN"); sys.exit(1 if fehler else 0)

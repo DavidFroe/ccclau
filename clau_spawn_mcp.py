@@ -30,7 +30,7 @@ TOOLS = [
       "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}, "ordner": STR,
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
           "Claude-Code-Unteragent: " + ", ".join("%s = %s" % (n, p.get("info") or p["modell"]) for n, p in PRESETS.items())
-          + ". Modell/Effort kommen aus dem Preset."}} if PRESETS else {})}, []),
+          + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else {})}, ["preset"] if PRESETS else []),
     ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
     ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
     ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
@@ -162,7 +162,7 @@ def run(name, a):
             if n not in PRESETS:
                 return "unbekanntes Preset %r, erlaubt: %s" % (n, ", ".join(PRESETS)), True
             a = dict(a, modell=PRESETS[n]["modell"], effort=PRESETS[n].get("effort") or a.get("effort"))
-            rolle = PRESETS[n].get("prompt") if a.get("preset") else ""      # Rollen-Prompt nur bei ausdrücklicher Rolle
+            rolle = PRESETS[n].get("prompt")      # Rollen-Prompt des Presets gehört immer dazu
             if rolle and a.get("auftrag"):
                 a["auftrag"] = "## Deine Rolle\n%s\n\n## Auftrag\n%s" % (rolle, a["auftrag"])
         cmd = ["--spawn"]

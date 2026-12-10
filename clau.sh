@@ -3466,7 +3466,7 @@ _rollen_menu() {
 
 # Menü „Subagenten-Presets“: Liste pflegen (rollen.py preset …) und je Plugin erlauben (…_SUB_PRESETS)
 _presets_menu() {
-  local c n h m e i pl liste
+  local c n h m e i pr pl liste
   while true; do
     echo
     echo "Subagenten-Presets (Name, Harness, Modell, Denktiefe, Info):"
@@ -3480,11 +3480,13 @@ _presets_menu() {
         printf "Modell (z. B. owl:279, owl:141): "; read -r m
         printf "Denktiefe [low|medium|high|max, leer = keine]: "; read -r e
         printf "Info (kurz, optional): "; read -r i
+        printf "Prompt (Rollenanweisung für diesen Subagenten, optional): "; read -r pr
         local paare=()
         [[ -n "$h" ]] && paare+=("harness=$h")
         [[ -n "$m" ]] && paare+=("modell=$m")
         [[ -n "$e" ]] && paare+=("effort=$e")
         [[ -n "$i" ]] && paare+=("info=$i")
+        [[ -n "$pr" ]] && paare+=("prompt=$pr")
         python3 "$CLAU_DIR/rollen.py" preset "$n" "${paare[@]}" >/dev/null && echo "✅ gespeichert" || true ;;
       v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true ;;
       l|L)
