@@ -16,6 +16,7 @@ Aufruf:
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
   rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text]   Preset anlegen/ändern
   rollen.py preset-weg <name>              Preset entfernen
+  rollen.py preset-vorschlaege             bewährte Vorschläge anlegen (vorhandene bleiben)
 Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
 statusmeldung (Minuten; 0 = aus) und besinnung (nach so vielen tausend Token in einer Antwort
 bekommt er den Hinweis „geh einen Schritt zurück, gib es an die Fachsitzung ab“; 0 = aus) und werkzeugmeldungen (ja|nein: „Moment, ich …“-Zwischenmeldungen
@@ -218,10 +219,35 @@ def plugin_presets_setzen(plugin, namen):
     return schluessel[0], wert
 
 
+# Vorschläge: bewährte Kombinationen (Menü „Presets“ → v). Vorhandene Presets bleiben unverändert.
+VORSCHLAEGE = [
+    ("pi-auto", "pi", "owl:279", "", "Qwen Auto (Abo-Router): Standard-Arbeiter für Teilaufgaben"),
+    ("pi-flash", "pi", "owl:278", "", "DeepSeek V4.1 Flash: schnell und billig (Suchen, Umbenennen, Kleinkram)"),
+    ("pi-max", "pi", "owl:270", "", "Qwen4 Max: nur für Schweres"),
+    ("cc-141", "claude", "owl:141", "low", "Claude Code lokal auf 141: gratis, Arbeiter für Entwicklung"),
+    ("cc-sonnet", "claude", "sonnet", "medium", "Claude Sonnet (Abo): Entwicklung, die richtig sitzen muss"),
+    ("cc-haiku", "claude", "haiku", "low", "Claude Haiku (Abo): Recherche und Zusammenfassen"),
+]
+
+
+def vorschlaege_uebernehmen():
+    """Legt die fehlenden Vorschläge an; gibt die Namen der neu angelegten zurück."""
+    neu = []
+    for name, harness, modell, effort, info in VORSCHLAEGE:
+        if preset(name):
+            continue
+        paare = [("harness", harness), ("modell", modell), ("info", info)]
+        if effort:
+            paare.append(("effort", effort))
+        preset_setzen(name, paare)
+        neu.append(name)
+    return neu
+
+
 def presets_zeigen():
     p = presets()
     if not p:
-        return "(keine Subagenten-Presets – anlegen: rollen.py preset pi-auto harness=pi modell=owl:279)"
+        return "(keine Subagenten-Presets – Vorschläge übernehmen: Menü s → 5 → v, oder rollen.py preset-vorschlaege)"
     return "\n".join("%-14s %-7s %-12s %-7s %s" % (x["name"], x["harness"], x["modell"], x.get("effort", ""),
                                                    x.get("info", "")) for x in p)
 
@@ -246,6 +272,15 @@ def main(argv):
         print(zeigen())
         return 0
     if argv[0] == "presets":
+        print(presets_zeigen())
+        return 0
+    if argv[0] == "presets-json":
+        print(json.dumps({p["name"]: {k: p[k] for k in ("modell", "effort", "info") if p.get(k)} for p in presets()},
+                         ensure_ascii=False))
+        return 0
+    if argv[0] == "preset-vorschlaege":
+        neu = vorschlaege_uebernehmen()
+        print("neu angelegt: %s" % (", ".join(neu) if neu else "nichts (alle Vorschläge sind schon da)"))
         print(presets_zeigen())
         return 0
     if argv[0] == "preset" and len(argv) >= 2:

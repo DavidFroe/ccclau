@@ -1968,9 +1968,14 @@ _owl_mcp_config() {
   local pl; pl="$(_plugins_alle_json)"
   local sp=""
   if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
+    # Hauptagent wählt aus den Subagenten-Presets (clau --rollen presets); keine Presets = freie Modellwahl
+    local spp; spp="$(python3 "$CLAU_DIR/rollen.py" presets-json 2>/dev/null || echo '{}')"
     sp="$(python3 -c '
 import json, os, sys
-print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", "")}}))' "$SPAWN_MCP_SCRIPT")"
+env = {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", "")}
+if sys.argv[2] not in ("", "{}"):
+    env["CLAU_SPAWN_PRESETS_JSON"] = sys.argv[2]
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp")"
   fi
   local ov=""
   python3 -c '
@@ -3466,7 +3471,7 @@ _presets_menu() {
     echo
     echo "Subagenten-Presets (Name, Harness, Modell, Denktiefe, Info):"
     python3 "$CLAU_DIR/rollen.py" presets | sed 's/^/  /'
-    echo "  n) neu/ändern   l) löschen   z) einem Plugin zuordnen   0) Zurück"
+    echo "  n) neu/ändern   l) löschen   z) einem Plugin zuordnen   v) Vorschläge übernehmen   0) Zurück"
     printf "Auswahl: "; read -r c
     case "$c" in
       n|N)
@@ -3481,6 +3486,7 @@ _presets_menu() {
         [[ -n "$e" ]] && paare+=("effort=$e")
         [[ -n "$i" ]] && paare+=("info=$i")
         python3 "$CLAU_DIR/rollen.py" preset "$n" "${paare[@]}" >/dev/null && echo "✅ gespeichert" || true ;;
+      v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true ;;
       l|L)
         printf "Preset löschen (Name): "; read -r n; [[ -n "$n" ]] || continue
         python3 "$CLAU_DIR/rollen.py" preset-weg "$n" >/dev/null && echo "✅ gelöscht" || true ;;
