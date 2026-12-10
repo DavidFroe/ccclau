@@ -15,7 +15,7 @@ Env (setzt clau):
   CLAU_PI_BIN           pi-Binary
   PI_CODING_AGENT_DIR   pi-Konfigurationsordner (models.json mit owl-/Direkt-Providern)
   CLAU_PI_SUB_MODEL     "provider/modell" für pi --model  (Anzeige: CLAU_PI_SUB_LABEL)
-  CLAU_PI_SUB_MAX       gleichzeitige Subagenten, Default 2
+  CLAU_PI_SUB_MAX       gleichzeitige Subagenten pro Hauptagent, Default 3 (0 = aus)
   CLAU_PI_SUB_TIMEOUT   Sekunden pro Auftrag, Default 1800
   CLAU_PI_SUB_LOG_DIR   Default ~/.cache/clau/pi-sub
 """
@@ -46,7 +46,7 @@ try:
 except ValueError:
     PROMPTS = {}
 NUR_LESEN = {n for n in (os.environ.get("CLAU_PI_SUB_NUR_LESEN") or "").split(",") if n}
-MAX_PAR = max(1, int(os.environ.get("CLAU_PI_SUB_MAX", "2") or 2))
+MAX_PAR = max(1, int(os.environ.get("CLAU_PI_SUB_MAX", "3") or 3))   # 0 = Server wird gar nicht gestartet (clau.sh)
 TIMEOUT = int(os.environ.get("CLAU_PI_SUB_TIMEOUT", "1800") or 1800)
 LOG_DIR = os.environ.get("CLAU_PI_SUB_LOG_DIR",
                          os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "clau", "pi-sub"))

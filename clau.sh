@@ -1840,7 +1840,7 @@ _pi_sub_model() {
 }
 
 _pi_sub_server_json() {
-  [[ "${CLAU_PI_SUB:-0}" == "1" && -f "$PI_SUB_MCP_SCRIPT" ]] || return 0
+  [[ "${CLAU_PI_SUB:-0}" == "1" && "${CLAU_PI_SUB_MAX:-3}" != "0" && -f "$PI_SUB_MCP_SCRIPT" ]] || return 0
   local bin; bin="$(_pi_bin)" || { echo "pi-Subagenten: pi nicht installiert (clau --install mit CLAU_PI_INSTALL=1)." >&2; return 0; }
   local mdl; mdl="$(_pi_sub_model)"
   _pi_sync_config 2>/dev/null || true
@@ -1878,7 +1878,7 @@ if a[11] not in ("", "{}"):
     env["CLAU_PI_SUB_PRESETS_JSON"] = a[11]
 print(json.dumps({"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3",
                   "args": [a[0]], "env": env}))' \
-    "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-2}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME" "$garg" "$gross" "$pjson"
+    "$PI_SUB_MCP_SCRIPT" "$bin" "$CLAU_PI_HOME/agent" "$marg" "$mdl" "${CLAU_PI_SUB_MAX:-3}" "${CLAU_PI_SUB_TIMEOUT:-1800}" "$PATH" "$HOME" "$garg" "$gross" "$pjson"
 }
 
 # ── Gitea: eine gemeinsame lokale Instanz für alle clau-Sessions (gitea_mgr.py) ─────────────────────────────
@@ -2868,7 +2868,7 @@ choose_mcp_menu() {
     echo "   3) [$([[ "${CLAU_MATLAB:-0}" == "1" ]] && echo x || echo " ")] MATLAB (Windows-VM, nur owl-Modelle)"
     echo "   4) [$([[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]] && echo x || echo " ")] SolidCraft-CAD (Brücke :8311, nur owl-Modelle)"
     echo "   5) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
-    echo "   6) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-2} gleichzeitig)"
+    echo "   6) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-3} gleichzeitig)"
     echo "   7) [$([[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]] && echo x || echo " ")] Gitea-Tickets für dieses Projekt (Gitea selbst: Einstellungen → Gitea, jetzt $(_gitea_enabled && echo an || echo aus))"
     echo "   8) [$([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo x || echo " ")] Subagenten (MCP spawn: Sitzungen starten/listen/stoppen, Vorlagen-Katalog)"
     local pn=9 pnum
@@ -2926,8 +2926,8 @@ choose_mcp_menu() {
                CLAU_PI_SUB_MODEL="$v"; save_config
              fi
            fi ;;
-      n|N) local v; printf "Gleichzeitige Subagenten (1-16) [%s]: " "${CLAU_PI_SUB_MAX:-2}"; read -r v
-           if [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 && "$v" -le 16 ]]; then CLAU_PI_SUB_MAX="$v"; save_config; elif [[ -n "$v" ]]; then echo "Bitte 1 bis 16."; fi ;;
+      n|N) local v; printf "Gleichzeitige Subagenten pro Hauptagent (0-16, 0 = keine) [%s]: " "${CLAU_PI_SUB_MAX:-3}"; read -r v
+           if [[ "$v" =~ ^[0-9]+$ && "$v" -le 16 ]]; then CLAU_PI_SUB_MAX="$v"; save_config; elif [[ -n "$v" ]]; then echo "Bitte 0 bis 16."; fi ;;
       t|T) local u t
            printf "Paperless-URL [%s]: " "${CLAU_PAPERLESS_URL:-http://paperless.example:8010}"; read -r u
            [[ -n "$u" ]] && CLAU_PAPERLESS_URL="$u"
@@ -3566,7 +3566,7 @@ load_config() {
   : "${CLAU_GITEA_PROJECT:=1}"
   : "${CLAU_SPAWN_MCP:=0}"
   : "${CLAU_PI_SUB_MODEL:=}"
-  : "${CLAU_PI_SUB_MAX:=2}"
+  : "${CLAU_PI_SUB_MAX:=3}"
   # Sessions je Seite in den Session-Listen
   : "${CLAU_LIST_MAX:=50}"
   : "${CLAU_OWL_BYPASS:=1}"
@@ -3689,7 +3689,7 @@ CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_SPAWN_MCP="${CLAU_SPAWN_MCP:-0}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
-CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-2}"
+CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-3}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
 CLAU_SOLIDCRAFT="${CLAU_SOLIDCRAFT:-0}"
 CLAU_PICOGK="${CLAU_PICOGK:-0}"
@@ -4083,7 +4083,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_MATLAB="0"                    1 = MATLAB-MCP (Windows-VM, nur owl-Modelle) einschalten, siehe plugins/matlab/matlab_mcp.py
   CLAU_WEBSEARCH="1"                 Lokale QuiteQue-Websuche als MCP-Tool (Default an, ~300 Tokens)
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
-  CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:121" Modell, CLAU_PI_SUB_MAX="2" gleichzeitig
+  CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:121" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)

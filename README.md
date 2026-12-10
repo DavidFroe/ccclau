@@ -375,7 +375,7 @@ Je weniger Tools und MCP-Server aktiv sind, desto kürzer der Prompt und desto s
 `pi_agent_starten`, `pi_agent_abwarten` und `pi_agent_status` (MCP-Server `pi_sub_mcp.py`). Der Hauptagent gibt abgegrenzte Teilaufgaben ab, jede
 läuft als eigener schlanker `pi -p`-Prozess (~1,7k statt ~36k Token Prompt) im Projektordner; mit `nur_lesen` darf der Subagent nichts ändern.
 Einstellbar: `CLAU_PI_SUB_MODEL` (Standard `owl:121`, auch `owl:d<ID>` für Direkt-Modelle; im Menü `m`) und `CLAU_PI_SUB_MAX` (gleichzeitige
-Subagenten, Standard 2; im Menü `n`) – weitere Aufträge warten in der Schlange. Läuft unabhängig vom Team-Modus; braucht pi
+Subagenten pro Hauptagent, Standard 3, `0` = keine Subagenten; im Menü `n`) – weitere Aufträge warten in der Schlange. Läuft unabhängig vom Team-Modus; braucht pi
 (`CLAU_PI_INSTALL=1 clau --install`). Berichte stehen auch unter `~/.cache/clau/pi-sub/`.
 
 **Gitea** (Standard aus; Einstellungen → `g`): eine lokale Gitea-Instanz ([go-gitea/gitea](https://github.com/go-gitea/gitea), MIT) für alle clau-Sessions
@@ -1157,3 +1157,4 @@ Menüs und Meldungen von clau und nano gibt es in 16 Sprachen (en, de, es, fr, p
 - Hauptmenü `s`: alles zu Subagenten an einer Stelle (Modell, Denktiefe, gleichzeitige Sitzungen, Meldestufe, Presets, laufende anzeigen/beenden).
 - Ebenen, von oben nach unten: **Sitzung** (Sitzungsmenü, Taste `u`) › **Ordner** (`.clau.conf`: `CLAU_ROLLE_SUBAGENT_MODELL`, `CLAU_ROLLE_SUBAGENT_EFFORT`) › **Rechner** (`~/.config/clau/rollen.json`, `clau --rollen`). Was ausdrücklich gesetzt ist (`-m`, Umgebung), gilt vor allem.
 - Leer oder `-` im Sitzungsmenü löscht die Überschreibung der Sitzung.
+- Standardgrenzen: Der Telegram-Bot startet 1 Hauptagent gleichzeitig (Rolle `subagent`, Feld `parallel`, Standard 1). Jeder Hauptagent darf 3 Subagenten gleichzeitig (`CLAU_PI_SUB_MAX`, Standard 3, `0` = keine). Schon gespeicherte Werte in `.clau.conf` bleiben, wie sie sind.
