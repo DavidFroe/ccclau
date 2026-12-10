@@ -3374,7 +3374,61 @@ _global_conf_schreiben() {
 }
 
 # Modelle je Rolle (rollen.py): _rolle <agent|subagent|nanobot> <modell|harness|effort> → Wert oder leer
-_rolle() { python3 "$CLAU_DIR/rollen.py" wert "$1" "$2" 2>/dev/null || true; }
+# Sitzung/Ordner (CLAU_ROLLE_<ROLLE>_<FELD>) gehen vor der globalen Datei
+_rolle() {
+  local _rv="CLAU_ROLLE_${1^^}_${2^^}"
+  if [[ -n "${!_rv:-}" ]]; then printf '%s\n' "${!_rv}"; return 0; fi
+  python3 "$CLAU_DIR/rollen.py" wert "$1" "$2" 2>/dev/null || true
+}
+
+# Fragt einen Rollenwert ab und speichert ihn (Subagent-Modell/-Denktiefe auf Wunsch nur für den Ordner)
+_rolle_wert_fragen() {
+  local r="$1" f="$2" v
+  case "$f" in
+    modell)  echo "Modell, z. B. sonnet, opus, haiku, owl:141, owl:45 (ID aus der Modellliste). Leer = Standard." ;;
+    harness) echo "Harness: claude | nano | opencode | atomic | pi. Leer = Standard (claude)." ;;
+    effort)  echo "Denktiefe: low | medium | high | max. Leer = Standard." ;;
+    parallel) echo "Anzahl gleichzeitiger Harness-Sitzungen (1-32). Leer = 1. Wirkt nach Neustart des Sitzungsdienstes." ;;
+    debug)   echo "Meldestufe: 0 = alles aus dem Harness, 1 = jeder Denkschritt, 2 = jeder erledigte Punkt, 3 = nur Endbericht. Leer = 3." ;;
+    werkzeugmeldungen) echo "ja = der Bot schreibt bei jedem Werkzeug „Moment, ich …“; nein (Standard) = still arbeiten. Leer = nein." ;;
+    besinnung) echo "Tausend Token (geschätzt), die der Bot in einer Antwort verbrauchen darf, bevor er einen Hinweis zum Innehalten bekommt (0 = aus). Leer = 40." ;;
+    statusmeldung) echo "Minuten zwischen Statusmeldungen, solange eine Sitzung arbeitet (0 = aus). Leer = 20." ;;
+  esac
+  printf "Neuer Wert: "; read -r v
+  local _ebene=g
+  if [[ "$r" == subagent && ( "$f" == modell || "$f" == effort ) ]]; then
+    printf "Gilt für: g = ganzer Rechner, o = nur diesen Ordner (.clau.conf) [g]: "; read -r _ebene
+  fi
+  if [[ "$_ebene" == o ]]; then
+    local _rv="CLAU_ROLLE_${r^^}_${f^^}"; printf -v "$_rv" '%s' "$v"; save_config && echo "✅ für diesen Ordner gespeichert"
+  else
+    python3 "$CLAU_DIR/rollen.py" setze "$r" "$f=$v" >/dev/null && echo "✅ gespeichert" || true
+  fi
+}
+
+# Menü „Subagenten“ (Hauptmenü s): alles zu Subagenten an einer Stelle
+_subagenten_menu() {
+  local c
+  while true; do
+    echo
+    echo "Subagenten (gilt für diesen Rechner; im Sitzungsmenü Taste u nur für eine Sitzung):"
+    python3 "$CLAU_DIR/rollen.py" zeigen | grep -E "^subagent" | sed 's/^/  /'
+    echo "  1) Modell   2) Denktiefe   3) gleichzeitige Sitzungen   4) Meldestufe"
+    echo "  5) Presets (erlaubte Harness+Modell-Paare, Zuordnung je Plugin)"
+    echo "  6) Laufende Subagenten anzeigen   7) Einen beenden   0) Zurück"
+    printf "Auswahl [0-7]: "; read -r c
+    case "$c" in
+      1) _rolle_wert_fragen subagent modell ;;
+      2) _rolle_wert_fragen subagent effort ;;
+      3) _rolle_wert_fragen subagent parallel ;;
+      4) _rolle_wert_fragen subagent debug ;;
+      5) _presets_menu ;;
+      6) "$0" --spawn-list || true ;;
+      7) printf "ID oder Name: "; read -r c; [[ -z "$c" ]] || "$0" --spawn-stop "$c" || true ;;
+      *) return 0 ;;
+    esac
+  done
+}
 
 # Menü „Modelle je Rolle“: welches Modell/Harness dieser Rechner für Agent, Subagent und Telegram-Bot nimmt
 _rollen_menu() {
@@ -3401,18 +3455,7 @@ _rollen_menu() {
       8) r=subagent f=parallel ;; 9) r=subagent f=debug ;; 10) r=nanobot f=statusmeldung ;; 11) r=nanobot f=besinnung ;; 12) r=nanobot f=werkzeugmeldungen ;;
       *) return 0 ;;
     esac
-    case "$f" in
-      modell)  echo "Modell, z. B. sonnet, opus, haiku, owl:141, owl:45 (ID aus der Modellliste). Leer = Standard." ;;
-      harness) echo "Harness: claude | nano | opencode | atomic | pi. Leer = Standard (claude)." ;;
-      effort)  echo "Denktiefe: low | medium | high | max. Leer = Standard." ;;
-      parallel) echo "Anzahl gleichzeitiger Harness-Sitzungen (1-32). Leer = 1. Wirkt nach Neustart des Sitzungsdienstes." ;;
-      debug)   echo "Meldestufe: 0 = alles aus dem Harness, 1 = jeder Denkschritt, 2 = jeder erledigte Punkt, 3 = nur Endbericht. Leer = 3." ;;
-      werkzeugmeldungen) echo "ja = der Bot schreibt bei jedem Werkzeug „Moment, ich …“; nein (Standard) = still arbeiten. Leer = nein." ;;
-      besinnung) echo "Tausend Token (geschätzt), die der Bot in einer Antwort verbrauchen darf, bevor er einen Hinweis zum Innehalten bekommt (0 = aus). Leer = 40." ;;
-      statusmeldung) echo "Minuten zwischen Statusmeldungen, solange eine Sitzung arbeitet (0 = aus). Leer = 20." ;;
-    esac
-    printf "Neuer Wert: "; read -r v
-    python3 "$CLAU_DIR/rollen.py" setze "$r" "$f=$v" >/dev/null && echo "✅ gespeichert" || true
+    _rolle_wert_fragen "$r" "$f"
   done
 }
 
@@ -3662,6 +3705,10 @@ CLAU_BACKEND="${CLAU_BACKEND:-claude}"
 CLAU_TIMEOUT_DEFAULT="${CLAU_TIMEOUT_DEFAULT:-1800000}"
 CLAU_TIMEOUT_MAX="${CLAU_TIMEOUT_MAX:-7200000}"
 CONF_EOF
+  for _k in CLAU_ROLLE_SUBAGENT_MODELL CLAU_ROLLE_SUBAGENT_EFFORT; do
+    [[ " ${_ueb[*]} " == *" $_k "* ]] && continue   # steht schon über die Ordner-Überschreibungen unten
+    [[ -n "${!_k:-}" ]] && printf '%s="%s"\n' "$_k" "$(_conf_q "${!_k}")" >> "$target"
+  done
   for _k in "${_ueb[@]}"; do
     [[ -n "${!_k+x}" ]] && printf '%s="%s"\n' "$_k" "$(_conf_q "${!_k}")" >> "$target"
   done
@@ -6244,12 +6291,13 @@ _session_menu() {
   echo "  6) In tmux fixiert: $(if _is_windows; then echo "unter Windows nicht verfügbar"; elif _session_tmux_get "$sid"; then echo an; else echo aus; fi)"
   echo "  7) Tools/MCP      : $(_session_tools_has "$sid" && echo "angepasst" || echo "wie Verzeichnis")"
   _session_tools_has "$sid" && echo "  8) Tools zurücksetzen (Verzeichnis-Einstellung gilt wieder)"
+  echo "  u) Subagenten     : $(_session_sub_label "$sid")"
   echo
   echo " Verwalten"
   echo "  3) Umbenennen    4) Als Markdown exportieren    5) Löschen (unwiderruflich!)"
   echo "  0) Zurück"
   echo
-  printf "Auswahl [0-8, k, h, w, e, p, Enter=1]: "
+  printf "Auswahl [0-8, k, h, w, e, p, u, Enter=1]: "
   _flush_input
   local action; read -r action || return 0
   # 6 (tmux fixieren) ist eine Meta-Einstellung in .clau-session-meta.json und berührt die
@@ -6366,6 +6414,20 @@ _session_menu() {
       SESSION_TOOLS_SCOPE="$sid"
       choose_tools_menu
       SESSION_TOOLS_SCOPE=""
+      for _v in "${SESSION_TOOL_VARS[@]}"; do printf -v "$_v" '%s' "${_snap[$_v]}"; done
+      echo "✓ Gilt ab dem nächsten Fortsetzen dieser Session."
+      _session_menu "$1"
+      ;;
+    u|U)
+      local -A _snap=(); local _v _m _e
+      for _v in "${SESSION_TOOL_VARS[@]}"; do _snap[$_v]="${!_v-}"; done
+      _session_tools_apply "$sid"
+      echo "Subagenten nur für diese Session (leer = wie Ordner/Rechner; - = Überschreibung löschen)."
+      printf "Modell [%s]: " "${CLAU_ROLLE_SUBAGENT_MODELL:-$(_rolle subagent modell)}"; read -r _m
+      printf "Denktiefe low|medium|high|max [%s]: " "${CLAU_ROLLE_SUBAGENT_EFFORT:-$(_rolle subagent effort)}"; read -r _e
+      [[ -z "$_m" ]] || { [[ "$_m" == "-" ]] && CLAU_ROLLE_SUBAGENT_MODELL="" || CLAU_ROLLE_SUBAGENT_MODELL="$_m"; }
+      [[ -z "$_e" ]] || { [[ "$_e" == "-" ]] && CLAU_ROLLE_SUBAGENT_EFFORT="" || CLAU_ROLLE_SUBAGENT_EFFORT="$_e"; }
+      _session_tools_save "$sid"
       for _v in "${SESSION_TOOL_VARS[@]}"; do printf -v "$_v" '%s' "${_snap[$_v]}"; done
       echo "✓ Gilt ab dem nächsten Fortsetzen dieser Session."
       _session_menu "$1"
@@ -6983,8 +7045,19 @@ sys.exit(0 if (e or {}).get("tmux") else 1)' \
 # ── Tools/MCP nur für EINE Session ───────────────────────────────────────────
 # Überschreibt die Verzeichnis-Einstellung (.clau.conf) für diese Session; gespeichert in .clau-session-meta.json.
 SESSION_TOOL_VARS=(CLAU_OWL_TOOLS CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK
-  CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT)
+  CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT
+  CLAU_ROLLE_SUBAGENT_MODELL CLAU_ROLLE_SUBAGENT_EFFORT)
 SESSION_TOOLS_SCOPE=""
+
+_session_sub_label() {  # $1 = sid: Anzeige der Sitzungs-Überschreibung für Subagenten
+  local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
+  python3 -c '
+import json, sys
+try: t = (json.load(open(sys.argv[1])).get(sys.argv[2]) or {}).get("tools") or {}
+except Exception: t = {}
+m, e = t.get("CLAU_ROLLE_SUBAGENT_MODELL"), t.get("CLAU_ROLLE_SUBAGENT_EFFORT")
+print(" ".join(x for x in (m, e) if x) or "wie Ordner/Rechner")' "$bdir/.clau-session-meta.json" "$1" 2>/dev/null || echo "wie Ordner/Rechner"
+}
 
 _session_tools_has() {  # $1 = sid
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
@@ -7001,6 +7074,7 @@ _session_tools_apply() {  # $1 = sid
     [[ "$line" == CLAU_*=* ]] || continue
     local k="${line%%=*}" v="${line#*=}" ok=0 x
     for x in "${SESSION_TOOL_VARS[@]}"; do [[ "$x" == "$k" ]] && ok=1; done
+    [[ "$k" == CLAU_ROLLE_* && -z "$v" ]] && continue   # leer = Ordner-/globale Einstellung bleibt
     [[ "$ok" -eq 1 ]] && printf -v "$k" '%s' "$v"
   done < <(python3 -c '
 import json, sys
@@ -8517,12 +8591,13 @@ interactive_start() {
   echo "$(t clau.menu.main.switch_backend "$(effective_backend)")"
   echo "$(t clau.menu.main.import_md)"
   echo "$(t clau.menu.main.panel)"
+  echo "$(t clau.menu.main.subagents)"
   echo "$(t clau.menu.main.remote_menu)"
   echo "$(t clau.menu.main.settings)"
   echo "$(t clau.menu.main.daemon)"
   echo "$(t clau.menu.main.reboot)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p f e d q reboot, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p s f e d q reboot, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -8531,7 +8606,8 @@ interactive_start() {
       else echo "Keine Session mit der Nummer $c."; fi
       interactive_start ;;
     n|N) _menu_run run_new_session_named; interactive_start ;;
-    s|S|m|M) _menu_run choose_sessions_browser; interactive_start ;;
+    m|M) _menu_run choose_sessions_browser; interactive_start ;;
+    s|S) _subagenten_menu; interactive_start ;;
     w|W) choose_model_interactive; interactive_start ;;
     u|U) choose_user_interactive; interactive_start ;;
     x|X) choose_tools_menu; interactive_start ;;

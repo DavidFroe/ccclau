@@ -1151,3 +1151,9 @@ Menüs und Meldungen von clau und nano gibt es in 16 Sprachen (en, de, es, fr, p
 - Umschalten: Einstellungen → `l`, oder einmalig `clau --lang de`.
 - Kataloge: `locales/<sprache>.json` (Quelle). Danach `python3 tools/i18n_build.py` (erzeugt `locales/*.sh` für clau.sh) und `python3 tools/i18n_check.py` (Vollständigkeit/Platzhalter).
 - Nicht übersetzt: Modell-Prompts, Logdateien, Befehlsnamen. Arabisch wird ohne Rechts-nach-links-Umbruch ausgegeben.
+
+## Subagenten: Ebenen und Menü
+
+- Hauptmenü `s`: alles zu Subagenten an einer Stelle (Modell, Denktiefe, gleichzeitige Sitzungen, Meldestufe, Presets, laufende anzeigen/beenden).
+- Ebenen, von oben nach unten: **Sitzung** (Sitzungsmenü, Taste `u`) › **Ordner** (`.clau.conf`: `CLAU_ROLLE_SUBAGENT_MODELL`, `CLAU_ROLLE_SUBAGENT_EFFORT`) › **Rechner** (`~/.config/clau/rollen.json`, `clau --rollen`). Was ausdrücklich gesetzt ist (`-m`, Umgebung), gilt vor allem.
+- Leer oder `-` im Sitzungsmenü löscht die Überschreibung der Sitzung.

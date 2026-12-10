@@ -136,7 +136,7 @@ class Rollen(unittest.TestCase):
 
     def test_clau_sh_rolle(self):
         self.r("setze", "subagent", "modell=haiku")
-        skript = ('CLAU_DIR=%s; source <(sed -n "/^_rolle() {/p" %s/clau.sh); _rolle subagent modell; '
+        skript = ('CLAU_DIR=%s; source <(sed -n "/^_rolle() {/,/^}/p" %s/clau.sh); _rolle subagent modell; '
                   '_rolle agent modell; echo "[ende]"' % (REPO, REPO))
         out = subprocess.run(["bash", "-c", skript], env=self.env, capture_output=True, text=True, timeout=30).stdout
         self.assertEqual(out, "haiku\n\n[ende]\n")

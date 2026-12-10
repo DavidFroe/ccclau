@@ -6,6 +6,8 @@
 
 Gilt für den ganzen Rechner: ~/.config/clau/rollen.json (nicht im Git).
 Ausdrücklich Gesetztes geht immer vor (clau -m, .clau.conf, Umgebungsvariablen, Vorlagen).
+Ebenen: Sitzung (Menü der Sitzung, Punkt Rollen) > Ordner (.clau.conf: CLAU_ROLLE_<ROLLE>_<FELD>=…) > global (rollen.json).
+Beispiel: CLAU_ROLLE_SUBAGENT_MODELL=owl:141 CLAU_ROLLE_SUBAGENT_EFFORT=low
 
 Aufruf:
   rollen.py zeigen                         Übersicht
@@ -67,6 +69,10 @@ def lesen():
 
 
 def wert(rolle, feld):
+    # Vorrang: Umgebung (Sitzung/Ordner: CLAU_ROLLE_<ROLLE>_<FELD>) vor der globalen Datei
+    u = os.environ.get("CLAU_ROLLE_%s_%s" % (rolle.upper(), feld.upper()))
+    if u:
+        return u
     v = (lesen().get(rolle) or {}).get(feld)
     return str(v) if v else ""
 

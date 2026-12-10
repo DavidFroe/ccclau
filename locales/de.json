@@ -112,6 +112,7 @@
   "nano.ui.yes_always": "Ja, und in dieser Sitzung nicht mehr fragen",
   "nano.ui.yes_short": "ja",
   "clau.menu.main.panel": "   p) Panel                        (laufende Sitzungen mit Fortschritt)",
+  "clau.menu.main.subagents": "   s) Subagenten                   (Modell, Denktiefe, Presets, laufende)",
   "clau.panel.header": "clau Panel — laufende Sitzungen (Stand %s)",
   "clau.panel.progress": "Fortschritt",
   "clau.panel.none": "Keine laufenden clau-tmux-Sitzungen.",

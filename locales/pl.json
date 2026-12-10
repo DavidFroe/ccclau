@@ -112,6 +112,7 @@
   "nano.ui.yes_always": "Tak, i nie pytaj ponownie w tej sesji",
   "nano.ui.yes_short": "tak",
   "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
+  "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.panel.header": "clau panel — running sessions (updated %s)",
   "clau.panel.progress": "Progress",
   "clau.panel.none": "No running clau tmux sessions.",
