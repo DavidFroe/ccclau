@@ -190,8 +190,15 @@ def preset_setzen(name, paare):
         raise ValueError("Preset braucht harness (pi|claude) und modell")
     d = lesen()
     sub = dict(d.get("subagent") or {})
-    liste = [x for x in presets() if x["name"] != name]
-    liste.append(neu)
+    liste = presets()
+    # Position halten: ein geändertes Preset behält seinen Listenplatz (die Nummern
+    # im Menü sollen stabil bleiben); nur neue Presets kommen ans Ende.
+    for i, x in enumerate(liste):
+        if x["name"] == name:
+            liste[i] = neu
+            break
+    else:
+        liste.append(neu)
     sub["presets"] = liste
     d["subagent"] = sub
     _schreiben(d)

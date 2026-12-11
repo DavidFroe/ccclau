@@ -91,6 +91,10 @@ class Rollen(unittest.TestCase):
         import rollen
         self.assertEqual([p["name"] for p in rollen.presets()], ["pi-auto", "cc-141"])
         self.assertEqual(rollen.preset("cc-141")["effort"], "low")
+        # Änderung hält den Listenplatz (Menü-Nummern bleiben stabil), neue ans Ende
+        self.r("preset", "pi-auto", "modell=owl:270")
+        self.r("preset", "pi-max", "harness=pi", "modell=owl:270")
+        self.assertEqual([p["name"] for p in rollen.presets()], ["pi-auto", "cc-141", "pi-max"])
         for falsch in (("preset", "X Y", "harness=pi", "modell=a"), ("preset", "a", "harness=nano", "modell=x"),
                        ("preset", "b", "harness=pi"), ("preset", "c", "harness=pi", "modell=a;rm")):
             self.assertNotEqual(self.r(*falsch).returncode, 0, falsch)
