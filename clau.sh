@@ -31,6 +31,18 @@ toggle_sudo() {
 # owlAPI-Proxy: claude CLI spricht Anthropic-Format, Proxy übersetzt → QuiteQue
 # QuiteQue-Adresse steht in ~/.config/clau/clau.conf (OWL_BASE_URL) — User "ccclau" für vLLM/Claude-Backends
 CLAU_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# claude finden, auch ohne Login-Shell: --spawn startet über SSH/tmux mit nacktem
+# PATH, dort fehlen ~/.local/bin und installationspezifische Orte wie /opt/owlclaude/bin.
+# CLAU_CLAUDE_BIN (Pfad zum claude) geht vor; sonst bekannte Orte an den PATH hängen.
+if [[ -n "${CLAU_CLAUDE_BIN:-}" && -x "${CLAU_CLAUDE_BIN}" ]]; then
+  PATH="$(dirname "$CLAU_CLAUDE_BIN"):$PATH"
+elif ! command -v claude >/dev/null 2>&1; then
+  for _d in "$HOME/.local/bin" /opt/owlclaude/bin "$HOME/.npm-global/bin"; do
+    [[ -x "$_d/claude" ]] && { PATH="$_d:$PATH"; break; }
+  done
+  unset _d
+fi
+export PATH
 # Windows (Git Bash): Python suchen und als "python3" bereitstellen, Pfad-Eigenheiten. Unter Linux wirkungslos.
 # shellcheck source=plattform.sh
 source "$CLAU_DIR/plattform.sh"
