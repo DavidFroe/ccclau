@@ -8601,11 +8601,12 @@ interactive_start() {
   echo "$(t clau.menu.main.panel)"
   echo "$(t clau.menu.main.subagents)"
   echo "$(t clau.menu.main.remote_menu)"
+  echo "$(t clau.menu.main.endpoint)"
   echo "$(t clau.menu.main.settings)"
   echo "$(t clau.menu.main.daemon)"
   echo "$(t clau.menu.main.reboot)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p s f e d q reboot, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p s f k e d q reboot, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -8625,6 +8626,7 @@ interactive_start() {
     i|I) _menu_run choose_import_md_interactive; interactive_start ;;
     t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
     f|F) choose_bot_menu; interactive_start ;;   # Fernsteuerung = der Telegram-Bot (nanobot)
+    k|K) choose_endpoint_menu; interactive_start ;;
     e|E) choose_settings_menu; interactive_start ;;
     d|D) _daemon_restart; interactive_start ;;
     reboot) _reboot_machine || interactive_start ;;
@@ -8846,6 +8848,28 @@ choose_language_menu() {
   mkdir -p "$HOME/.config/clau" && echo "${codes[$n]}" > "$HOME/.config/clau/lang"
   CLAU_LANG=""; [[ "${codes[$n]}" != "auto" ]] && CLAU_LANG="${codes[$n]}"
   i18n_init
+}
+
+choose_endpoint_menu() {
+  while true; do
+    local -a ids=() ; local id name sym detail i=0 mark
+    echo
+    echo "$(t clau.menu.endpoint.header)"
+    while IFS=$'\t' read -r id name sym detail; do
+      ids+=("$id"); i=$((i+1))
+      case "$sym" in ok) mark="●" ;; down) mark="✗" ;; *) mark="○" ;; esac
+      printf "  %2d) %s %-30s %s\n" "$i" "$mark" "$name" "$detail"
+    done < <(python3 "$CLAU_DIR/endpunkte.py" liste "$OWL_BASE_URL" 2>/dev/null)
+    echo "$(t clau.menu.endpoint.legend)"
+    printf "$(t clau.menu.endpoint.prompt "$i")"
+    local c; read -r c
+    [[ "$c" =~ ^[0-9]+$ && "$c" -ge 1 && "$c" -le "${#ids[@]}" ]] || return 0
+    case "${ids[$((c-1))]}" in
+      qq) _endpoints_abfragen 1 ;;
+      anthropic) python3 "$CLAU_DIR/providers.py" anthropic ;;
+      *) python3 "$CLAU_DIR/providers.py" add "${ids[$((c-1))]}" ;;
+    esac
+  done
 }
 
 choose_settings_menu() {

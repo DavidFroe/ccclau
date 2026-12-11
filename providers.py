@@ -12,6 +12,7 @@ Aufrufe:
   providers.py add <anbieter>     Modelle eines Anbieters suchen und hinzufügen
   providers.py list               Menüzeilen: id <TAB> anbieter <TAB> ctx <TAB> name
   providers.py start              Startmodell (leer, wenn nie eingerichtet)
+  providers.py anthropic          Anthropic: Abo oder API-Key wählen
   providers.py anthropic-key      API-Key, nur wenn "Anthropic per API-Key" gewählt ist
 """
 import getpass
@@ -146,15 +147,54 @@ def ja(text, standard=False):
     return standard if not v else v[0] in "jy"
 
 
+def maske(key, offen=5):
+    """Key für die Anzeige: Sternchen bis auf die letzten `offen` Zeichen."""
+    key = key or ""
+    return "*" * max(len(key) - offen, 0) + key[-offen:]
+
+
+def key_eingabe(prompt, offen=5):
+    """Key eintippen/einfügen: Sternchen, nur die letzten `offen` Zeichen sind lesbar. Ohne Terminal: getpass."""
+    try:
+        import termios
+        import tty
+        fd = sys.stdin.fileno()
+        alt = termios.tcgetattr(fd)
+    except Exception:
+        return getpass.getpass(prompt)
+    buf = []
+    sys.stdout.write(prompt)
+    sys.stdout.flush()
+    try:
+        tty.setcbreak(fd)
+        while True:
+            ch = sys.stdin.read(1)
+            if ch in ("\r", "\n", ""):
+                break
+            if ch == "\x03":
+                raise KeyboardInterrupt
+            if ch in ("\x7f", "\b"):
+                if buf:
+                    buf.pop()
+            elif ch >= " ":
+                buf.append(ch)
+            sys.stdout.write("\r\x1b[K" + prompt + maske("".join(buf), offen))
+            sys.stdout.flush()
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, alt)
+        sys.stdout.write("\n")
+    return "".join(buf)
+
+
 def key_erfragen(env, alt):
     """Neuer Key (verdeckt), vorhandener oder aus der Umgebung. Leer = überspringen."""
     vorschlag = alt or os.environ.get(env, "")
     if vorschlag:
         woher = "gespeicherten" if alt else f"aus ${env}"
-        hint = f"Enter = {woher} Key behalten, - = entfernen"
+        hint = f"Enter = {woher} Key {maske(vorschlag)} behalten, - = entfernen"
     else:
         hint = "Enter = überspringen"
-    v = getpass.getpass(f"  API-Key ({hint}; Eingabe bleibt unsichtbar): ").strip()
+    v = key_eingabe(f"  API-Key ({hint}; zu sehen sind nur die letzten 5 Zeichen): ").strip()
     if v == "-":
         return ""
     return v or vorschlag
@@ -300,6 +340,10 @@ def main(argv):
                 print("\t".join([k, ANBIETER[v["extern"]]["name"].split(" (")[0], str(v["ctx"]), v["model"]]))
         elif cmd == "start":
             print(load_config().get("start") or "")
+        elif cmd == "anthropic":
+            cfg = load_config()
+            anthropic_einrichten(cfg)
+            save_config(cfg)
         elif cmd == "anthropic-key":
             a = load_config().get("anthropic") or {}
             print(a.get("key", "") if a.get("modus") == "key" else "")

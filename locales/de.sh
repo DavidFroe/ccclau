@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: de
 declare -gA I18N_DE
+I18N_DE["clau.menu.endpoint.header"]='Endpunkte:'
+I18N_DE["clau.menu.endpoint.legend"]='  ● eingerichtet/erreichbar   ○ nicht eingerichtet   ✗ antwortet nicht'
+I18N_DE["clau.menu.endpoint.prompt"]='Nummer zum Einstellen [1-%s], Enter=zurück: '
 I18N_DE["clau.menu.main.daemon"]='   d) Daemon neu starten'
+I18N_DE["clau.menu.main.endpoint"]='   k) Endpunkte …                  (QuiteQue, Anthropic, weitere Anbieter)'
 I18N_DE["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Benutzer: %s]'
 I18N_DE["clau.menu.main.import_md"]='   i) Markdown importieren         (neue Session aus Datei)'
 I18N_DE["clau.menu.main.invalid"]='Ungültige Auswahl.'

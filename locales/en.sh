@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: en
 declare -gA I18N_EN
+I18N_EN["clau.menu.endpoint.header"]='Endpoints:'
+I18N_EN["clau.menu.endpoint.legend"]='  ● configured/reachable   ○ not configured   ✗ not responding'
+I18N_EN["clau.menu.endpoint.prompt"]='Number to configure [1-%s], Enter=back: '
 I18N_EN["clau.menu.main.daemon"]='   d) Restart daemon'
+I18N_EN["clau.menu.main.endpoint"]='   k) Endpoints …                  (QuiteQue, Anthropic, more providers)'
 I18N_EN["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, User: %s]'
 I18N_EN["clau.menu.main.import_md"]='   i) Import Markdown         (new session from file)'
 I18N_EN["clau.menu.main.invalid"]='Invalid choice.'
