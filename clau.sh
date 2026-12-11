@@ -3701,8 +3701,8 @@ if pr:
     if len(pr.splitlines()) > 6:
         print("     │ … (%d Zeilen insgesamt)" % len(pr.splitlines()))
 PY_DETAIL
-    echo "  d) löschen   0) Zurück"
-    printf "Feld ändern [1-6, d, 0]: "; read -r c
+    echo "  u) umbenennen   d) löschen   0) Zurück"
+    printf "Feld ändern [1-6, u, d, 0]: "; read -r c
     case "$c" in
       1) feld=harness
          printf "Harness [pi|claude, - = löschen]: "; read -r v ;;
@@ -3721,6 +3721,16 @@ PY_DETAIL
            printf "Prompt ist jetzt leer. Wirklich löschen? [j/N]: "; read -r c
            [[ "${c,,}" == j* ]] || continue
          fi ;;
+      u|U)
+         printf "Neuer Name (a-z, 0-9, -, _): "; read -r v
+         [[ -n "$v" ]] || continue
+         if python3 "$CLAU_DIR/rollen.py" preset-umbenennen "$name" "$v" >/dev/null 2>&1; then
+           echo "✅ umbenannt: $name → $v (Plugin-Zuordnungen mitgezogen)"
+           name="$v"
+         else
+           python3 "$CLAU_DIR/rollen.py" preset-umbenennen "$name" "$v" 2>&1 >/dev/null | sed 's/^/  ✗ /'
+         fi
+         continue ;;
       d|D)
          printf "Preset %s wirklich löschen? [j/N]: " "$name"; read -r v
          [[ "${v,,}" == j* ]] && python3 "$CLAU_DIR/rollen.py" preset-weg "$name" >/dev/null && echo "✅ gelöscht"

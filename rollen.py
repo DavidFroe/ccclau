@@ -17,6 +17,7 @@ Aufruf:
   rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein]
                                            Preset anlegen/ändern (effort wirkt nur bei harness=claude)
   rollen.py preset-weg <name>              Preset entfernen
+  rollen.py preset-umbenennen <alt> <neu>  Preset umbenennen (Felder/Platz bleiben, Plugin-Zuordnung zieht mit)
   rollen.py preset-vorschlaege             bewährte Vorschläge anlegen (vorhandene bleiben)
   rollen.py plugin-presets-uebersicht      je Plugin mit Feld …_SUB_PRESETS: name<TAB>zugewiesene Presets
   rollen.py plugin-rollen-import <plugin>  Rollen des Plugins als Presets <plugin>-<rolle> übernehmen
@@ -213,6 +214,36 @@ def preset_entfernen(name):
     d["subagent"] = sub
     _schreiben(d)
     return len(vorher) != len(sub["presets"])
+
+
+def preset_umbenennen(alt, neu):
+    """Preset umbenennen: Listenplatz und alle Felder bleiben; Plugin-Zuordnungen
+    (…_SUB_PRESETS) werden mitgezogen. Wirft ValueError bei unbekannt/ungültig/belegt."""
+    if not _NAME_RE.match(neu or ""):
+        raise ValueError("Preset-Name nur a-z, 0-9, _ und - (max. 32 Zeichen): %r" % neu)
+    if alt == neu:
+        return
+    d = lesen()
+    sub = dict(d.get("subagent") or {})
+    liste = presets()
+    treffer = [i for i, x in enumerate(liste) if x["name"] == alt]
+    if not treffer:
+        raise ValueError("kein Preset %r" % alt)
+    if any(x["name"] == neu for x in liste):
+        raise ValueError("Preset %r gibt es schon" % neu)
+    liste[treffer[0]] = dict(liste[treffer[0]], name=neu)
+    sub["presets"] = liste
+    d["subagent"] = sub
+    _schreiben(d)
+    import plugins
+    for p in plugins.finden():
+        schl = [x["key"] for x in (p.get("einrichtung") or []) if x.get("key", "").endswith("_SUB_PRESETS")]
+        if not schl:
+            continue
+        roh = plugins._conf_laden(p["name"]).get(schl[0]) or ""
+        namen = [n.strip() for n in roh.replace(" ", ",").split(",") if n.strip()]
+        if alt in namen:
+            plugins._conf_schreiben(p["name"], {schl[0]: ",".join(neu if n == alt else n for n in namen)})
 
 
 def plugin_presets_setzen(plugin, namen):
@@ -430,6 +461,14 @@ def main(argv):
             paare.append((k.strip(), v.strip()))
         try:
             preset_setzen(argv[1], paare)
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        print(presets_zeigen())
+        return 0
+    if argv[0] == "preset-umbenennen" and len(argv) == 3:
+        try:
+            preset_umbenennen(argv[1], argv[2])
         except ValueError as e:
             print(str(e), file=sys.stderr)
             return 1
