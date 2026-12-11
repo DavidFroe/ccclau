@@ -19,6 +19,8 @@ Aufruf:
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-vorschlaege             bewährte Vorschläge anlegen (vorhandene bleiben)
   rollen.py plugin-presets-uebersicht      je Plugin mit Feld …_SUB_PRESETS: name<TAB>zugewiesene Presets
+  rollen.py plugin-rollen-import <plugin>  Rollen des Plugins als Presets <plugin>-<rolle> übernehmen
+                                           (nur fehlende; vorhandene bleiben, danach im Menü änderbar)
 Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
 statusmeldung (Minuten; 0 = aus) und besinnung (nach so vielen tausend Token in einer Antwort
 bekommt er den Hinweis „geh einen Schritt zurück, gib es an die Fachsitzung ab“; 0 = aus) und werkzeugmeldungen (ja|nein: „Moment, ich …“-Zwischenmeldungen
@@ -242,6 +244,78 @@ def plugin_presets_uebersicht():
     return aus
 
 
+def plugin_rollen_importieren(plugin):
+    """Rollen eines Plugins als globale Presets übernehmen (bei Aktivierung, Menü g).
+    Name: <plugin>-<rolle> (kicad-tester). Vorhandene Presets bleiben unverändert —
+    der Nutzer kann sie danach im Preset-Menü umkonfigurieren (Harness, Modell, …).
+    Harness/Modell wie im Sitzungsdienst auflösen: Vorgabe im Plugin, sonst
+    Claude-Abo → claude+sonnet, ohne Abo → pi+Standardmodell. Liefert neue Namen."""
+    import plugins
+    p = plugins._plugin(plugin)
+    if not p or not p.get("rollen"):
+        return []
+    try:
+        import clau_sitzungen as cs
+        abo = cs.abo_claude_da()
+        pi_std = cs.standard_team_modell_pi()
+        direkt = cs.direkt
+    except Exception:
+        abo, pi_std = False, ""
+        direkt = lambda m: (m or "").strip().lower() in ("sonnet", "opus", "haiku", "fable")  # noqa: E731
+    neu = []
+    for r in p["rollen"]:
+        name = "%s-%s" % (plugin, r["name"])
+        if not _NAME_RE.match(name) or preset(name):
+            continue
+        harness = r.get("harness") or ""
+        modell = r.get("modell") or ""
+        if not harness:
+            if modell and not direkt(modell):
+                harness = "pi"
+            elif abo:
+                harness, modell = "claude", modell or "sonnet"
+            elif pi_std:
+                harness, modell = "pi", pi_std
+            else:
+                continue                      # nichts Auflösbares: Rolle nicht importieren
+        if harness == "claude" and not modell:
+            modell = "sonnet" if abo else ""
+        if harness == "pi" and not modell:
+            modell = pi_std
+        if not modell or (harness == "pi" and direkt(modell)):
+            continue
+        pfad = os.path.expanduser(r.get("prompt") or "")
+        if pfad and not os.path.isabs(pfad):
+            pfad = os.path.join(p["ordner"], pfad)
+        try:
+            with open(pfad, encoding="utf-8", errors="replace") as f:
+                text = f.read(plugins.ROLLE_PROMPT_MAX).strip()
+        except OSError:
+            text = ""
+        paare = [("harness", harness), ("modell", modell),
+                 ("info", "%s: %s" % (r.get("titel") or r["name"], r.get("beschreibung") or ""))]
+        if text:
+            paare.append(("prompt", text))
+        if r.get("effort"):
+            paare.append(("effort", r["effort"]))
+        if r.get("nur_lesen") and harness == "pi":
+            paare.append(("nur_lesen", "ja"))
+        try:
+            preset_setzen(name, paare)
+            neu.append(name)
+        except ValueError:
+            continue
+    # Neue Presets dem Plugin gleich zuweisen. Bisherige Namen bleiben in der conf
+    # (auch wenn sie global (noch) nicht existieren — sub_presets filtert Unbekannte).
+    if neu:
+        schl = [d["key"] for d in (p.get("einrichtung") or []) if d.get("key", "").endswith("_SUB_PRESETS")]
+        if schl:
+            roh = plugins._conf_laden(plugin).get(schl[0]) or ""
+            bisher = [n.strip() for n in roh.replace(" ", ",").split(",") if n.strip()]
+            plugins._conf_schreiben(plugin, {schl[0]: ",".join(bisher + neu)})
+    return neu
+
+
 # Vorschläge: bewährte Kombinationen (Menü „Presets“ → v). Vorhandene Presets bleiben unverändert.
 VORSCHLAEGE = [
     ("pi-auto", "pi", "owl:279", "", "Qwen Auto (Abo-Router): Standard-Arbeiter für Teilaufgaben",
@@ -375,6 +449,14 @@ def main(argv):
         except Exception as e:
             print(str(e), file=sys.stderr)
             return 1
+        return 0
+    if argv[0] == "plugin-rollen-import" and len(argv) == 2:
+        try:
+            neu = plugin_rollen_importieren(argv[1])
+        except Exception as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        print(", ".join(neu) if neu else "")
         return 0
     if argv[0] == "wert" and len(argv) == 3:
         print(wert(argv[1], argv[2]))

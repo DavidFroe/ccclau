@@ -220,6 +220,10 @@ _plugin_menu_umschalten() {
   else
     _plugin_zustand_setzen "$name" 1
     echo "Plugin $name aktiviert."
+    # Rollen des Plugins als Presets übernehmen (nur fehlende; vorhandene bleiben,
+    # der Nutzer kann sie im Preset-Menü s → 5 umkonfigurieren)
+    local _imp; _imp="$(python3 "$CLAU_DIR/rollen.py" plugin-rollen-import "$name" 2>/dev/null)"
+    [[ -n "$_imp" ]] && echo "Subagenten-Presets übernommen: $_imp  (Menü s → 5 zum Ändern)"
     if _plugin_hat_einrichtung "$name" && _plugin_einrichtung_unvollstaendig "$name"; then
       echo "Einrichtung für $name:"
       python3 "$PLUGINS_SCRIPT" einrichten "$name"
@@ -3651,7 +3655,7 @@ _preset_neu() {
   fi
   printf "Harness [pi|claude]: "; read -r h
   case "$h" in pi|claude) ;; *) echo "Harness muss pi oder claude sein."; return 0 ;; esac
-  printf "Modell (z. B. owl:279, owl:141, sonnet): "; read -r m
+  m="$(_modell_waehlen)" || return 0
   [[ -n "$m" ]] || { echo "Ohne Modell geht es nicht."; return 0; }
   if python3 "$CLAU_DIR/rollen.py" preset "$n" "harness=$h" "modell=$m" >/dev/null 2>&1; then
     echo "✅ angelegt — die übrigen Felder jetzt einzeln setzen"
@@ -3703,7 +3707,8 @@ PY_DETAIL
       1) feld=harness
          printf "Harness [pi|claude, - = löschen]: "; read -r v ;;
       2) feld=modell
-         printf "Modell (z. B. owl:279, owl:141, sonnet, - = löschen): "; read -r v ;;
+         v="$(_modell_waehlen)" || continue
+         [[ -n "$v" ]] || continue ;;
       3) feld=effort
          printf "Denktiefe [low|medium|high|max, - = keine]: "; read -r v ;;
       4) feld=info
@@ -3729,6 +3734,80 @@ PY_DETAIL
       python3 "$CLAU_DIR/rollen.py" preset "$name" "$feld=$v" 2>&1 >/dev/null | sed 's/^/  ✗ /'
     fi
   done
+}
+
+# Modell aus dem normalen Portfolio wählen (wie Hauptmenü w): Claude 1-4,
+# QuiteQue per ID/9/c/0, eigene Anbieter per Kennung qp1/or1…, oder owl:… direkt.
+# Liefert die Modell-Spec auf stdout (leer = Abbruch/Enter). Anzeige auf stderr,
+# damit der Aufrufer nur den Wert bekommt.
+_modell_waehlen() {
+  local rows=() line id st own ctx price name
+  while IFS= read -r line; do [[ -n "$line" ]] && rows+=("$line"); done < <(_modell_portfolio 2>/dev/null)
+  local prov=() pid pname pctx pmodel
+  while IFS= read -r line; do [[ -n "$line" ]] && prov+=("$line"); done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
+  local -A kennung_id=() anbieter_nr=()
+  local kn aid
+  for line in "${prov[@]}"; do
+    IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
+    aid="${pid%%-*}"
+    anbieter_nr[$aid]=$(( ${anbieter_nr[$aid]:-0} + 1 ))
+    kennung_id["${aid}${anbieter_nr[$aid]}"]="$pid"
+  done
+  {
+    echo
+    echo "Modell wählen (wie im Hauptmenü w):"
+    echo "  1) haiku   2) sonnet   3) opus   4) fable   (Claude-Abo)"
+    echo "  9) Universal owl:222   c) Sabi owl:141   0) Free-Plan owl:free"
+    if [[ "${#prov[@]}" -gt 0 ]]; then
+      echo "  --- Eigene Anbieter (API-Key/Abo) ---"
+      local prev="" nr=0
+      for line in "${prov[@]}"; do
+        IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
+        aid="${pid%%-*}"
+        if [[ "$pname" != "$prev" ]]; then echo "  · $pname"; prev="$pname"; nr=0; fi
+        nr=$((nr + 1))
+        printf '  %-5s %-34.34s %5s\n' "${aid}${nr})" "$pmodel" "$((pctx / 1000))k"
+      done
+    fi
+    if [[ "${#rows[@]}" -gt 0 ]]; then
+      echo "  --- QuiteQue (owlAPI) · Auswahl per ID ---"
+      local cells=() ctxs short
+      for line in "${rows[@]}"; do
+        IFS=$'\t' read -r id st own ctx price name <<< "$line"
+        [[ "$own" == "API" ]] && continue
+        if [[ "$ctx" -ge 1000000 ]]; then ctxs="$((ctx / 1000000))M"; else ctxs="$((ctx / 1000))k"; fi
+        short="${name%% (*}"
+        cells+=("$(printf '%4s %-23.23s %4s' "$id" "$short" "$ctxs")")
+      done
+      [[ "${#cells[@]}" -gt 0 ]] && _print_cols 36 "${cells[@]}"
+    fi
+    echo "  Auch direkt: owl:279, owl:qp-qwen4-max, sonnet …   Enter = Abbruch"
+    printf "Modell: "
+  } >&2
+  local wahl; read -r wahl || return 1
+  [[ -n "$wahl" ]] || return 1
+  case "$wahl" in
+    1) echo haiku ;;
+    2) echo sonnet ;;
+    3) echo opus ;;
+    4) echo fable ;;
+    9) echo owl:222 ;;
+    c|C) echo owl:141 ;;
+    0) echo owl:free ;;
+    [a-z][a-z][0-9]|[a-z][a-z][0-9][0-9])
+      if [[ -n "${kennung_id[$wahl]:-}" ]]; then echo "owl:${kennung_id[$wahl]}"
+      else echo "Ungültige Kennung: $wahl" >&2; return 1; fi ;;
+    owl:*) echo "$wahl" ;;
+    haiku|sonnet|opus|fable) echo "$wahl" ;;
+    *)
+      local hit=""
+      for line in "${rows[@]}"; do
+        [[ "${line%%$'\t'*}" == "$wahl" ]] && { hit="$wahl"; break; }
+      done
+      if [[ -n "$hit" ]]; then echo "owl:$hit"
+      elif [[ "$wahl" =~ ^[0-9]+$ ]]; then echo "owl:$wahl"
+      else echo "Unbekanntes Modell: $wahl" >&2; return 1; fi ;;
+  esac
 }
 
 # Prompt eines Presets im Editor bearbeiten (mehrzeilig). Liefert den Text auf stdout;
@@ -4634,8 +4713,10 @@ _favs_menu() {
 # Feste Presets (auch ohne owlAPI-Verbindung): Taste → owl-ID
 declare -gA OWL_PRESETS=( ["c"]="141" ["9"]="222" ["0"]="free" )
 
-choose_model_interactive() {
-  # owlAPI-Liste (gecacht, 3 s Timeout), ohne Presets und ohne Kleinst-Kontext
+# Modell-Portfolio als TSV: id<TAB>status<TAB>anbieter<TAB>ctx<TAB>preis<TAB>name.
+# QuiteQue-Modelle (owlAPI, gecacht) + eigene Anbieter (providers.py, nur mit Key).
+# Auch das Preset-Menü der Subagenten nutzt diese Liste (_modell_waehlen).
+_modell_portfolio() {
   local rows=() line id st own ctx price name
   while IFS= read -r line; do
     IFS=$'\t' read -r id st own ctx price name <<< "$line"
@@ -4643,22 +4724,47 @@ choose_model_interactive() {
     [[ "$ctx" -ge 64000 ]] || continue
     rows+=("$line")
   done < <(_owl_models_tsv 2>/dev/null)
-
-  # Eigene Anbieter (providers.py): Auswahl p1, p2, …; ohne erreichbare owlAPI entfällt deren Block
-  local prov=() pid pname pctx pmodel
-  while IFS= read -r line; do [[ -n "$line" ]] && prov+=("$line"); done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
-  local owl_da=1
-  [[ "${#rows[@]}" -eq 0 && "${#prov[@]}" -gt 0 ]] && owl_da=0
   # Anbieter-Modelle stehen im eigenen Block, nicht zusätzlich in der owlAPI-Liste
+  local prov=() pl keep=()
+  while IFS= read -r line; do [[ -n "$line" ]] && prov+=("$line"); done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
   if [[ "${#prov[@]}" -gt 0 ]]; then
-    local keep=() pl
     for line in "${rows[@]}"; do
       for pl in "${prov[@]}"; do [[ "${pl%%$'\t'*}" == "${line%%$'\t'*}" ]] && continue 2; done
       keep+=("$line")
     done
     rows=("${keep[@]}")
-    [[ "${#rows[@]}" -eq 0 ]] && owl_da=0
+    for pl in "${prov[@]}"; do
+      IFS=$'\t' read -r id pname ctx name <<< "$pl"
+      rows+=("$id	OK	$pname	$ctx	API	$name")
+    done
   fi
+  [[ "${#rows[@]}" -gt 0 ]] || return 1
+  printf '%s\n' "${rows[@]}"
+}
+
+choose_model_interactive() {
+  local rows=() line id st own ctx price name
+  while IFS= read -r line; do [[ -n "$line" ]] && rows+=("$line"); done < <(_modell_portfolio 2>/dev/null)
+  # Eigene Anbieter: Kennung qp1, or1, … je Modell; Zuordnung Kennung → owl-ID
+  local prov=() pid pname pctx pmodel
+  while IFS= read -r line; do [[ -n "$line" ]] && prov+=("$line"); done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
+  local -A kennung_id=()
+  local -A anbieter_nr=()
+  local kn aid
+  for line in "${prov[@]}"; do
+    IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
+    # Präfix aus der Modell-ID (qp-…, or-…); Nummer je Anbieter in Listenreihenfolge
+    aid="${pid%%-*}"
+    anbieter_nr[$aid]=$(( ${anbieter_nr[$aid]:-0} + 1 ))
+    kn="${aid}${anbieter_nr[$aid]}"
+    kennung_id[$kn]="$pid"
+  done
+  # owlAPI-Block nur zeigen, wenn es Nicht-Anbieter-Modelle gibt (QuiteQue/direkt)
+  local owl_da=0
+  for line in "${rows[@]}"; do
+    IFS=$'\t' read -r id st own ctx price name <<< "$line"
+    [[ "$own" == "API" ]] || { owl_da=1; break; }
+  done
 
   local show_more=0
   while true; do
@@ -4667,12 +4773,17 @@ choose_model_interactive() {
     echo "  --- Claude Code mit Claude-Abo ---"
     _print_cols 38 "1) haiku   Haiku 5.5" "2) sonnet  Sonnet 5.5 1M" "3) opus    Opus 5.5 1M" "4) fable   Fable 5.1"
     if [[ "${#prov[@]}" -gt 0 ]]; then
-      echo "  --- Eigene Anbieter (API-Key) ---"
-      local pi=1
+      echo "  --- Eigene Anbieter (API-Key/Abo) · Auswahl per Kennung (qp1, or1, …) ---"
+      local prev_anbieter="" aid2="" nr2=0
       for line in "${prov[@]}"; do
         IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
-        printf '  %-4s %-34.34s %5s  %s\n' "p$pi)" "$pmodel" "$((pctx / 1000))k" "$pname"
-        pi=$((pi + 1))
+        aid2="${pid%%-*}"
+        if [[ "$pname" != "$prev_anbieter" ]]; then
+          echo "  · $pname"
+          prev_anbieter="$pname"; nr2=0
+        fi
+        nr2=$((nr2 + 1))
+        printf '  %-5s %-34.34s %5s\n' "${aid2}${nr2})" "$pmodel" "$((pctx / 1000))k"
       done
     fi
     echo "  k) Anbieter/API-Keys einrichten   r) Modelle je Rolle (Agent · Subagent · Telegram-Bot)"
@@ -4708,6 +4819,7 @@ choose_model_interactive() {
         cells=()
         for line in "${rows[@]}"; do
           IFS=$'\t' read -r id st own ctx price name <<< "$line"
+          [[ "$own" == "API" ]] && continue   # Anbieter-Modelle stehen im eigenen Block oben
           case "$own" in
             openrouter) grp="OpenRouter" ;; alibaba) grp="Alibaba (API-Key)" ;; qwenplan) grp="Qwen-Plan (Abo)" ;; xai) grp="xAI" ;;
             deepseek) grp="DeepSeek" ;; claude|anthropic) grp="Claude" ;;
@@ -4734,9 +4846,9 @@ choose_model_interactive() {
     fi
     local dflt=9; [[ "$owl_da" -eq 1 ]] || dflt=2
     if [[ "$owl_da" -eq 1 ]]; then
-      printf "Auswahl [1-4, 9, c, 0, p<Nr>, owl-ID, k, m, o, r, s, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-4, 9, c, 0, qp1/or1…, owl-ID, k, m, o, r, s, Enter=%s]: " "$dflt"
     else
-      printf "Auswahl [1-4, p<Nr>, k, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-4, qp1/or1…, k, Enter=%s]: " "$dflt"
     fi
     local choice; read -r choice
     choice="${choice:-$dflt}"
@@ -4753,7 +4865,13 @@ choose_model_interactive() {
         choose_model_interactive; return ;;
       r|R) _rollen_menu; continue ;;
       s|S) _favs_menu "${rows[@]}"; continue ;;
+      [a-z][a-z][0-9]|[a-z][a-z][0-9][0-9])
+        if [[ -n "${kennung_id[$choice]:-}" ]]; then
+          CLAU_MODEL="owl:${kennung_id[$choice]}"; break
+        fi
+        echo "Ungültige Kennung: $choice" ;;
       p[1-9]|p[1-9][0-9])
+        # Alte Schreibweise p1, p2, … geht weiter (Position in der Anbieter-Liste)
         local pn="${choice#p}"
         if [[ "$pn" -le "${#prov[@]}" ]]; then
           line="${prov[$((pn - 1))]}"; CLAU_MODEL="owl:${line%%$'\t'*}"; break

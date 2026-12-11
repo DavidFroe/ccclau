@@ -205,8 +205,10 @@ stand nie in der `.clau.conf` und wird deshalb beim ersten interaktiven Start ei
 
 ChatGPT- und Gemini-Abos werden nicht unterstützt, nur deren API-Keys.
 
-- **Wechseln:** `clau` → `w` → `2` (Sonnet) bzw. `p1`, `p2`, … (eigene Anbieter). Eine laufende Session
-  wechselt das Modell beim nächsten Start (Session wählen → `w`).
+- **Wechseln:** `clau` → `w` → `2` (Sonnet) bzw. Kennung des Anbieters: `qp1`, `qp2`, … (Qwen-Plan),
+  `or1`, … (OpenRouter), `oa1`, … (OpenAI), `gg1`, … (Gemini), `al1`, … (Alibaba) — Präfix + Nummer
+  je Anbieter, gruppiert nach Anbieter im Menü. Die alte Schreibweise `p1`, `p2`, … (Position in der
+  Anbieter-Liste) geht weiter. Eine laufende Session wechselt das Modell beim nächsten Start (Session wählen → `w`).
 - **Keys** liegen in `~/.config/clau/providers.json` (chmod 600). An fremde Anbieter schickt der Proxy
   nur den Key, keine Benutzer- oder Projekt-Header.
 
@@ -1162,6 +1164,8 @@ Menüs und Meldungen von clau und nano gibt es in 16 Sprachen (en, de, es, fr, p
 - Preset bearbeiten: Menü `s` → 5 → **Nummer des Presets**. Dann je Feld eine Zahl: 1 Harness, 2 Modell, 3 Denktiefe, 4 Info, 5 nur lesen, 6 Prompt (Editor, mehrzeilig), `d` löschen. `-` löscht einen Wert. Neue Presets: `n` (Name, Harness und Modell sind Pflicht, der Rest folgt im selben Menü).
 - Was wo wirkt: **Denktiefe** nur beim Harness `claude` (`pi_sub_mcp` kennt das Feld nicht), **nur lesen** nur bei `pi` (dort als `--tools` erzwungen). Das Menü zeigt den Hinweis am jeweiligen Feld; die Liste zeigt `[Prompt]` und `[nur lesen]` nur, wenn sie wirken.
 - Presets einem Plugin zuweisen: Menü `s` → 5 → `z` — erst das Plugin wählen (nur solche mit Feld `…_SUB_PRESETS`), dann die Presets per Nummer ankreuzen. Wirkt bei der nächsten Sitzung.
+- Modell im Preset-Menü: Feld 2 öffnet das normale Portfolio (wie Hauptmenü `w`): Claude 1–4, QuiteQue per ID/9/c/0, eigene Anbieter per Kennung (`qp1`, `qp3`, …), oder `owl:…` direkt.
+- Plugin-Rollen als Presets: Aktiviert man ein Plugin mit Rollen (z. B. kicad: Tester, Simulant, Prüfer …), werden fehlende Rollen als Presets `<plugin>-<rolle>` übernommen und dem Plugin zugewiesen. Vorhandene Presets bleiben unverändert — danach im Preset-Menü persistent umkonfigurierbar (Harness, Modell, Denktiefe, Prompt). Auch per Hand: `clau --rollen plugin-rollen-import <plugin>`.
 
 ## Plugins: Menü `g`
 
