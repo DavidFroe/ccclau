@@ -700,15 +700,26 @@ def pi_sub_server(plugin):
 
 
 def spawn_server(plugin):
-    """MCP-Eintrag clau-spawn mit den Claude-Code-Presets des Plugins, sonst None."""
-    ccs = [p for p in sub_presets(plugin) if p.get("harness") == "claude"]
-    if not ccs:
+    """MCP-Eintrag clau-spawn mit allen Presets des Plugins (pi und claude — spawn.starten
+    startet beide, der Harness im Preset entscheidet intern)."""
+    alle = sub_presets(plugin)
+    if not alle:
         return None
-    presets = {p["name"]: {k: p[k] for k in ("modell", "effort", "info", "prompt") if p.get(k)} for p in ccs}
+    presets = {p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen") if p.get(k)} for p in alle}
+    env = {"CLAU_SPAWN_PRESETS_JSON": json.dumps(presets, ensure_ascii=False),
+           "CLAU_QQ_USER": _global("CLAU_QQ_USER", "ccclau"), "OWL_BASE_URL": _global("OWL_BASE_URL"),
+           "PATH": os.environ.get("PATH", ""), "HOME": os.path.expanduser("~")}
+    # pi-Presets laufen über spawn.starten als pi-Prozess: Binary und Konfig mitgeben
+    if any(p.get("harness") == "pi" for p in alle):
+        pi_home = os.environ.get("CLAU_PI_HOME") or os.path.join(
+            os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"), "clau", "pi")
+        env["CLAU_PI_HOME"] = pi_home
+        for cand in (os.environ.get("CLAU_PI_BIN"), os.path.join(pi_home, "install", "pi", "pi"), shutil.which("pi")):
+            if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+                env["CLAU_PI_BIN"] = cand
+                break
     return {"type": "stdio", "command": sys.executable, "args": [os.path.join(CLAU_DIR, "clau_spawn_mcp.py")],
-            "env": {"CLAU_SPAWN_PRESETS_JSON": json.dumps(presets, ensure_ascii=False),
-                    "CLAU_QQ_USER": _global("CLAU_QQ_USER", "ccclau"), "OWL_BASE_URL": _global("OWL_BASE_URL"),
-                    "PATH": os.environ.get("PATH", ""), "HOME": os.path.expanduser("~")}}
+            "env": env}
 
 
 def mcp_server_bauen(plugin, sid):
