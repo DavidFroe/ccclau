@@ -96,11 +96,20 @@ class Job:
     def __init__(self, jid, auftrag, nur_lesen, gross=False, preset=""):
         self.id, self.auftrag, self.nur_lesen = jid, auftrag, nur_lesen or preset in NUR_LESEN
         self.rolle_prompt = PROMPTS.get(preset, "") if preset else ""
-        self.modell = GROSS if (gross and GROSS) else MODEL
-        self.label = GROSS_LABEL if (gross and GROSS) else LABEL
         if preset in PRESETS:
+            # Preset-Vorgabe: Modell kommt immer aus dem Preset, gross wird ignoriert
             self.modell = PRESETS[preset]["model"]
             self.label = "%s (%s)" % (preset, PRESETS[preset].get("label", self.modell))
+        elif PRESETS:
+            # Presets angelegt, aber keiner gewählt: erstes Preset statt Standard/gross
+            n = next(iter(PRESETS))
+            self.modell = PRESETS[n]["model"]
+            self.label = "%s (%s)" % (n, PRESETS[n].get("label", self.modell))
+            self.rolle_prompt = PROMPTS.get(n, "")
+            self.nur_lesen = self.nur_lesen or n in NUR_LESEN
+        else:
+            self.modell = GROSS if (gross and GROSS) else MODEL
+            self.label = GROSS_LABEL if (gross and GROSS) else LABEL
         self.status, self.rc, self.t0, self.t1, self.out = "wartet", None, None, None, ""
         self.done = threading.Event()
         self.logname = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{jid}.log"

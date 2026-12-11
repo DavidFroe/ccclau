@@ -7673,6 +7673,19 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   # Modelle je Rolle: Standard für Arbeiter, wenn weder -m/--effort noch die Vorlage etwas sagen
   [[ -n "$model" ]] || model="$(_rolle subagent modell)"
   [[ -n "$effort" ]] || effort="$(_rolle subagent effort)"
+  # Preset-Vorgabe (dieser Rechner): sind Subagenten-Presets angelegt, darf ein Arbeiter
+  # nur ein Modell daraus nutzen — egal ob -m, Vorlage oder Rollen-Standard es sagt.
+  local _erlaubt; _erlaubt="$(python3 "$CLAU_DIR/rollen.py" preset-modelle 2>/dev/null)"
+  if [[ -n "$_erlaubt" ]]; then
+    local _norm="$model"
+    [[ "$_norm" == owl:* ]] || _norm="owl:$_norm"
+    if ! grep -qxF -- "$_norm" <<< "$_erlaubt" && ! grep -qxF -- "$model" <<< "$_erlaubt"; then
+      echo "--spawn: Modell '$model' ist nicht in den Subagenten-Presets dieses Rechners." >&2
+      echo "Erlaubt (Menü s → 5 zum Ändern):" >&2
+      sed 's/^/  /' <<< "$_erlaubt" >&2
+      return 1
+    fi
+  fi
   [[ -z "$model" ]] || normalize_model_name "$model"
   local mdl="${CLI_MODEL_OVERRIDE:-}"
   # Ordner-Vertrauensfrage von Claude Code vorab bestätigen (sonst wartet die Sitzung auf einen Tastendruck)

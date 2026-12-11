@@ -450,6 +450,20 @@ def main(argv):
         for p in presets():
             print(p["name"])
         return 0
+    if argv[0] == "preset-modelle":
+        # Erlaubte Arbeiter-Modelle (nur claude-Presets — pi läuft nicht über --spawn),
+        # normalisiert auf owl:… bzw. Abo-Kurzname; Zeile je Modell, ohne Duplikate.
+        seen = []
+        for p in presets():
+            if p.get("harness") != "claude":
+                continue
+            m = p["modell"]
+            if m not in ("haiku", "sonnet", "opus", "fable") and not m.startswith("owl:"):
+                m = "owl:" + m
+            if m not in seen:
+                seen.append(m)
+        print("\n".join(seen))
+        return 0
     if argv[0] == "preset-prompt" and len(argv) == 2:
         p = preset(argv[1]) or {}
         sys.stdout.write(p.get("prompt") or "")

@@ -174,7 +174,9 @@ class Unteragenten(Basis):
         self.assertIn("Rechne sauber.", out)
         self.assertIn("read,bash,edit,write", out)
         out = self._pi(None)
-        self.assertNotIn("Deine Rolle", out)                        # ohne Rolle kein Rollen-Prompt
+        # Preset-Vorgabe: ohne Angabe nimmt er das erste Preset (pruefer) samt Rolle
+        self.assertIn("Nur lesen.", out)
+        self.assertIn("owl/270", out)
 
     def test_spawn_prompt_gehoert_zum_preset(self):
         # clau_spawn_mcp.py liest beim Import stdin (Server-Schleife): nur den Teil davor laden
