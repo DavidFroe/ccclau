@@ -253,7 +253,7 @@ clau — mario  [owl:120, Harness: claude]
    s) Weitere Sessions …           (alle hier / alle auf dem System / laufende)
    w) Modell wechseln
    i) Markdown importieren         (neue Session aus Datei)
-   f) Fernsteuerung …              (Telegram/Handy, API)
+   f) Frontend …                   (Telegram-Bot: Nutzer, Modell, Freischalten)
    e) Einstellungen …              (Harness, Bot, Team, Update)
 ```
 
@@ -793,6 +793,12 @@ Einträge. In `SOUL.md` entsteht daraus ein Marker-Block `<!-- clau-faehigkeiten
 `<!-- clau-faehigkeiten:ende -->` mit `## Meine Fähigkeiten` und den `persona.md`-Texten der aktiven
 Plugins (ohne aktive Plugins: „Zurzeit sind keine Zusatzfähigkeiten aktiv …"); die Härtung bleibt
 danach zuletzt.
+
+**Bot-Modell:** Hauptmenü `f` (Frontend) → 7 öffnet das normale Modell-Portfolio. Der Bot spricht
+QuiteQue direkt (`providers.custom.api_base`) — gültig sind QuiteQue-IDs (`281`, `279`, `222`,
+`owl:<ID>`); Claude-Abo-Modelle (`sonnet` …) und Anbieter-Modelle (`owl:qp-…`) lehnt das Menü mit
+Hinweis ab. Gespeichert wird in `rollen.json` (Rolle `nanobot`, Feld `modell`); wirkt nach
+Neustart des Bots (Menüpunkt 2). `CLAU_FRONT_MODELL` in der Umgebung geht vor.
 
 **Keine Selbstständigkeit:** `starten` fährt die Instanz über `front_start.py` hoch, das vor dem
 Start bestimmte Werkzeuge auf `enabled=False` setzt, damit der nanobot nichts eigenständig startet —

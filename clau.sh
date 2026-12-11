@@ -9022,7 +9022,7 @@ interactive_start() {
     p|P) choose_panel; interactive_start ;;
     i|I) _menu_run choose_import_md_interactive; interactive_start ;;
     t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
-    f|F) choose_bot_menu; interactive_start ;;   # Fernsteuerung = der Telegram-Bot (nanobot)
+    f|F) choose_bot_menu; interactive_start ;;   # Frontend = der Telegram-Bot (nanobot)
     k|K) choose_endpoint_menu; interactive_start ;;
     e|E) choose_settings_menu; interactive_start ;;
     d|D) _daemon_restart; interactive_start ;;
@@ -9108,7 +9108,7 @@ choose_bot_menu() {
   local fi="$CLAU_DIR/front_instanz.py" c n
   while true; do
     echo
-    echo "Telegram-Bot (nanobot, einer pro clau — antwortet nur erlaubten Telegram-Nutzern)"
+    echo "Frontend (Telegram-Bot nanobot, einer pro clau — antwortet nur erlaubten Telegram-Nutzern)"
     python3 "$fi" status 2>/dev/null
     echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
     echo "  2) Starten / Stoppen"
@@ -9120,14 +9120,40 @@ choose_bot_menu() {
     fi
     echo "  5) Gruppen: nur bei @Erwähnung ↔ auf alle Nachrichten antworten"
     echo "  6) Token löschen"
+    echo "  7) Modell des Bots             (aktuell: $(python3 "$CLAU_DIR/rollen.py" wert nanobot modell 2>/dev/null || true)${CLAU_FRONT_MODELL:+, Umgebung: $CLAU_FRONT_MODELL})"
     echo "  0) Zurück"
-    printf "Auswahl [0-6]: "
+    printf "Auswahl [0-7]: "
     read -r c
     n="$(python3 "$fi" namen 2>/dev/null | head -1)"
     case "$c" in
       1) python3 "$fi" einrichten || true ;;
       2) python3 "$fi" umschalten || true ;;
       3) if [[ -n "$n" ]]; then _tg_nutzer_menu "bot:$n"; else echo "Erst 1) einrichten."; fi ;;
+      7) local _m
+         _m="$(_modell_waehlen)" || continue
+         if [[ -n "$_m" ]]; then
+           # Der Bot spricht QuiteQue direkt (providers.custom.api_base) — Anbieter-Modelle
+           # (owl:qp-…, owl:or-…) und Claude-Abo-Modelle erreicht er dort nicht.
+           case "$_m" in
+             haiku|sonnet|opus|fable)
+               echo "✗ $_m ist ein Claude-Abo-Modell — der Bot spricht QuiteQue direkt, nicht das Abo."
+               echo "  Nimm eine QuiteQue-ID (z. B. 281, 279, 222) oder owl:<ID>." ;;
+             owl:*)
+               local _id="${_m#owl:}"
+               if python3 -c "
+import sys; sys.path.insert(0, '$CLAU_DIR')
+import backends
+e = backends.load().get('$_id') or {}
+sys.exit(0 if e.get('extern') else 1)" 2>/dev/null; then
+                 echo "✗ $_m läuft über einen eigenen Anbieter — der Bot spricht QuiteQue direkt."
+                 echo "  Nimm die QuiteQue-ID des Modells (z. B. 278 statt owl:qp-deepseek-v4.1-flash)."
+               else
+                 python3 "$CLAU_DIR/rollen.py" setze nanobot "modell=$_m" >/dev/null && echo "✅ gespeichert: $_m (wirkt nach Neustart des Bots: 2)"
+               fi ;;
+             *)
+               python3 "$CLAU_DIR/rollen.py" setze nanobot "modell=$_m" >/dev/null && echo "✅ gespeichert: $_m (wirkt nach Neustart des Bots: 2)" ;;
+           esac
+         fi ;;
       4) [[ -n "$n" ]] || { echo "Erst 1) einrichten."; continue; }
          if _koppeln_scharf; then
            if ask_yes_no "Freischalten ist scharf. Jetzt abschalten?"; then

@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "Keuze [%s]: ",
   "clau.menu.main.quit": "   q) Afsluiten",
   "clau.menu.main.reboot": "   reboot) Deze computer herstarten       (direct, zonder bevestiging)",
-  "clau.menu.main.remote_menu": "   f) Afstandsbediening …              (Telegram/telefoon, API)",
+  "clau.menu.main.remote_menu": "   f) Frontend …                   (Telegram-bot: gebruikers, model, koppelen)",
   "clau.menu.main.settings": "   e) Instellingen …              (harness, bot, team, update)",
   "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.menu.main.switch_backend": "   h) Harness wisselen             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

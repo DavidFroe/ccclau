@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "Вибір [%s]: ",
   "clau.menu.main.quit": "   q) Вийти",
   "clau.menu.main.reboot": "   reboot) Перезавантажити цей комп'ютер       (негайно, без підтвердження)",
-  "clau.menu.main.remote_menu": "   f) Віддалене керування …              (Telegram/телефон, API)",
+  "clau.menu.main.remote_menu": "   f) Фронтенд …                   (Telegram-бот: користувачі, модель, сполучення)",
   "clau.menu.main.settings": "   e) Налаштування …              (harness, бот, команда, оновлення)",
   "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.menu.main.switch_backend": "   h) Змінити harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

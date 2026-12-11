@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "選択 [%s]: ",
   "clau.menu.main.quit": "   q) 終了",
   "clau.menu.main.reboot": "   reboot) このマシンを再起動       (即座に、確認なし)",
-  "clau.menu.main.remote_menu": "   f) リモート制御 …              (Telegram/電話、API)",
+  "clau.menu.main.remote_menu": "   f) フロントエンド …             (Telegramボット: ユーザー、モデル、ペアリング)",
   "clau.menu.main.settings": "   e) 設定 …              (ハネス、ボット、チーム、更新)",
   "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.menu.main.switch_backend": "   h) ハネスを変更             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

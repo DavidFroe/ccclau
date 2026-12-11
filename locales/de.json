@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "Auswahl [%s]: ",
   "clau.menu.main.quit": "   q) Beenden",
   "clau.menu.main.reboot": "   reboot) Rechner neu starten       (sofort, ohne Rückfrage)",
-  "clau.menu.main.remote_menu": "   f) Fernsteuerung …              (Telegram/Handy, API)",
+  "clau.menu.main.remote_menu": "   f) Frontend …                   (Telegram-Bot: Nutzer, Modell, Freischalten)",
   "clau.menu.main.settings": "   e) Einstellungen …              (Harness, Bot, Team, Update)",
   "clau.menu.main.subagents": "   s) Subagenten                   (Modell, Denktiefe, Presets, laufende)",
   "clau.menu.main.switch_backend": "   h) Harness wechseln             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

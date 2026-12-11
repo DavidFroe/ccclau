@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "चुनें [%s]: ",
   "clau.menu.main.quit": "   q) बाहर जाएँ",
   "clau.menu.main.reboot": "   reboot) यह मशीन रीबूट करें       (तुरंत, पुष्टि के बिना)",
-  "clau.menu.main.remote_menu": "   f) रिमोट नियंत्रण …              (Telegram/फ़ोन, API)",
+  "clau.menu.main.remote_menu": "   f) फ्रंटएंड …                   (Telegram बॉट: उपयोगकर्ता, मॉडल, पेयरिंग)",
   "clau.menu.main.settings": "   e) सेटिंग्स …              (हार्नेस, बॉट, टीम, अपडेट)",
   "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.menu.main.switch_backend": "   h) हार्नेस बदलें             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

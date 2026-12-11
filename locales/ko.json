@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "선택 [%s]: ",
   "clau.menu.main.quit": "   q) 종료",
   "clau.menu.main.reboot": "   reboot) 이 컴퓨터 재시작       (즉시, 확인 없이)",
-  "clau.menu.main.remote_menu": "   f) 원격 제어 …              (Telegram/전화, API)",
+  "clau.menu.main.remote_menu": "   f) 프론트엔드 …                 (텔레그램 봇: 사용자, 모델, 페어링)",
   "clau.menu.main.settings": "   e) 설정 …              (하네스, 봇, 팀, 업데이트)",
   "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.menu.main.switch_backend": "   h) 하네스 변경             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

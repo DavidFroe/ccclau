@@ -16,7 +16,7 @@
   "clau.menu.main.prompt": "Wybór [%s]: ",
   "clau.menu.main.quit": "   q) Wyjdź",
   "clau.menu.main.reboot": "   reboot) Uruchom ponownie ten komputer       (natychmiast, bez potwierdzenia)",
-  "clau.menu.main.remote_menu": "   f) Zdalne sterowanie …              (Telegram/telefon, API)",
+  "clau.menu.main.remote_menu": "   f) Frontend …                   (bot Telegram: użytkownicy, model, parowanie)",
   "clau.menu.main.settings": "   e) Ustawienia …              (harness, bot, zespół, aktualizacja)",
   "clau.menu.main.subagents": "   s) Subagents                    (model, effort, presets, running)",
   "clau.menu.main.switch_backend": "   h) Zmień harness             (%s: Claude Code / {NANO} / opencode / atomic / pi)",
