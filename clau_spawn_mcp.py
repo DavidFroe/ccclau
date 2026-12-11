@@ -162,13 +162,19 @@ def _pi_starten(preset, p, a):
     """pi-Preset über denselben Weg wie pi_sub: schlanker pi-Prozess, synchron mit Bericht.
     Vereinheitlicht: der Hauptagent nutzt immer spawn.starten, der Harness im Preset entscheidet."""
     import atomic_setup
-    marg = atomic_setup.model_arg(p["modell"])
     bin_pi = os.environ.get("CLAU_PI_BIN") or "pi"
     if not os.environ.get("PI_CODING_AGENT_DIR"):
         os.environ["PI_CODING_AGENT_DIR"] = os.path.join(
             os.environ.get("CLAU_PI_HOME") or os.path.join(
                 os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"),
                 "clau", "pi"), "agent")
+    # pi-Konfiguration nachziehen (Anbieter-Modelle kommen erst mit sync in models.json)
+    try:
+        atomic_setup.AGENT_DIR = os.environ["PI_CODING_AGENT_DIR"]
+        atomic_setup.sync()
+    except Exception:
+        pass
+    marg = atomic_setup.model_arg(p["modell"])
     tools = "read,bash,grep,find,ls" if (a.get("nur_lesen") or p.get("nur_lesen")) else "read,bash,edit,write,grep,find,ls"
     sys_add = ("Du bist ein Unteragent und erledigst genau den übergebenen Auftrag im Arbeitsordner. Keine Rückfragen: "
                "bei Unklarheit die vernünftigste Annahme treffen. Ändere nur Dateien, die zum Auftrag gehören. "
