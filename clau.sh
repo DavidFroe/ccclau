@@ -9132,27 +9132,13 @@ choose_bot_menu() {
       7) local _m
          _m="$(_modell_waehlen)" || continue
          if [[ -n "$_m" ]]; then
-           # Der Bot spricht QuiteQue direkt (providers.custom.api_base) — Anbieter-Modelle
-           # (owl:qp-…, owl:or-…) und Claude-Abo-Modelle erreicht er dort nicht.
-           case "$_m" in
-             haiku|sonnet|opus|fable)
-               echo "✗ $_m ist ein Claude-Abo-Modell — der Bot spricht QuiteQue direkt, nicht das Abo."
-               echo "  Nimm eine QuiteQue-ID (z. B. 281, 279, 222) oder owl:<ID>." ;;
-             owl:*)
-               local _id="${_m#owl:}"
-               if python3 -c "
-import sys; sys.path.insert(0, '$CLAU_DIR')
-import backends
-e = backends.load().get('$_id') or {}
-sys.exit(0 if e.get('extern') else 1)" 2>/dev/null; then
-                 echo "✗ $_m läuft über einen eigenen Anbieter — der Bot spricht QuiteQue direkt."
-                 echo "  Nimm die QuiteQue-ID des Modells (z. B. 278 statt owl:qp-deepseek-v4.1-flash)."
-               else
-                 python3 "$CLAU_DIR/rollen.py" setze nanobot "modell=$_m" >/dev/null && echo "✅ gespeichert: $_m (wirkt nach Neustart des Bots: 2)"
-               fi ;;
-             *)
-               python3 "$CLAU_DIR/rollen.py" setze nanobot "modell=$_m" >/dev/null && echo "✅ gespeichert: $_m (wirkt nach Neustart des Bots: 2)" ;;
-           esac
+           if python3 "$CLAU_DIR/rollen.py" setze nanobot "modell=$_m" >/dev/null; then
+             echo "✅ gespeichert: $_m (wirkt nach Neustart des Bots: 2)"
+             case "$_m" in
+               haiku|sonnet|opus|fable) echo "   Claude-Abo: braucht eine Anmeldung (claude auth login)." ;;
+               owl:qp-*|owl:or-*|owl:oa-*|owl:gg-*|owl:al-*) echo "   Anbieter-Modell: läuft über einen lokalen owl-Proxy wie die Sitzungen." ;;
+             esac
+           fi
          fi ;;
       4) [[ -n "$n" ]] || { echo "Erst 1) einrichten."; continue; }
          if _koppeln_scharf; then

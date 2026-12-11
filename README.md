@@ -794,11 +794,17 @@ Einträge. In `SOUL.md` entsteht daraus ein Marker-Block `<!-- clau-faehigkeiten
 Plugins (ohne aktive Plugins: „Zurzeit sind keine Zusatzfähigkeiten aktiv …"); die Härtung bleibt
 danach zuletzt.
 
-**Bot-Modell:** Hauptmenü `f` (Frontend) → 7 öffnet das normale Modell-Portfolio. Der Bot spricht
-QuiteQue direkt (`providers.custom.api_base`) — gültig sind QuiteQue-IDs (`281`, `279`, `222`,
-`owl:<ID>`); Claude-Abo-Modelle (`sonnet` …) und Anbieter-Modelle (`owl:qp-…`) lehnt das Menü mit
-Hinweis ab. Gespeichert wird in `rollen.json` (Rolle `nanobot`, Feld `modell`); wirkt nach
-Neustart des Bots (Menüpunkt 2). `CLAU_FRONT_MODELL` in der Umgebung geht vor.
+**Bot-Modell:** Hauptmenü `f` (Frontend) → 7 öffnet das normale Modell-Portfolio — konform mit
+Sitzungen und Subagenten. Drei Wege, je nach Modell (`front_instanz._modell_eintragen`):
+- **QuiteQue** (`281`, `279`, `owl:<ID>`): direkt über `providers.custom`, wie bisher.
+- **Anbieter** (`owl:qp-…`, `owl:or-…`): ein lokaler owl-Proxy wird mit dem Bot gestartet
+  (Anthropic→OpenAI, gleiche Routes/Keys wie die Sitzungen); nanobot spricht ihn über
+  `providers.botproxy` mit `api.supported_apis=[anthropic_messages]`. Stopp beendet den Proxy.
+- **Claude-Abo** (`sonnet`, `opus`, `haiku`, `fable`): direkt gegen die Anthropic-API mit dem
+  OAuth-Token aus `~/.claude/.credentials.json` (`claude auth login` nötig); Header
+  `Authorization: Bearer` + `anthropic-beta: oauth-2025-04-20`.
+Gespeichert wird in `rollen.json` (Rolle `nanobot`, Feld `modell`); wirkt nach Neustart des Bots
+(Menüpunkt 2). `CLAU_FRONT_MODELL` in der Umgebung geht vor.
 
 **Keine Selbstständigkeit:** `starten` fährt die Instanz über `front_start.py` hoch, das vor dem
 Start bestimmte Werkzeuge auf `enabled=False` setzt, damit der nanobot nichts eigenständig startet —

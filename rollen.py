@@ -122,7 +122,15 @@ def setzen(rolle, paare):
         if fehler:
             raise ValueError(fehler)
         if rolle == "nanobot" and feld == "modell" and v.startswith("owl:"):
-            v = v[4:]          # der Bot spricht QuiteQue direkt an: nur die ID
+            # QuiteQue-IDs ohne Präfix (Bot spricht QQ direkt); Anbieter-Modelle
+            # (qp-…, or-…) behalten owl: — front_instanz startet dafür einen Proxy.
+            try:
+                import backends
+                extern = (backends.load().get(v[4:]) or {}).get("extern")
+            except Exception:
+                extern = None
+            if not extern:
+                v = v[4:]
         if v:
             r[feld] = v
         else:

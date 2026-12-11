@@ -325,6 +325,169 @@ def persona_nachziehen(home):
     return True
 
 
+def bot_modell():
+    """Modell des Bots: CLAU_FRONT_MODELL > rollen.json (nanobot) > 222.
+    Wie in den Sitzungen: QuiteQue-ID, owl:<ID>, Anbieter (owl:qp-…) oder Claude-Abo (sonnet …)."""
+    return os.environ.get("CLAU_FRONT_MODELL") or rollen.wert("nanobot", "modell") or "222"
+
+
+def _modell_art(m):
+    """(art, id) eines Bot-Modells: qq (QuiteQue/direkt), anbieter (providers.py), abo (Claude)."""
+    mid = m[4:] if m.startswith("owl:") else m
+    if mid in ("haiku", "sonnet", "opus", "fable") or mid.startswith("claude-"):
+        return "abo", mid
+    try:
+        import backends
+        e = backends.load().get(mid) or {}
+        if e.get("extern"):
+            return "anbieter", mid
+    except Exception:
+        pass
+    return "qq", mid
+
+
+# Voller Modellname fürs Claude-Abo (wie claude_cli_model in clau.sh, ohne [1m]-Suffix)
+ABO_MODELLE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5",
+               "opus": "claude-opus-5-5", "fable": "claude-fable-5-1"}
+
+
+def _abo_oauth_token():
+    """OAuth-Token des Claude-Abos aus ~/.claude/.credentials.json (von claude auth login).
+    Leer, wenn nicht angemeldet. Token wird nie ausgegeben."""
+    pfad = os.path.join(os.path.expanduser("~"), ".claude", ".credentials.json")
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            d = json.load(f)
+        return (d.get("claudeAiOauth") or {}).get("accessToken") or ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _bot_proxy_starten(m):
+    """owl-Proxy für den Bot (Anbieter-Modelle): übersetzt Anthropic→OpenAI wie in den Sitzungen.
+    Liefert (proc, port) oder (None, None)."""
+    import socket
+    script = os.path.join(REPO, "owl_proxy.py")
+    if not os.path.isfile(script):
+        return None, None
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    art, mid = _modell_art(m)
+    base = qq_adresse()
+    env = dict(os.environ)
+    env.update({
+        "OWL_PROXY_PORT": str(port),
+        "OWL_MODEL": mid,
+        "OWL_BASE_URL": (base or "http://127.0.0.1:1") + "/v1",
+        "OWL_PROXY_USER": qq_zugang()[1],
+        "OWL_PROXY_TIMEOUT": os.environ.get("CLAU_OWL_TIMEOUT", "1800"),
+        "OWL_REG_CWD": instanz_ordner(der_bot()),
+    })
+    logdir = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~") + "/.cache"),
+                          "clau", "front", "proxy")
+    os.makedirs(logdir, exist_ok=True)
+    log = open(os.path.join(logdir, "bot-%d.log" % port), "w")
+    try:
+        proc = subprocess.Popen(["python3", script, str(port)],
+                                env=env, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    except OSError:
+        log.close()
+        return None, None
+    # health abwarten (max. 5 s), sonst weiß der Bot nicht, ob der Proxy lebt
+    import urllib.request
+    for _ in range(50):
+        try:
+            urllib.request.urlopen("http://127.0.0.1:%d/health" % port, timeout=0.5).close()
+            return proc, port
+        except Exception:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
+    proc.terminate()
+    log.close()
+    return None, None
+
+
+def _bot_proxy_stoppen(home):
+    meta = meta_lesen(home)
+    pid = meta.get("proxy_pid")
+    if pid:
+        try:
+            os.kill(int(pid), 15)
+        except (OSError, ValueError):
+            pass
+        meta.pop("proxy_pid", None)
+        meta.pop("proxy_port", None)
+        meta_schreiben(home, meta)
+
+
+def _modell_eintragen(cfg, home):
+    """Modell des Bots in modelPresets/providers eintragen — konform mit Sitzungen/Subagenten:
+    QuiteQue-IDs direkt, Anbieter-Modelle (owl:qp-…) über einen lokalen owl-Proxy,
+    Claude-Abo direkt gegen die Anthropic-API mit dem OAuth-Token des Abos."""
+    m = bot_modell()
+    art, mid = _modell_art(m)
+    preset = (cfg.get("modelPresets") or {}).get("qq") or {}
+    preset.setdefault("supports_images", rollen.wert("nanobot", "bilder") == "ja")
+    preset.setdefault("context_window_tokens", 94000)
+    preset.setdefault("max_tokens", 8192)
+    preset.setdefault("temperature", 0.4)
+    preset.pop("api", None)
+    _bot_proxy_stoppen(home)
+    providers = cfg.setdefault("providers", {})
+    providers.pop("botproxy", None)
+    providers.pop("anthropic", None)
+    if art == "qq":
+        preset["model"] = mid
+        preset["provider"] = "custom"
+    elif art == "abo":
+        tok = _abo_oauth_token()
+        if not tok:
+            print("Hinweis: Claude-Abo nicht angemeldet (claude auth login) — Bot nutzt weiter %s."
+                  % preset.get("model", "?"), file=sys.stderr)
+            return
+        providers["anthropic"] = {
+            "api_key": "abo-oauth",
+            "extra_headers": {
+                "Authorization": "Bearer " + tok,
+                "anthropic-beta": "oauth-2025-04-20",
+            },
+        }
+        preset["model"] = ABO_MODELLE.get(mid, mid)
+        preset["provider"] = "anthropic"
+        preset["context_window_tokens"] = 200000
+    else:
+        proc, port = _bot_proxy_starten(m)
+        if proc is None:
+            print("Hinweis: owl-Proxy für %s ließ sich nicht starten — Bot nutzt weiter %s."
+                  % (m, preset.get("model", "?")), file=sys.stderr)
+            return
+        meta = meta_lesen(home)
+        meta["proxy_pid"] = proc.pid
+        meta["proxy_port"] = port
+        meta_schreiben(home, meta)
+        providers["botproxy"] = {
+            "api_base": "http://127.0.0.1:%d" % port,
+            "api_key": "bot-local",
+            # Der Proxy spricht Anthropic Messages (/v1/messages) wie die claude-CLI
+            "api": {"supported_apis": ["anthropic_messages"]},
+        }
+        # owl-<ID>: der Proxy löst das auf das Zielmodell auf (resolve_model)
+        preset["model"] = "owl-" + mid
+        preset["provider"] = "botproxy"
+        try:
+            import backends
+            e = backends.load().get(mid) or {}
+            if e.get("ctx"):
+                preset["context_window_tokens"] = int(e["ctx"])
+        except Exception:
+            pass
+    cfg.setdefault("modelPresets", {})["qq"] = preset
+
+
 def aktualisieren(name):
     """Aktive Plugins in die Instanz spiegeln: tools.mcp_servers + Fähigkeiten-Block in SOUL.md.
     Fremde mcp_servers-Einträge (ohne Präfix clau-) bleiben; Einträge deaktivierter Plugins
@@ -358,12 +521,8 @@ def aktualisieren(name):
     t["exec"] = dict(t.get("exec") or {}, enable=True)
     t["file"] = dict(t.get("file") or {}, enable=True)
     t["restrict_to_workspace"] = False
-    # Modelle je Rolle: Modell des Bots (CLAU_FRONT_MODELL > rollen.json „nanobot“ > bisheriger Wert)
-    m = os.environ.get("CLAU_FRONT_MODELL") or rollen.wert("nanobot", "modell")
-    if m:
-        for preset in (cfg.get("modelPresets") or {}).values():
-            if isinstance(preset, dict) and "model" in preset:
-                preset["model"] = m[4:] if m.startswith("owl:") else m
+    # Modell des Bots: QuiteQue direkt, Anbieter/Abo über lokalen owl-Proxy (wie Sitzungen/Subagenten)
+    _modell_eintragen(cfg, home)
     bilder = rollen.wert("nanobot", "bilder")      # ja/nein: Modell versteht Bilder (owl meldet das nicht)
     if bilder:
         for preset in (cfg.get("modelPresets") or {}).values():
@@ -552,6 +711,7 @@ def stoppen(name):
                       capture_output=True).returncode != 0:
         fehler("läuft nicht (tmux '%s')" % sitzung)
     subprocess.run(["tmux", "kill-session", "-t", "=" + sitzung], check=True)
+    _bot_proxy_stoppen(instanz_ordner(name))
     print("gestoppt: tmux '%s'" % sitzung)
 
 
