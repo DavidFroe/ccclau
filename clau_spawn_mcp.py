@@ -158,15 +158,53 @@ def vorlage_anlegen(a):
     return "✓ Angelegt: " + f, False
 
 
+def _pi_starten(preset, p, a):
+    """pi-Preset über denselben Weg wie pi_sub: schlanker pi-Prozess, synchron mit Bericht.
+    Vereinheitlicht: der Hauptagent nutzt immer spawn.starten, der Harness im Preset entscheidet."""
+    import atomic_setup
+    marg = atomic_setup.model_arg(p["modell"])
+    bin_pi = os.environ.get("CLAU_PI_BIN") or "pi"
+    if not os.environ.get("PI_CODING_AGENT_DIR"):
+        os.environ["PI_CODING_AGENT_DIR"] = os.path.join(
+            os.environ.get("CLAU_PI_HOME") or os.path.join(
+                os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"),
+                "clau", "pi"), "agent")
+    tools = "read,bash,grep,find,ls" if (a.get("nur_lesen") or p.get("nur_lesen")) else "read,bash,edit,write,grep,find,ls"
+    sys_add = ("Du bist ein Unteragent und erledigst genau den übergebenen Auftrag im Arbeitsordner. Keine Rückfragen: "
+               "bei Unklarheit die vernünftigste Annahme treffen. Ändere nur Dateien, die zum Auftrag gehören. "
+               "Beende mit einem knappen Bericht: was getan, geänderte Dateien, offene Punkte.")
+    rolle = p.get("prompt")
+    if rolle:
+        sys_add += "\n\n## Deine Rolle\n" + rolle
+    cmd = [bin_pi, "-p", "--no-session", "-ne", "-ns", "-np", "--model", marg,
+           "--tools", tools, "--append-system-prompt", sys_add, "--", a.get("auftrag") or ""]
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=int(os.environ.get("CLAU_PI_SUB_TIMEOUT", "1800") or 1800),
+                           env=dict(os.environ, PI_OFFLINE="1", PI_TELEMETRY="0"),
+                           cwd=a.get("ordner") or _proj())
+    except subprocess.TimeoutExpired:
+        return "pi-Auftrag: Timeout", True
+    except OSError as e:
+        return "pi konnte nicht gestartet werden (%s): %s" % (bin_pi, e), True
+    out = (r.stdout or "").strip()
+    if r.returncode:
+        out += ("\n[stderr]\n" + (r.stderr or "")[-2000:]) if r.stderr else ""
+    return ("preset %s (pi, %s):\n%s" % (preset, p["modell"], out or "(keine Ausgabe)")), r.returncode != 0
+
+
 def run(name, a):
     if name == "starten":
         if PRESETS:
             n = a.get("preset") or next(iter(PRESETS))
             if n not in PRESETS:
                 return "unbekanntes Preset %r, erlaubt: %s" % (n, ", ".join(PRESETS)), True
+            p = PRESETS[n]
+            if p.get("harness") == "pi":
+                return _pi_starten(n, p, a)
             # Preset-Vorgabe: Modell/Effort immer aus dem Preset, ausdrücklich gesetzte Werte fliegen raus
-            a = dict(a, modell=PRESETS[n]["modell"], effort=PRESETS[n].get("effort") or "")
-            rolle = PRESETS[n].get("prompt")      # Rollen-Prompt des Presets gehört immer dazu
+            a = dict(a, modell=p["modell"], effort=p.get("effort") or "")
+            rolle = p.get("prompt")      # Rollen-Prompt des Presets gehört immer dazu
             if rolle and a.get("auftrag"):
                 a["auftrag"] = "## Deine Rolle\n%s\n\n## Auftrag\n%s" % (rolle, a["auftrag"])
         cmd = ["--spawn"]

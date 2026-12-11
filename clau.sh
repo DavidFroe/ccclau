@@ -1984,14 +1984,20 @@ _owl_mcp_config() {
   local pl; pl="$(_plugins_alle_json)"
   local sp=""
   if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
-    # Hauptagent wählt aus den Subagenten-Presets (clau --rollen presets); keine Presets = freie Modellwahl
-    local spp; spp="$(python3 "$CLAU_DIR/rollen.py" presets-json 2>/dev/null || echo '{}')"
+    # Hauptagent wählt aus den Subagenten-Presets (clau --rollen presets); keine Presets = freie Modellwahl.
+    # pi-Presets laufen auch hier durch (spawn.starten → schlanker pi-Prozess), dafür pi-Binary/Konfig mitgeben.
+    local spp pibin=""
+    spp="$(python3 "$CLAU_DIR/rollen.py" presets-json 2>/dev/null || echo '{}')"
+    pibin="$(_pi_bin 2>/dev/null || true)"
     sp="$(python3 -c '
 import json, os, sys
-env = {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", "")}
+env = {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", ""),
+       "CLAU_PI_HOME": os.environ.get("CLAU_PI_HOME", "")}
 if sys.argv[2] not in ("", "{}"):
     env["CLAU_SPAWN_PRESETS_JSON"] = sys.argv[2]
-print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp")"
+if sys.argv[3]:
+    env["CLAU_PI_BIN"] = sys.argv[3]
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp" "$pibin")"
   fi
   local ov=""
   python3 -c '
