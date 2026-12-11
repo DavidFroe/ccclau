@@ -68,12 +68,12 @@ TOOLS = [
          "nur_lesen": {"type": "boolean", "description": "true = darf nichts ändern (Recherche, Review, Tests lesen)"},
          **({"gross": {"type": "boolean", "description":
              f"true = stärkeres Modell ({GROSS_LABEL}) statt {LABEL or 'Standard'} – nur für schwierige Teilaufgaben, "
-             "es kostet mehr"}} if GROSS else {}),
+             "es kostet mehr"}} if GROSS and not PRESETS else {}),
          **({"preset": {"type": "string", "enum": list(PRESETS), "description":
              "Unteragent-Preset (Modell): " + ", ".join("%s = %s" % (n, p.get("label", p["model"]))
                                                        for n, p in PRESETS.items())
-             + ". Ohne Angabe: " + next(iter(PRESETS))}} if PRESETS else {})},
-         "required": ["auftrag"]}},
+             + ". Ohne Angabe: " + next(iter(PRESETS)) + ". Das Modell kommt immer aus dem Preset."}} if PRESETS else {})},
+         "required": ["auftrag", "preset"] if PRESETS else ["auftrag"]}},
     {"name": "pi_agent_abwarten",
      "description": "Wartet, bis die angegebenen Aufträge (ohne ids: alle offenen) fertig sind, und liefert je Auftrag Status, Dauer, Bericht.",
      "inputSchema": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}}},

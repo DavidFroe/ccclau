@@ -25,12 +25,15 @@ TOOLS = [
     ("starten", "Subagenten-Sitzung in tmux starten (clau --spawn), fertig bei clau angemeldet. "
      "Mit agent: nutzt die Vorlage subagenten/subagent_<agent>.md (Standardwerte aus ihrer Kopfzeile); "
      "auftrag-Text ohne Auftragsdatei → 'Lies … und führe diese Aufgabe aus: <auftrag>'. "
-     "Ausdrücklich gesetzte modell/effort/ordner gehen vor den Vorlagen-Werten. Gibt Session-ID und tmux-Name zurück.",
-     {"agent": STR, "name": STR, "auftrag": STR, "modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
-      "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}, "ordner": STR,
+     + ("Modell, Effort und Rollen-Prompt kommen aus dem Preset (Vorgabe dieses Rechners, nicht änderbar)."
+        if PRESETS else "Ausdrücklich gesetzte modell/effort/ordner gehen vor den Vorlagen-Werten.")
+     + " Gibt Session-ID und tmux-Name zurück.",
+     {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR,
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
           "Claude-Code-Unteragent: " + ", ".join("%s = %s" % (n, p.get("info") or p["modell"]) for n, p in PRESETS.items())
-          + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else {})}, ["preset"] if PRESETS else []),
+          + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
+         {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
+          "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
     ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
     ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
     ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
@@ -161,7 +164,8 @@ def run(name, a):
             n = a.get("preset") or next(iter(PRESETS))
             if n not in PRESETS:
                 return "unbekanntes Preset %r, erlaubt: %s" % (n, ", ".join(PRESETS)), True
-            a = dict(a, modell=PRESETS[n]["modell"], effort=PRESETS[n].get("effort") or a.get("effort"))
+            # Preset-Vorgabe: Modell/Effort immer aus dem Preset, ausdrücklich gesetzte Werte fliegen raus
+            a = dict(a, modell=PRESETS[n]["modell"], effort=PRESETS[n].get("effort") or "")
             rolle = PRESETS[n].get("prompt")      # Rollen-Prompt des Presets gehört immer dazu
             if rolle and a.get("auftrag"):
                 a["auftrag"] = "## Deine Rolle\n%s\n\n## Auftrag\n%s" % (rolle, a["auftrag"])
