@@ -176,7 +176,7 @@ class Unteragenten(Basis):
         out = self._pi(None)
         self.assertNotIn("Deine Rolle", out)                        # ohne Rolle kein Rollen-Prompt
 
-    def test_spawn_prompt_nur_bei_ausdruecklicher_rolle(self):
+    def test_spawn_prompt_gehoert_zum_preset(self):
         # clau_spawn_mcp.py liest beim Import stdin (Server-Schleife): nur den Teil davor laden
         with open(os.path.join(REPO, "clau_spawn_mcp.py"), encoding="utf-8") as f:
             quelltext = f.read().split("for line in sys.stdin:")[0]
@@ -189,7 +189,9 @@ class Unteragenten(Basis):
         ns["run"]("starten", {"auftrag": "Mach X", "preset": "entwickler"})
         ns["run"]("starten", {"auftrag": "Mach Y"})
         self.assertIn("## Deine Rolle\nRechne sauber.", aufrufe[0][aufrufe[0].index("-p") + 1])
-        self.assertEqual(aufrufe[1][aufrufe[1].index("-p") + 1], "Mach Y")
+        # Auch ohne ausdrückliche Wahl gilt das (einzige/erste) Preset samt Rollen-Prompt
+        self.assertIn("## Deine Rolle\nRechne sauber.", aufrufe[1][aufrufe[1].index("-p") + 1])
+        self.assertIn("Mach Y", aufrufe[1][aufrufe[1].index("-p") + 1])
 
 
 if __name__ == "__main__":

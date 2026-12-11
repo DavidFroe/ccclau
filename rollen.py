@@ -240,7 +240,11 @@ def vorschlaege_uebernehmen():
     """Legt die fehlenden Vorschläge an; gibt die Namen der neu angelegten zurück."""
     neu = []
     for name, harness, modell, effort, info, prompt in VORSCHLAEGE:
-        if preset(name):
+        alt = preset(name)
+        if alt:
+            if not alt.get("prompt") and alt.get("modell") == modell and alt.get("harness") == harness:
+                preset_setzen(name, [("prompt", prompt)])      # nur den fehlenden Prompt nachtragen
+                neu.append(name + " (Prompt)")
             continue
         paare = [("harness", harness), ("modell", modell), ("info", info), ("prompt", prompt)]
         if effort:

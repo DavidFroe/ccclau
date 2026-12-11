@@ -62,4 +62,12 @@ def mcp_starten_schema(presets_json):
             if w["name"] == "starten": return w["inputSchema"]
 pruefe("mcp mit presets: Pflicht", mcp_starten_schema('{"cc-141": {"modell": "owl:141", "prompt": "x"}}').get("required"), ["preset"])
 pruefe("mcp ohne presets: frei", mcp_starten_schema("").get("required"), [])
+with tempfile.TemporaryDirectory() as t:
+    env = dict(os.environ, XDG_CONFIG_HOME=t, HOME=t)
+    subprocess.run(["python3", "rollen.py", "preset", "pi-auto", "harness=pi", "modell=owl:279"], env=env, capture_output=True, text=True, cwd=HIER)
+    subprocess.run(["python3", "rollen.py", "preset", "cc-141", "harness=claude", "modell=owl:45"], env=env, capture_output=True, text=True, cwd=HIER)
+    subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER)
+    pj = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
+    pruefe("alter Preset bekommt Prompt", bool(pj["pi-auto"].get("prompt")), True)
+    pruefe("geändertes Modell bleibt ohne Prompt", pj["cc-141"].get("prompt"), None)
 print("OK" if not fehler else "FEHLGESCHLAGEN"); sys.exit(1 if fehler else 0)
