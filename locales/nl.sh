@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: nl
 declare -gA I18N_NL
+I18N_NL["clau.menu.endpoint.header"]='Endpoints:'
+I18N_NL["clau.menu.endpoint.legend"]='  ● ingesteld/bereikbaar   ○ niet ingesteld   ✗ reageert niet'
+I18N_NL["clau.menu.endpoint.prompt"]='Nummer om in te stellen [1-%s], Enter=terug: '
 I18N_NL["clau.menu.main.daemon"]='   d) Daemon herstarten'
+I18N_NL["clau.menu.main.endpoint"]='   k) Endpoints …                  (QuiteQue, Anthropic, andere aanbieders)'
 I18N_NL["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Gebruiker: %s]'
 I18N_NL["clau.menu.main.import_md"]='   i) Markdown importeren         (nieuwe sessie uit bestand)'
 I18N_NL["clau.menu.main.invalid"]='Ongeldige keuze.'
@@ -10,6 +14,7 @@ I18N_NL["clau.menu.main.more_sessions"]='   m) meer …                       (a
 I18N_NL["clau.menu.main.more_sessions_menu"]='   s) Meer sessies …           (alle hier / alle op systeem / actief)'
 I18N_NL["clau.menu.main.new_session"]='   n) Nieuwe sessie                 [Enter]'
 I18N_NL["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_NL["clau.menu.main.plugins"]='   g) Plugins …                    (geïnstalleerd, aan/uit, instellen, installeren)'
 I18N_NL["clau.menu.main.prompt"]='Keuze [%s]: '
 I18N_NL["clau.menu.main.quit"]='   q) Afsluiten'
 I18N_NL["clau.menu.main.reboot"]='   reboot) Deze computer herstarten       (direct, zonder bevestiging)'

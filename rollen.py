@@ -14,9 +14,11 @@ Aufruf:
   rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
   rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
-  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text]   Preset anlegen/ändern
+  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein]
+                                           Preset anlegen/ändern (effort wirkt nur bei harness=claude)
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-vorschlaege             bewährte Vorschläge anlegen (vorhandene bleiben)
+  rollen.py plugin-presets-uebersicht      je Plugin mit Feld …_SUB_PRESETS: name<TAB>zugewiesene Presets
 Felder: modell, harness, effort; beim Telegram-Bot modell, bilder (ja|nein: Modell versteht Bilder) und
 statusmeldung (Minuten; 0 = aus) und besinnung (nach so vielen tausend Token in einer Antwort
 bekommt er den Hinweis „geh einen Schritt zurück, gib es an die Fachsitzung ab“; 0 = aus) und werkzeugmeldungen (ja|nein: „Moment, ich …“-Zwischenmeldungen
@@ -163,14 +165,21 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt"):
-            raise ValueError("Preset-Feld muss harness, modell, effort, info oder prompt sein, nicht %r" % feld)
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen"):
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt oder nur_lesen sein, nicht %r" % feld)
         if feld not in ("info", "prompt") and any(c in v for c in " \t\n\"'`$;|&<>\\"):
             raise ValueError("ungültiger Wert: %r" % v)
         if feld == "harness" and v not in PRESET_HARNESSE:
             raise ValueError("Harness eines Presets muss %s sein" % " oder ".join(PRESET_HARNESSE))
         if feld == "effort" and v and v not in EFFORTS:
             raise ValueError("Effort muss einer von %s sein" % ", ".join(EFFORTS))
+        if feld == "nur_lesen":
+            if v and v not in ("ja", "nein"):
+                raise ValueError("nur_lesen muss ja oder nein sein, nicht %r" % v)
+            neu["nur_lesen"] = v == "ja"
+            if not neu["nur_lesen"]:
+                neu.pop("nur_lesen", None)
+            continue
         if v:
             neu[feld] = v
         else:
@@ -219,6 +228,20 @@ def plugin_presets_setzen(plugin, namen):
     return schluessel[0], wert
 
 
+def plugin_presets_uebersicht():
+    """Plugins, die Subagenten-Presets zuweisen können: [(name, schlüssel, [preset-namen]), …]"""
+    import plugins
+    aus = []
+    for p in plugins.finden():
+        schl = [d["key"] for d in (p.get("einrichtung") or []) if d.get("key", "").endswith("_SUB_PRESETS")]
+        if not schl:
+            continue
+        roh = plugins._conf_laden(p["name"]).get(schl[0]) or ""
+        namen = [n.strip() for n in roh.replace(" ", ",").split(",") if n.strip()]
+        aus.append((p["name"], schl[0], namen))
+    return aus
+
+
 # Vorschläge: bewährte Kombinationen (Menü „Presets“ → v). Vorhandene Presets bleiben unverändert.
 VORSCHLAEGE = [
     ("pi-auto", "pi", "owl:279", "", "Qwen Auto (Abo-Router): Standard-Arbeiter für Teilaufgaben",
@@ -258,8 +281,20 @@ def presets_zeigen():
     p = presets()
     if not p:
         return "(keine Subagenten-Presets – Vorschläge übernehmen: Menü s → 5 → v, oder rollen.py preset-vorschlaege)"
-    return "\n".join("%-14s %-7s %-12s %-7s %s" % (x["name"], x["harness"], x["modell"], x.get("effort", ""),
-                                                   x.get("info", "")) for x in p)
+    zeilen = []
+    for x in p:
+        # effort wirkt nur beim Harness claude (pi_sub_mcp kennt das Feld nicht);
+        # nur_lesen nur bei pi (dort als --tools erzwungen, bei claude nicht durchsetzbar)
+        effort = x.get("effort", "") if x["harness"] == "claude" else ""
+        merkmale = []
+        if x.get("prompt"):
+            merkmale.append("Prompt")
+        if x.get("nur_lesen") and x["harness"] == "pi":
+            merkmale.append("nur lesen")
+        zeilen.append("%-14s %-7s %-12s %-7s %s%s" % (
+            x["name"], x["harness"], x["modell"], effort, x.get("info", ""),
+            "  [%s]" % ", ".join(merkmale) if merkmale else ""))
+    return "\n".join(zeilen)
 
 
 def zeigen():
@@ -287,6 +322,17 @@ def main(argv):
     if argv[0] == "presets-json":
         print(json.dumps({p["name"]: {k: p[k] for k in ("modell", "effort", "info", "prompt") if p.get(k)} for p in presets()},
                          ensure_ascii=False))
+        return 0
+    if argv[0] == "preset-json" and len(argv) == 2:
+        print(json.dumps(preset(argv[1]) or {}, ensure_ascii=False))
+        return 0
+    if argv[0] == "preset-namen":
+        for p in presets():
+            print(p["name"])
+        return 0
+    if argv[0] == "preset-prompt" and len(argv) == 2:
+        p = preset(argv[1]) or {}
+        sys.stdout.write(p.get("prompt") or "")
         return 0
     if argv[0] == "preset-vorschlaege":
         neu = vorschlaege_uebernehmen()
@@ -321,6 +367,14 @@ def main(argv):
             print(str(e), file=sys.stderr)
             return 1
         print("%s=%s" % (k, v))
+        return 0
+    if argv[0] == "plugin-presets-uebersicht":
+        try:
+            for name, schl, namen in plugin_presets_uebersicht():
+                print("%s\t%s" % (name, ",".join(namen)))
+        except Exception as e:
+            print(str(e), file=sys.stderr)
+            return 1
         return 0
     if argv[0] == "wert" and len(argv) == 3:
         print(wert(argv[1], argv[2]))

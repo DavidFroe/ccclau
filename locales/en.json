@@ -12,6 +12,7 @@
   "clau.menu.main.more_sessions_menu": "   s) More sessions …           (all here / all on system / running)",
   "clau.menu.main.new_session": "   n) New session                 [Enter]",
   "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
+  "clau.menu.main.plugins": "   g) Plugins …                    (installed, on/off, configure, install)",
   "clau.menu.main.prompt": "Choice [%s]: ",
   "clau.menu.main.quit": "   q) Quit",
   "clau.menu.main.reboot": "   reboot) Reboot this machine       (immediately, no confirmation)",

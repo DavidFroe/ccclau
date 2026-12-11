@@ -1159,3 +1159,14 @@ Menüs und Meldungen von clau und nano gibt es in 16 Sprachen (en, de, es, fr, p
 - Leer oder `-` im Sitzungsmenü löscht die Überschreibung der Sitzung.
 - Standardgrenzen: Der Telegram-Bot startet 1 Hauptagent gleichzeitig (Rolle `subagent`, Feld `parallel`, Standard 1). Jeder Hauptagent darf 3 Subagenten gleichzeitig (`CLAU_PI_SUB_MAX`, Standard 3, `0` = keine). Schon gespeicherte Werte in `.clau.conf` bleiben, wie sie sind.
 - Presets: Menü `s` → 5 → `v` legt bewährte Vorschläge samt Rollen-Prompt an (`pi-auto`, `pi-flash`, `pi-max`, `cc-141`, `cc-sonnet`, `cc-haiku`; vorhandene bleiben). Sind Presets angelegt, wählt der Hauptagent beim Starten eines Subagenten (MCP spawn, Parameter `preset`) nur aus dieser Liste (Modell, Denktiefe und Prompt kommen aus dem Preset, `preset` ist Pflicht); ohne Presets bleibt die Modellwahl frei.
+- Preset bearbeiten: Menü `s` → 5 → **Nummer des Presets**. Dann je Feld eine Zahl: 1 Harness, 2 Modell, 3 Denktiefe, 4 Info, 5 nur lesen, 6 Prompt (Editor, mehrzeilig), `d` löschen. `-` löscht einen Wert. Neue Presets: `n` (Name, Harness und Modell sind Pflicht, der Rest folgt im selben Menü).
+- Was wo wirkt: **Denktiefe** nur beim Harness `claude` (`pi_sub_mcp` kennt das Feld nicht), **nur lesen** nur bei `pi` (dort als `--tools` erzwungen). Das Menü zeigt den Hinweis am jeweiligen Feld; die Liste zeigt `[Prompt]` und `[nur lesen]` nur, wenn sie wirken.
+- Presets einem Plugin zuweisen: Menü `s` → 5 → `z` — erst das Plugin wählen (nur solche mit Feld `…_SUB_PRESETS`), dann die Presets per Nummer ankreuzen. Wirkt bei der nächsten Sitzung.
+
+## Plugins: Menü `g`
+
+- Hauptmenü `g`: alle installierten Plugins mit Zustand (`[x]` an / `[ ]` aus), Herkunft (eingebaut/benutzer) und Warnungen (Einrichtung unvollständig, fehlende Abhängigkeiten).
+- **aus = installiert, aber inaktiv** — das Plugin bleibt liegen und wird beim Start nicht eingehängt (`AKTIV=0` in `~/.config/clau/plugins/<name>.conf`). Wieder an: gleiche Nummer, dann 1.
+- Nummer wählen öffnet das Plugin-Menü: 1 umschalten, 2 einrichten, 3 Fach-Agent starten, 4 Dienst-Status (nur was das Plugin anbietet).
+- `n` installiert ein neues Plugin (Git-URL oder lokaler Pfad, Vertrag wird geprüft), `u` aktualisiert Git-Repo-Plugins (`git pull --ff-only`), `r` entfernt ein Benutzer-Plugin.
+- Die Freigaben pro Verzeichnis bleiben im Menü `x` (Tools/MCP); `g` verwaltet den Bestand auf dem Rechner.

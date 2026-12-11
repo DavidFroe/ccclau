@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ja
 declare -gA I18N_JA
+I18N_JA["clau.menu.endpoint.header"]='エンドポイント:'
+I18N_JA["clau.menu.endpoint.legend"]='  ● 設定済み/到達可能   ○ 未設定   ✗ 応答なし'
+I18N_JA["clau.menu.endpoint.prompt"]='設定する番号 [1-%s]、Enter=戻る: '
 I18N_JA["clau.menu.main.daemon"]='   d) デーモンを再起動'
+I18N_JA["clau.menu.main.endpoint"]='   k) エンドポイント …             (QuiteQue、Anthropic、その他のプロバイダ)'
 I18N_JA["clau.menu.main.header"]='clau — %s  [%s, ハネス: %s, ユーザー: %s]'
 I18N_JA["clau.menu.main.import_md"]='   i) Markdownをインポート         (ファイルから新しいセッション)'
 I18N_JA["clau.menu.main.invalid"]='無効な選択です。'
@@ -10,6 +14,7 @@ I18N_JA["clau.menu.main.more_sessions"]='   m) さらに …                    
 I18N_JA["clau.menu.main.more_sessions_menu"]='   s) その他のセッション …           (ここでの全 / システム上の全 / 実行中)'
 I18N_JA["clau.menu.main.new_session"]='   n) 新しいセッション                 [Enter]'
 I18N_JA["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_JA["clau.menu.main.plugins"]='   g) プラグイン …                 (導入済み、オン/オフ、設定、インストール)'
 I18N_JA["clau.menu.main.prompt"]='選択 [%s]: '
 I18N_JA["clau.menu.main.quit"]='   q) 終了'
 I18N_JA["clau.menu.main.reboot"]='   reboot) このマシンを再起動       (即座に、確認なし)'

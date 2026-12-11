@@ -3411,6 +3411,83 @@ _rolle_wert_fragen() {
   fi
 }
 
+# Menü „Plugins“ (Hauptmenü g): installierte Plugins sehen, an/aus schalten, einrichten,
+# neue installieren, aktualisieren, entfernen. Aus = installiert, aber nicht eingehängt.
+_plugins_menu() {
+  local c
+  while true; do
+    echo
+    echo "Plugins (an = wird beim Start eingehängt; aus = installiert, aber inaktiv):"
+    local -a pnamen=()
+    local k=0 pn titel zust ort mk hinweis
+    while IFS=$'\t' read -r pn titel zust ort mk; do
+      [[ -n "$pn" ]] || continue
+      k=$((k + 1)); pnamen+=("$pn")
+      hinweis=""
+      [[ "$mk" == *unvollstaendig* ]] && hinweis+=" ⚠ Einrichtung unvollständig"
+      [[ "$mk" == *fehlt:* ]] && hinweis+=" ⚠ fehlt: ${mk##*fehlt:}"
+      printf '  %2d) [%s] %-14s %s%s\n' "$k" "$([[ "$zust" == an ]] && echo x || echo ' ')" "$pn" "$titel" "$hinweis"
+      printf '        %s%s\n' "$ort" "$([[ "$mk" == *repo* ]] && echo " · Git-Repo (aktualisierbar)" || true)"
+    done < <(python3 "$PLUGINS_SCRIPT" menue-liste 2>/dev/null)
+    [[ "$k" -eq 0 ]] && echo "  (keine Plugins gefunden)"
+    echo "  n) neues Plugin installieren   u) aktualisieren   r) entfernen   0) Zurück"
+    printf "Auswahl [Nr = umschalten/einrichten, n u r 0]: "; read -r c
+    case "$c" in
+      [1-9]|[1-9][0-9])
+        if [[ "$c" -ge 1 && "$c" -le ${#pnamen[@]} ]]; then
+          _plugin_detail_menu "${pnamen[$((c - 1))]}"
+        else
+          echo "Kein Plugin mit der Nummer $c."
+        fi ;;
+      n|N)
+        printf "Quelle (Git-URL oder lokaler Pfad): "; read -r c
+        [[ -n "$c" ]] && python3 "$PLUGINS_SCRIPT" add "$c" ;;
+      u|U)
+        printf "Welches Plugin aktualisieren (Name, leer = alle Git-Repo-Plugins): "; read -r c
+        python3 "$PLUGINS_SCRIPT" update ${c:+"$c"} ;;
+      r|R)
+        printf "Plugin entfernen (Name; nur Benutzer-Plugins): "; read -r c
+        [[ -n "$c" ]] && python3 "$PLUGINS_SCRIPT" remove "$c" ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
+# Ein Plugin: Zustand umschalten, einrichten, Fach-Agent starten, Herkunft zeigen.
+_plugin_detail_menu() {
+  local name="$1" c zust mk titel ort
+  while true; do
+    local zeile; zeile="$(python3 "$PLUGINS_SCRIPT" menue-liste 2>/dev/null | awk -F'\t' -v n="$name" '$1==n')"
+    [[ -n "$zeile" ]] || { echo "Plugin $name ist nicht mehr vorhanden."; return 0; }
+    IFS=$'\t' read -r _ titel zust ort mk <<< "$zeile"
+    echo
+    echo "────────────────────────────────────────────────────────────────"
+    echo "Plugin $name — $titel"
+    echo "────────────────────────────────────────────────────────────────"
+    printf '  %-11s %s\n' "Zustand" "$([[ "$zust" == an ]] && echo "an (wird eingehängt)" || echo "aus (installiert, inaktiv)")"
+    printf '  %-11s %s\n' "Herkunft" "$ort"
+    [[ "$mk" == *repo* ]] && printf '  %-11s %s\n' "Git" "$(python3 "$PLUGINS_SCRIPT" repo-list 2>/dev/null | grep -E "^$name " | sed 's/.*  //')"
+    [[ "$mk" == *fehlt:* ]] && printf '  %-11s ⚠ %s\n' "Fehlt" "${mk##*fehlt:}"
+    echo
+    echo "  1) Umschalten (an ↔ aus)"
+    [[ "$mk" == *einrichtung* ]] && echo "  2) Einrichten (Ordner, Token, Modelle …)$([[ "$mk" == *unvollstaendig* ]] && echo "   ⚠ unvollständig")"
+    [[ "$mk" == *agent* ]] && echo "  3) Fach-Agent starten"
+    [[ "$mk" == *dienst* ]] && echo "  4) Dienst-Status"
+    echo "  0) Zurück"
+    printf "Auswahl: "; read -r c
+    case "$c" in
+      1) _plugin_menu_umschalten "$name" ;;
+      2) [[ "$mk" == *einrichtung* ]] && python3 "$PLUGINS_SCRIPT" einrichten "$name" ;;
+      3) [[ "$mk" == *agent* ]] && _plugin_agent_starten "$name" ;;
+      4) if [[ "$mk" == *dienst* ]]; then
+           local d; d="$(python3 "$PLUGINS_SCRIPT" dienst "$name")"
+           systemctl --user status "$d" --no-pager 2>&1 | head -12
+         fi ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
 # Menü „Subagenten“ (Hauptmenü s): alles zu Subagenten an einer Stelle
 _subagenten_menu() {
   local c
@@ -3464,41 +3541,219 @@ _rollen_menu() {
   done
 }
 
-# Menü „Subagenten-Presets“: Liste pflegen (rollen.py preset …) und je Plugin erlauben (…_SUB_PRESETS)
+# Menü „Subagenten-Presets“: Liste pflegen (rollen.py preset …) und je Plugin erlauben (…_SUB_PRESETS).
+# Nummer wählen = dieses Preset Feld für Feld bearbeiten (_preset_detail_menu).
 _presets_menu() {
-  local c n h m e i pr pl liste
+  local c pl liste
   while true; do
     echo
     echo "Subagenten-Presets (Name, Harness, Modell, Denktiefe, Info):"
-    python3 "$CLAU_DIR/rollen.py" presets | sed 's/^/  /'
-    echo "  n) neu/ändern   l) löschen   z) einem Plugin zuordnen   v) Vorschläge übernehmen   0) Zurück"
-    printf "Auswahl: "; read -r c
+    local -a namen=() zeilen=()
+    local k=0 pn
+    while IFS= read -r pn; do
+      [[ -n "$pn" ]] || continue
+      namen+=("$pn")
+    done < <(python3 "$CLAU_DIR/rollen.py" preset-namen 2>/dev/null)
+    while IFS= read -r pn; do
+      [[ -n "$pn" ]] || continue
+      zeilen+=("$pn")
+    done < <(python3 "$CLAU_DIR/rollen.py" presets 2>/dev/null)
+    for pn in "${namen[@]}"; do
+      k=$((k + 1))
+      printf '  %2d) %s\n' "$k" "${zeilen[$((k - 1))]:-$pn}"
+    done
+    [[ "$k" -eq 0 ]] && echo "  (keine – mit v die Vorschläge übernehmen)"
+    echo "  n) neu   l) löschen   z) einem Plugin zuordnen   v) Vorschläge übernehmen   0) Zurück"
+    printf "Auswahl [Nr, n l z v 0]: "; read -r c
     case "$c" in
-      n|N)
-        printf "Name (a-z, 0-9, -, _): "; read -r n; [[ -n "$n" ]] || continue
-        printf "Harness [pi|claude]: "; read -r h
-        printf "Modell (z. B. owl:279, owl:141): "; read -r m
-        printf "Denktiefe [low|medium|high|max, leer = keine]: "; read -r e
-        printf "Info (kurz, optional): "; read -r i
-        printf "Prompt (Rollenanweisung für diesen Subagenten, optional): "; read -r pr
-        local paare=()
-        [[ -n "$h" ]] && paare+=("harness=$h")
-        [[ -n "$m" ]] && paare+=("modell=$m")
-        [[ -n "$e" ]] && paare+=("effort=$e")
-        [[ -n "$i" ]] && paare+=("info=$i")
-        [[ -n "$pr" ]] && paare+=("prompt=$pr")
-        python3 "$CLAU_DIR/rollen.py" preset "$n" "${paare[@]}" >/dev/null && echo "✅ gespeichert" || true ;;
+      [1-9]|[1-9][0-9])
+        if [[ "$c" -ge 1 && "$c" -le ${#namen[@]} ]]; then
+          _preset_detail_menu "${namen[$((c - 1))]}"
+        else
+          echo "Kein Preset mit der Nummer $c."
+        fi ;;
+      n|N) _preset_neu "" ;;
       v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true ;;
       l|L)
-        printf "Preset löschen (Name): "; read -r n; [[ -n "$n" ]] || continue
-        python3 "$CLAU_DIR/rollen.py" preset-weg "$n" >/dev/null && echo "✅ gelöscht" || true ;;
-      z|Z)
-        printf "Plugin (Name, z. B. kicad): "; read -r pl; [[ -n "$pl" ]] || continue
-        printf "Erlaubte Presets (Namen mit Komma, leer = keine): "; read -r liste
-        python3 "$CLAU_DIR/rollen.py" plugin-presets "$pl" "$liste" && echo "✅ gespeichert (wirkt bei der nächsten Sitzung)" || true ;;
+        printf "Preset löschen (Name): "; read -r pn; [[ -n "$pn" ]] || continue
+        python3 "$CLAU_DIR/rollen.py" preset-weg "$pn" >/dev/null && echo "✅ gelöscht" || true ;;
+      z|Z) _preset_plugin_zuordnen ;;
       *) return 0 ;;
     esac
   done
+}
+
+# Preset einem Plugin zuweisen: Plugins mit Feld …_SUB_PRESETS zur Auswahl, dann Presets ankreuzen.
+_preset_plugin_zuordnen() {
+  local -a pnamen=() paktuell=()
+  local zeile pn zu
+  while IFS=$'\t' read -r pn zu; do
+    [[ -n "$pn" ]] || continue
+    pnamen+=("$pn"); paktuell+=("$zu")
+  done < <(python3 "$CLAU_DIR/rollen.py" plugin-presets-uebersicht 2>/dev/null)
+  if [[ ${#pnamen[@]} -eq 0 ]]; then
+    echo "Kein Plugin kann Subagenten-Presets zugewiesen bekommen (Feld …_SUB_PRESETS fehlt überall)."
+    return 0
+  fi
+  echo
+  echo "Diesem Plugin Presets zuweisen:"
+  local k=0
+  for pn in "${pnamen[@]}"; do
+    k=$((k + 1))
+    printf '  %2d) %-14s %s\n' "$k" "$pn" "${paktuell[$((k - 1))]:-(keine)}"
+  done
+  printf "Auswahl [1-%d, 0=Zurück]: " "${#pnamen[@]}"; read -r zeile
+  [[ "$zeile" =~ ^[0-9]+$ ]] || return 0
+  [[ "$zeile" -ge 1 && "$zeile" -le ${#pnamen[@]} ]] || { echo "Ungültige Auswahl."; return 0; }
+  local ziel="${pnamen[$((zeile - 1))]}"
+  echo
+  echo "Erlaubte Presets für $ziel (Nummern mit Komma, z. B. 1 3; leer = keine):"
+  local -a alle=() t
+  while IFS= read -r t; do
+    [[ -n "$t" ]] || continue
+    alle+=("$t")
+    printf '  %2d) %s\n' "${#alle[@]}" "$t"
+  done < <(python3 "$CLAU_DIR/rollen.py" preset-namen 2>/dev/null)
+  if [[ ${#alle[@]} -eq 0 ]]; then
+    echo "  Es gibt noch keine Presets."
+    return 0
+  fi
+  printf "Auswahl: "; read -r zu
+  local -a erlaubt=()
+  for t in $(echo "$zu" | tr ',' ' '); do
+    if [[ "$t" =~ ^[0-9]+$ && "$t" -ge 1 && "$t" -le ${#alle[@]} ]]; then
+      erlaubt+=("${alle[$((t - 1))]}")
+    elif [[ -n "$t" ]]; then
+      echo "  Unbekannt: $t (weder Nummer noch vorhandener Preset-Name) — übersprungen."
+    fi
+  done
+  local liste; liste="$(IFS=,; echo "${erlaubt[*]}")"
+  python3 "$CLAU_DIR/rollen.py" plugin-presets "$ziel" "$liste" && echo "✅ gespeichert (wirkt bei der nächsten Sitzung)" || true
+}
+
+# Neues Preset anlegen: Name, Harness und Modell sind Pflicht (rollen.py lehnt sonst ab),
+# danach ins Detail-Menü für Denktiefe, Info, nur_lesen und Prompt.
+_preset_neu() {
+  local n="${1:-}" h m
+  if [[ -z "$n" ]]; then
+    printf "Name (a-z, 0-9, -, _): "; read -r n
+    [[ -n "$n" ]] || return 0
+  fi
+  if ! [[ "$n" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; then
+    echo "Ungültiger Name: nur a-z, 0-9, _ und -, max. 32 Zeichen, Beginn mit Buchstabe oder Ziffer."
+    return 0
+  fi
+  if python3 "$CLAU_DIR/rollen.py" preset-json "$n" 2>/dev/null | grep -q '"harness"'; then
+    printf "Preset %s gibt es schon — bearbeiten? [J/n]: " "$n"; read -r h
+    [[ "${h,,}" == n* ]] && return 0
+    _preset_detail_menu "$n"
+    return 0
+  fi
+  printf "Harness [pi|claude]: "; read -r h
+  case "$h" in pi|claude) ;; *) echo "Harness muss pi oder claude sein."; return 0 ;; esac
+  printf "Modell (z. B. owl:279, owl:141, sonnet): "; read -r m
+  [[ -n "$m" ]] || { echo "Ohne Modell geht es nicht."; return 0; }
+  if python3 "$CLAU_DIR/rollen.py" preset "$n" "harness=$h" "modell=$m" >/dev/null 2>&1; then
+    echo "✅ angelegt — die übrigen Felder jetzt einzeln setzen"
+    _preset_detail_menu "$n"
+  else
+    python3 "$CLAU_DIR/rollen.py" preset "$n" "harness=$h" "modell=$m" 2>&1 >/dev/null | sed 's/^/  ✗ /'
+  fi
+}
+
+# Ein Preset bearbeiten: Feld für Feld, Enter behält den aktuellen Wert, "-" löscht ihn.
+_preset_detail_menu() {
+  local name="$1" c feld v
+  while true; do
+    local json; json="$(python3 "$CLAU_DIR/rollen.py" preset-json "$name" 2>/dev/null)"
+    echo
+    echo "────────────────────────────────────────────────────────────────"
+    echo "Preset $name"
+    echo "────────────────────────────────────────────────────────────────"
+    python3 - "$json" <<'PY_DETAIL' | sed 's/^/  /'
+import json, sys
+try:
+    p = json.loads(sys.argv[1] or "{}")
+except ValueError:
+    p = {}
+harness = p.get("harness") or ""
+print("  1) Harness    : %s" % (harness or "(noch nicht gesetzt)"))
+print("  2) Modell     : %s" % (p.get("modell") or "(noch nicht gesetzt)"))
+# effort wirkt nur bei claude, nur_lesen nur bei pi
+eff = p.get("effort") or "(keine)"
+if harness == "pi":
+    eff += "   – wirkt nur bei Harness claude"
+print("  3) Denktiefe  : %s" % eff)
+print("  4) Info       : %s" % (p.get("info") or "(keine)"))
+nl = "ja" if p.get("nur_lesen") else "nein"
+if harness == "claude":
+    nl += "   – wirkt nur bei Harness pi"
+print("  5) Nur lesen  : %s" % nl)
+pr = p.get("prompt") or ""
+print("  6) Prompt     : %s" % ("%d Zeichen" % len(pr) if pr else "(keiner)"))
+if pr:
+    for zeile in pr.splitlines()[:6]:
+        print("     │ %s" % zeile[:100])
+    if len(pr.splitlines()) > 6:
+        print("     │ … (%d Zeilen insgesamt)" % len(pr.splitlines()))
+PY_DETAIL
+    echo "  d) löschen   0) Zurück"
+    printf "Feld ändern [1-6, d, 0]: "; read -r c
+    case "$c" in
+      1) feld=harness
+         printf "Harness [pi|claude, - = löschen]: "; read -r v ;;
+      2) feld=modell
+         printf "Modell (z. B. owl:279, owl:141, sonnet, - = löschen): "; read -r v ;;
+      3) feld=effort
+         printf "Denktiefe [low|medium|high|max, - = keine]: "; read -r v ;;
+      4) feld=info
+         printf "Info (kurz, - = löschen): "; read -r v ;;
+      5) feld=nur_lesen
+         printf "Nur lesen [ja|nein]: "; read -r v ;;
+      6) feld=prompt
+         v="$(_preset_prompt_editieren "$name")"
+         if [[ -z "$v" && -n "$(python3 "$CLAU_DIR/rollen.py" preset-prompt "$name" 2>/dev/null)" ]]; then
+           printf "Prompt ist jetzt leer. Wirklich löschen? [j/N]: "; read -r c
+           [[ "${c,,}" == j* ]] || continue
+         fi ;;
+      d|D)
+         printf "Preset %s wirklich löschen? [j/N]: " "$name"; read -r v
+         [[ "${v,,}" == j* ]] && python3 "$CLAU_DIR/rollen.py" preset-weg "$name" >/dev/null && echo "✅ gelöscht"
+         return 0 ;;
+      *) return 0 ;;
+    esac
+    if [[ "$v" == "-" ]]; then v=""; fi
+    if python3 "$CLAU_DIR/rollen.py" preset "$name" "$feld=$v" >/dev/null 2>&1; then
+      echo "✅ gespeichert"
+    else
+      python3 "$CLAU_DIR/rollen.py" preset "$name" "$feld=$v" 2>&1 >/dev/null | sed 's/^/  ✗ /'
+    fi
+  done
+}
+
+# Prompt eines Presets im Editor bearbeiten (mehrzeilig). Liefert den Text auf stdout;
+# Abbruch (leerer Editor-Inhalt bei vorhandenem Prompt) → Rückgabewert 1.
+_preset_prompt_editieren() {
+  local name="$1" tmp ed
+  tmp="$(mktemp "${TMPDIR:-/tmp}/clau-preset-prompt.XXXXXX.md")" || return 1
+  python3 "$CLAU_DIR/rollen.py" preset-prompt "$name" > "$tmp" 2>/dev/null || : > "$tmp"
+  ed="${EDITOR:-${VISUAL:-}}"
+  if [[ -z "$ed" ]]; then
+    for ed in nano vim vi; do command -v "$ed" >/dev/null 2>&1 && break; ed=""; done
+  fi
+  # Ohne Terminal (Pipe, Bot) würde der Editor die Menü-Eingaben verschlucken:
+  # dann nur die Einzeilen-Eingabe anbieten.
+  if [[ -z "$ed" || ! -r /dev/tty || ! -w /dev/tty ]]; then
+    rm -f "$tmp"
+    printf "Kein Editor verfügbar. Prompt in einer Zeile (- = löschen): "; read -r ed
+    printf '%s' "$ed"
+    return 0
+  fi
+  echo "  Editor: $ed — Datei speichern und schließen, um zu übernehmen." >&2
+  "$ed" "$tmp" >/dev/tty 2>&1 || true
+  local inhalt; inhalt="$(cat "$tmp")"
+  rm -f "$tmp"
+  printf '%s' "$inhalt"
 }
 
 load_config() {
@@ -8600,13 +8855,14 @@ interactive_start() {
   echo "$(t clau.menu.main.import_md)"
   echo "$(t clau.menu.main.panel)"
   echo "$(t clau.menu.main.subagents)"
+  echo "$(t clau.menu.main.plugins)"
   echo "$(t clau.menu.main.remote_menu)"
   echo "$(t clau.menu.main.endpoint)"
   echo "$(t clau.menu.main.settings)"
   echo "$(t clau.menu.main.daemon)"
   echo "$(t clau.menu.main.reboot)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p s f k e d q reboot, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p s g f k e d q reboot, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -8617,6 +8873,7 @@ interactive_start() {
     n|N) _menu_run run_new_session_named; interactive_start ;;
     m|M) _menu_run choose_sessions_browser; interactive_start ;;
     s|S) _subagenten_menu; interactive_start ;;
+    g|G) _plugins_menu; interactive_start ;;
     w|W) choose_model_interactive; interactive_start ;;
     u|U) choose_user_interactive; interactive_start ;;
     x|X) choose_tools_menu; interactive_start ;;

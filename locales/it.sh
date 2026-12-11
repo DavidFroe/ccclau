@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: it
 declare -gA I18N_IT
+I18N_IT["clau.menu.endpoint.header"]='Endpoint:'
+I18N_IT["clau.menu.endpoint.legend"]='  ● configurato/raggiungibile   ○ non configurato   ✗ non risponde'
+I18N_IT["clau.menu.endpoint.prompt"]='Numero da configurare [1-%s], Invio=indietro: '
 I18N_IT["clau.menu.main.daemon"]='   d) Riavvia daemon'
+I18N_IT["clau.menu.main.endpoint"]='   k) Endpoint …                   (QuiteQue, Anthropic, altri provider)'
 I18N_IT["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Utente: %s]'
 I18N_IT["clau.menu.main.import_md"]='   i) Importa Markdown         (nuova sessione da file)'
 I18N_IT["clau.menu.main.invalid"]='Scelta non valida.'
@@ -10,6 +14,7 @@ I18N_IT["clau.menu.main.more_sessions"]='   m) altro …                       (
 I18N_IT["clau.menu.main.more_sessions_menu"]='   s) Altre sessioni …           (tutte qui / tutte sul sistema / in esecuzione)'
 I18N_IT["clau.menu.main.new_session"]='   n) Nuova sessione                 [Invio]'
 I18N_IT["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_IT["clau.menu.main.plugins"]='   g) Plugin …                     (installati, on/off, configurare, installare)'
 I18N_IT["clau.menu.main.prompt"]='Scelta [%s]: '
 I18N_IT["clau.menu.main.quit"]='   q) Esci'
 I18N_IT["clau.menu.main.reboot"]='   reboot) Riavvia questo computer       (immediatamente, senza conferma)'

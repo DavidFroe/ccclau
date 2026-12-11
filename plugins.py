@@ -16,6 +16,7 @@ Ein Plugin ist ein Ordner <ort>/<name>/ mit plugin.json:
 
 Aufruf (von clau.sh, kein jq nötig):
   plugins.py list                  Zeile pro Plugin: name<TAB>titel<TAB>schalter<TAB>standard
+  plugins.py menue-liste           Für das Plugins-Menü: name<TAB>titel<TAB>an|aus<TAB>ort<TAB>merkmale
   plugins.py konfig NAME           Konfig-Schlüssel des Plugins, je einer pro Zeile
   plugins.py server NAME [SCHL=WERT ...]
                                    MCP-Server-JSON (stdio), leer wenn das Plugin fehlt,
@@ -303,6 +304,31 @@ def werte(pairs):
 def list():
     for p in finden():
         print("%s\t%s\t%s\t%s" % (p["name"], p.get("titel", p["name"]), p["schalter"], p["standard"]))
+
+
+def menue_liste():
+    """Für das Plugins-Menü: name<TAB>titel<TAB>an|aus<TAB>ort<TAB>merkmale (Komma).
+    Zustand wie beim Start: Umgebung > AKTIV(conf) > Standard.
+    Merkmale: einrichtung (hat Felder), unvollstaendig, agent, dienst, repo, fehlt:<Anforderungen>."""
+    merkmale = _merkmale()
+    for p in finden():
+        aktuell = os.environ.get(p["schalter"]) or _conf_laden(p["name"]).get("AKTIV") or p["standard"]
+        mk = []
+        if p.get("einrichtung"):
+            mk.append("einrichtung")
+            if any(_aktiver_wert(p["name"], d) == "" for d in p["einrichtung"]):
+                mk.append("unvollstaendig")
+        if p.get("agent"):
+            mk.append("agent")
+        if p.get("dienst"):
+            mk.append("dienst")
+        if p.get("repo"):
+            mk.append("repo")
+        fehlt = _fehlend(p, merkmale)
+        if fehlt:
+            mk.append("fehlt:" + ",".join(fehlt))
+        print("%s\t%s\t%s\t%s\t%s" % (p["name"], p.get("titel", p["name"]),
+                                      "an" if aktuell == "1" else "aus", p["ort"], ",".join(mk)))
 
 
 def konfig(name):
@@ -1029,6 +1055,8 @@ if __name__ == "__main__":
         server(args[0], args[1:])
     elif cmd == "repo-list":
         repo_list()
+    elif cmd == "menue-liste":
+        menue_liste()
     elif cmd == "add":
         quelle, name, ja = _args_add(args)
         if not quelle:

@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ar
 declare -gA I18N_AR
+I18N_AR["clau.menu.endpoint.header"]='نقاط الوصول:'
+I18N_AR["clau.menu.endpoint.legend"]='  ● مُعدّ/يمكن الوصول   ○ غير مُعدّ   ✗ لا يستجيب'
+I18N_AR["clau.menu.endpoint.prompt"]='رقم للإعداد [1-%s]، Enter=رجوع: '
 I18N_AR["clau.menu.main.daemon"]='   d) إعادة تشغيل الخادم'
+I18N_AR["clau.menu.main.endpoint"]='   k) نقاط الوصول …                (QuiteQue، Anthropic، مزودون آخرون)'
 I18N_AR["clau.menu.main.header"]='clau — %s  [%s, الإطار: %s, المستخدم: %s]'
 I18N_AR["clau.menu.main.import_md"]='   i) استيراد Markdown         (جلسة جديدة من ملف)'
 I18N_AR["clau.menu.main.invalid"]='اختيار غير صالح.'
@@ -10,6 +14,7 @@ I18N_AR["clau.menu.main.more_sessions"]='   m) المزيد …                 
 I18N_AR["clau.menu.main.more_sessions_menu"]='   s) المزيد من الجلسات …           (الكل هنا / الكل في النظام / نشطة)'
 I18N_AR["clau.menu.main.new_session"]='   n) جلسة جديدة                 [Enter]'
 I18N_AR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_AR["clau.menu.main.plugins"]='   g) الإضافات …                   (المثبتة، تشغيل/إيقاف، إعداد، تثبيت)'
 I18N_AR["clau.menu.main.prompt"]='الاختيار [%s]: '
 I18N_AR["clau.menu.main.quit"]='   q) خروج'
 I18N_AR["clau.menu.main.reboot"]='   reboot) إعادة تشغيل هذا الجهاز       (فورا, دون تأكيد)'

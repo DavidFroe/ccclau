@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: tr
 declare -gA I18N_TR
+I18N_TR["clau.menu.endpoint.header"]='Uç noktalar:'
+I18N_TR["clau.menu.endpoint.legend"]='  ● yapılandırılmış/erişilebilir   ○ yapılandırılmamış   ✗ yanıt vermiyor'
+I18N_TR["clau.menu.endpoint.prompt"]='Yapılandırılacak numara [1-%s], Enter=geri: '
 I18N_TR["clau.menu.main.daemon"]='   d) Daemonu yeniden başlat'
+I18N_TR["clau.menu.main.endpoint"]='   k) Uç noktalar …                (QuiteQue, Anthropic, diğer sağlayıcılar)'
 I18N_TR["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Kullanıcı: %s]'
 I18N_TR["clau.menu.main.import_md"]='   i) Markdown içe aktar         (dosyadan yeni oturum)'
 I18N_TR["clau.menu.main.invalid"]='Geçersiz seçim.'
@@ -10,6 +14,7 @@ I18N_TR["clau.menu.main.more_sessions"]='   m) daha fazla …                   
 I18N_TR["clau.menu.main.more_sessions_menu"]='   s) Daha fazla oturum …           (burada tümü / sistemde tümü / çalışan)'
 I18N_TR["clau.menu.main.new_session"]='   n) Yeni oturum                 [Enter]'
 I18N_TR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_TR["clau.menu.main.plugins"]='   g) Eklentiler …                 (kurulu, açık/kapalı, ayarla, kur)'
 I18N_TR["clau.menu.main.prompt"]='Seçim [%s]: '
 I18N_TR["clau.menu.main.quit"]='   q) Çık'
 I18N_TR["clau.menu.main.reboot"]='   reboot) Bu makineyi yeniden başlat       (derhal, onay olmadan)'

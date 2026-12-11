@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: hi
 declare -gA I18N_HI
+I18N_HI["clau.menu.endpoint.header"]='एंडपॉइंट:'
+I18N_HI["clau.menu.endpoint.legend"]='  ● कॉन्फ़िगर/पहुँच योग्य   ○ कॉन्फ़िगर नहीं   ✗ प्रतिक्रिया नहीं'
+I18N_HI["clau.menu.endpoint.prompt"]='कॉन्फ़िगर करने का नंबर [1-%s], Enter=वापस: '
 I18N_HI["clau.menu.main.daemon"]='   d) डेमोन रीस्टार्ट करें'
+I18N_HI["clau.menu.main.endpoint"]='   k) एंडपॉइंट …                   (QuiteQue, Anthropic, अन्य प्रदाता)'
 I18N_HI["clau.menu.main.header"]='clau — %s  [%s, हार्नेस: %s, उपयोगकर्ता: %s]'
 I18N_HI["clau.menu.main.import_md"]='   i) Markdown आयात करें         (फ़ाइल से नया सत्र)'
 I18N_HI["clau.menu.main.invalid"]='अमान्य चयन।'
@@ -10,6 +14,7 @@ I18N_HI["clau.menu.main.more_sessions"]='   m) और …                       
 I18N_HI["clau.menu.main.more_sessions_menu"]='   s) और सत्र …           (यहाँ सभी / सिस्टम पर सभी / चल रहे)'
 I18N_HI["clau.menu.main.new_session"]='   n) नया सत्र                 [Enter]'
 I18N_HI["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_HI["clau.menu.main.plugins"]='   g) प्लगइन …                     (स्थापित, चालू/बंद, कॉन्फ़िगर, स्थापित करें)'
 I18N_HI["clau.menu.main.prompt"]='चुनें [%s]: '
 I18N_HI["clau.menu.main.quit"]='   q) बाहर जाएँ'
 I18N_HI["clau.menu.main.reboot"]='   reboot) यह मशीन रीबूट करें       (तुरंत, पुष्टि के बिना)'

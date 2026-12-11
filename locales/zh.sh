@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: zh
 declare -gA I18N_ZH
+I18N_ZH["clau.menu.endpoint.header"]='端点:'
+I18N_ZH["clau.menu.endpoint.legend"]='  ● 已配置/可达   ○ 未配置   ✗ 无响应'
+I18N_ZH["clau.menu.endpoint.prompt"]='要设置的编号 [1-%s]，回车=返回: '
 I18N_ZH["clau.menu.main.daemon"]='   d) 重启守护进程'
+I18N_ZH["clau.menu.main.endpoint"]='   k) 端点 …                       (QuiteQue、Anthropic、其他提供商)'
 I18N_ZH["clau.menu.main.header"]='clau — %s  [%s, 框架: %s, 用户: %s]'
 I18N_ZH["clau.menu.main.import_md"]='   i) 导入 Markdown         (从文件创建新会话)'
 I18N_ZH["clau.menu.main.invalid"]='无效选择。'
@@ -10,6 +14,7 @@ I18N_ZH["clau.menu.main.more_sessions"]='   m) 更多 …                       
 I18N_ZH["clau.menu.main.more_sessions_menu"]='   s) 更多会话 …           (此处全部 / 系统全部 / 运行中)'
 I18N_ZH["clau.menu.main.new_session"]='   n) 新会话                 [Enter]'
 I18N_ZH["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_ZH["clau.menu.main.plugins"]='   g) 插件 …                       (已安装、开/关、配置、安装)'
 I18N_ZH["clau.menu.main.prompt"]='选择 [%s]: '
 I18N_ZH["clau.menu.main.quit"]='   q) 退出'
 I18N_ZH["clau.menu.main.reboot"]='   reboot) 重启此机器       (立即, 无需确认)'

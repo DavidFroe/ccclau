@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ru
 declare -gA I18N_RU
+I18N_RU["clau.menu.endpoint.header"]='Точки доступа:'
+I18N_RU["clau.menu.endpoint.legend"]='  ● настроено/доступно   ○ не настроено   ✗ не отвечает'
+I18N_RU["clau.menu.endpoint.prompt"]='Номер для настройки [1-%s], Enter=назад: '
 I18N_RU["clau.menu.main.daemon"]='   d) Перезапустить демона'
+I18N_RU["clau.menu.main.endpoint"]='   k) Точки доступа …              (QuiteQue, Anthropic, другие провайдеры)'
 I18N_RU["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Пользователь: %s]'
 I18N_RU["clau.menu.main.import_md"]='   i) Импортировать Markdown         (новая сессия из файла)'
 I18N_RU["clau.menu.main.invalid"]='Неверный выбор.'
@@ -10,6 +14,7 @@ I18N_RU["clau.menu.main.more_sessions"]='   m) ещё …                       
 I18N_RU["clau.menu.main.more_sessions_menu"]='   s) Больше сессий …           (все здесь / все на системе / активные)'
 I18N_RU["clau.menu.main.new_session"]='   n) Новая сессия                 [Enter]'
 I18N_RU["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_RU["clau.menu.main.plugins"]='   g) Плагины …                    (установленные, вкл/выкл, настройка, установка)'
 I18N_RU["clau.menu.main.prompt"]='Выбор [%s]: '
 I18N_RU["clau.menu.main.quit"]='   q) Выйти'
 I18N_RU["clau.menu.main.reboot"]='   reboot) Перезагрузить этот компьютер       (немедленно, без подтверждения)'

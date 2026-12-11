@@ -14,6 +14,7 @@ I18N_DE["clau.menu.main.more_sessions"]='   m) Sessions …                   (%
 I18N_DE["clau.menu.main.more_sessions_menu"]='   s) Weitere Sessions …           (alle hier / alle auf dem System / laufende)'
 I18N_DE["clau.menu.main.new_session"]='   n) Neue Session                 [Enter]'
 I18N_DE["clau.menu.main.panel"]='   p) Panel                        (laufende Sitzungen mit Fortschritt)'
+I18N_DE["clau.menu.main.plugins"]='   g) Plugins …                    (installiert, an/aus, einrichten, installieren)'
 I18N_DE["clau.menu.main.prompt"]='Auswahl [%s]: '
 I18N_DE["clau.menu.main.quit"]='   q) Beenden'
 I18N_DE["clau.menu.main.reboot"]='   reboot) Rechner neu starten       (sofort, ohne Rückfrage)'

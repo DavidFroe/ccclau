@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: pt
 declare -gA I18N_PT
+I18N_PT["clau.menu.endpoint.header"]='Endpoints:'
+I18N_PT["clau.menu.endpoint.legend"]='  ● configurado/acessível   ○ não configurado   ✗ não responde'
+I18N_PT["clau.menu.endpoint.prompt"]='Número para configurar [1-%s], Enter=voltar: '
 I18N_PT["clau.menu.main.daemon"]='   d) Reiniciar daemon'
+I18N_PT["clau.menu.main.endpoint"]='   k) Endpoints …                  (QuiteQue, Anthropic, outros provedores)'
 I18N_PT["clau.menu.main.header"]='clau — %s  [%s, Harness: %s, Usuário: %s]'
 I18N_PT["clau.menu.main.import_md"]='   i) Importar Markdown         (nova sessão a partir de arquivo)'
 I18N_PT["clau.menu.main.invalid"]='Escolha inválida.'
@@ -10,6 +14,7 @@ I18N_PT["clau.menu.main.more_sessions"]='   m) mais …                       (t
 I18N_PT["clau.menu.main.more_sessions_menu"]='   s) Mais sessões …           (todas aqui / todas no sistema / em execução)'
 I18N_PT["clau.menu.main.new_session"]='   n) Nova sessão                 [Enter]'
 I18N_PT["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_PT["clau.menu.main.plugins"]='   g) Plugins …                    (instalados, on/off, configurar, instalar)'
 I18N_PT["clau.menu.main.prompt"]='Escolha [%s]: '
 I18N_PT["clau.menu.main.quit"]='   q) Sair'
 I18N_PT["clau.menu.main.reboot"]='   reboot) Reiniciar este computador       (imediatamente, sem confirmação)'

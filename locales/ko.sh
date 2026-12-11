@@ -1,7 +1,11 @@
 # Erzeugt von tools/i18n_build.py — nicht von Hand bearbeiten.
 # Sprache: ko
 declare -gA I18N_KO
+I18N_KO["clau.menu.endpoint.header"]='엔드포인트:'
+I18N_KO["clau.menu.endpoint.legend"]='  ● 설정됨/연결 가능   ○ 설정 안 됨   ✗ 응답 없음'
+I18N_KO["clau.menu.endpoint.prompt"]='설정할 번호 [1-%s], Enter=뒤로: '
 I18N_KO["clau.menu.main.daemon"]='   d) 데몬 재시작'
+I18N_KO["clau.menu.main.endpoint"]='   k) 엔드포인트 …                 (QuiteQue, Anthropic, 기타 제공자)'
 I18N_KO["clau.menu.main.header"]='clau — %s  [%s, 하네스: %s, 사용자: %s]'
 I18N_KO["clau.menu.main.import_md"]='   i) Markdown 가져오기         (파일에서 새 세션)'
 I18N_KO["clau.menu.main.invalid"]='잘못된 선택입니다.'
@@ -10,6 +14,7 @@ I18N_KO["clau.menu.main.more_sessions"]='   m) 더 보기 …                   
 I18N_KO["clau.menu.main.more_sessions_menu"]='   s) 더 많은 세션 …           (여기 모두 / 시스템 모두 / 실행 중)'
 I18N_KO["clau.menu.main.new_session"]='   n) 새 세션                 [Enter]'
 I18N_KO["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
+I18N_KO["clau.menu.main.plugins"]='   g) 플러그인 …                   (설치됨, 켜기/끄기, 설정, 설치)'
 I18N_KO["clau.menu.main.prompt"]='선택 [%s]: '
 I18N_KO["clau.menu.main.quit"]='   q) 종료'
 I18N_KO["clau.menu.main.reboot"]='   reboot) 이 컴퓨터 재시작       (즉시, 확인 없이)'
