@@ -789,11 +789,11 @@ def agent_md_pfad_bauen(plugin, sid, projekt_ordner=None):
     if team:
         zeilen = []
         for r in team:
-            wie = ('pi_agent_starten(preset="%s", auftrag=…)' % r["name"]) if r["harness"] == "pi" else \
-                  ('clau_spawn: starten(preset="%s", auftrag=…)' % r["name"])
+            wie = 'clau_spawn: starten(preset="%s", auftrag=…)' % r["name"]
             zeilen.append("- **%s** (%s, %s%s): %s → %s" % (r["name"], r["harness"], r["modell"],
                                                           ", nur lesen" if r["nur_lesen"] else "", r["beschreibung"], wie))
-        teile.append("## Dein Team (Fachrollen)\nTeilaufgaben gibst du an diese Rollen ab; die Rolle bringt ihren Prompt mit. "
+        teile.append("## Dein Team (Fachrollen)\nDu planst und löst die schweren Aufgaben selbst; Teilaufgaben gibst du an "
+                     "diese Rollen ab (spart deinen Kontext und Kosten); die Rolle bringt ihren Prompt mit. "
                      "Der Auftrag muss vollständig sein (Ziel, Dateien, Fertig-Kriterium), die Rolle kennt deinen Verlauf nicht. "
                      "Prüfe ihr Ergebnis, bevor du es übernimmst.\n" + "\n".join(zeilen))
     teile.append(
@@ -827,15 +827,19 @@ def agent_md_pfad_bauen(plugin, sid, projekt_ordner=None):
     if presets:
         zeilen = []
         for p in presets:
-            werkzeug = "`pi_agent_starten` (preset=%s)" if p["harness"] == "pi" else "`starten` von clau_spawn (preset=%s)"
-            zeilen.append("- %s: %s + %s%s → %s" % (p["name"], p["harness"], p["modell"],
-                                                   (" – " + p["info"]) if p.get("info") else "", werkzeug % p["name"]))
+            zeilen.append("- %s: %s + %s%s → `starten` von clau_spawn (preset=%s)" % (
+                p["name"], p["harness"], p["modell"],
+                (" – " + p["info"]) if p.get("info") else "", p["name"]))
         teile.append(
-            "## Unteragenten\n"
-            "Abgegrenzte Teilaufgaben (Recherche, Datenblatt auswerten, Dateien prüfen, Routinearbeit) gibst du an "
-            "Unteragenten ab – das spart Kontext und Kosten. Erlaubt sind nur diese Presets:\n" + "\n".join(zeilen) +
-            "\nNimm das günstigste passende; pi-Aufträge mehrere parallel starten, danach einmal "
-            "`pi_agent_abwarten`. Was Überblick über das ganze Projekt braucht, machst du selbst.")
+            "## Unteragenten — gib Aufgaben ab, um Token zu sparen\n"
+            "Du planst und löst die schweren Aufgaben selbst. Abgegrenzte Teilaufgaben (Recherche, Datenblatt "
+            "auswerten, Dateien prüfen, Routinearbeit, einzelne Änderungen) gibst du an Unteragenten ab: "
+            "`starten` von clau_spawn mit preset=<Name> und vollständigem auftrag (Ziel, Dateien, Fertig-Kriterium — "
+            "der Unteragent kennt deinen Verlauf nicht). Das spart deinen Kontext und Kosten; Modell und Rolle "
+            "kommen aus dem Preset. Erlaubt sind nur diese Presets:\n" + "\n".join(zeilen) +
+            "\nNimm das günstigste passende. Mehrere unabhängige pi-Aufträge: alle nacheinander starten, dann "
+            "einmal `pi_agent_abwarten`. Prüfe das Ergebnis, bevor du es übernimmst. "
+            "Was Überblick über das ganze Projekt braucht, machst du selbst.")
     elif plugin_einstellung(plugin, "SUB_HARNESS") == "pi" and plugin_einstellung(plugin, "SUB_MODELL"):
         gross = plugin_einstellung(plugin, "SUB_MODELL_GROSS")
         teile.append(
@@ -1062,9 +1066,19 @@ class Manager:
         if ev.get("type") == "assistant" and isinstance(ev.get("message", {}).get("content"), list):
             roll = {r["name"] for r in ((_plugin_eintrag(s.d["plugin"]) or {}).get("rollen") or [])}
             for b in ev["message"]["content"]:
-                pre = (b.get("input") or {}).get("preset") if isinstance(b, dict) and b.get("type") == "tool_use" else None
+                if not (isinstance(b, dict) and b.get("type") == "tool_use"):
+                    continue
+                pre = (b.get("input") or {}).get("preset")
                 if pre in roll:
                     s.rolle = pre
+                # Subagenten-Starts immer melden (auch Stufe 3): wer wird mit welchem Preset/Modell losgeschickt
+                name = b.get("name") or ""
+                if name.endswith(("pi_agent_starten", "starten")) and ("pi_agent" in name or "spawn" in name):
+                    inp = b.get("input") or {}
+                    auftrag = sm.kurz(str(inp.get("auftrag") or ""), 100)
+                    self._melden(s, "🤖 Subagent gestartet: Preset %s%s\n   Auftrag: %s" % (
+                        inp.get("preset") or "(keins)",
+                        " · Modell " + inp["modell"] if inp.get("modell") else "", auftrag))
         vorn = "%s: " % self._tun_text(s)
         for art_stufe, art, text in sm.ereignis_texte(ev):
             if art == "ende":

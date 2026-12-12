@@ -145,7 +145,8 @@ class Weitergabe(Basis):
             with open(cs.agent_md_pfad_bauen("testpl", "s1"), encoding="utf-8") as f:
                 text = f.read()
         self.assertIn("Dein Team", text)
-        self.assertIn('pi_agent_starten(preset="pruefer"', text)
+        # einheitlicher Weg: spawn.starten für alle Presets (pi und claude)
+        self.assertIn('starten(preset="pruefer"', text)
         self.assertIn('starten(preset="entwickler"', text)
         self.assertIn("nur lesen", text)
 

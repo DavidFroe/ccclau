@@ -1169,6 +1169,8 @@ Menüs und Meldungen von clau und nano gibt es in 16 Sprachen (en, de, es, fr, p
 ## Subagenten: Ebenen und Menü
 
 - Hauptmenü `s`: alles zu Subagenten an einer Stelle (Modell, Denktiefe, gleichzeitige Sitzungen, Meldestufe, Presets, laufende anzeigen/beenden).
+- Meldestufe (`debug`, 0–3) steuert, was der Sitzungsdienst in Telegram meldet: 0 alles (Denken, Werkzeuge, Ergebnisse), 1 Denkschritte, 2 erledigte Punkte, 3 nur Endbericht. **Subagenten-Starts werden immer gemeldet** (🤖 Preset + Auftrag), auch bei Stufe 3 — so ist sichtbar, wann die Sitzung wen loschickt.
+- Sitzungsauftrag (`agent.md`) sagt der Sitzung jetzt ausdrücklich: planen und schwere Aufgaben selbst lösen, abgegrenzte Teilaufgaben an Unteragenten abgeben (spart Kontext/Kosten) — einheitlich über `starten` von clau_spawn mit Preset.
 - Ebenen, von oben nach unten: **Sitzung** (Sitzungsmenü, Taste `u`) › **Ordner** (`.clau.conf`: `CLAU_ROLLE_SUBAGENT_MODELL`, `CLAU_ROLLE_SUBAGENT_EFFORT`) › **Rechner** (`~/.config/clau/rollen.json`, `clau --rollen`). Was ausdrücklich gesetzt ist (`-m`, Umgebung), gilt vor allem.
 - Leer oder `-` im Sitzungsmenü löscht die Überschreibung der Sitzung.
 - Standardgrenzen: Der Telegram-Bot startet 1 Hauptagent gleichzeitig (Rolle `subagent`, Feld `parallel`, Standard 1). Jeder Hauptagent darf 3 Subagenten gleichzeitig (`CLAU_PI_SUB_MAX`, Standard 3, `0` = keine). Schon gespeicherte Werte in `.clau.conf` bleiben, wie sie sind.

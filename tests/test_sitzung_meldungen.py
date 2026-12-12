@@ -96,16 +96,18 @@ class Dienst(unittest.TestCase):
 
     def test_stufen(self):
         self.ereignisse(0)
-        self.assertEqual(len(self.msgs), 3)                      # Werkzeug, Text, Ende
-        self.assertIn("Schaltungsentwickler konstruiert", self.msgs[1])
+        self.assertEqual(len(self.msgs), 4)                      # Subagent-Start, Werkzeug, Text, Ende
+        self.assertIn("Subagent gestartet", self.msgs[0])
+        self.assertIn("Schaltungsentwickler konstruiert", self.msgs[2])
         self.msgs.clear(); self.s.rolle = None
         self.ereignisse(1)
-        self.assertEqual(len(self.msgs), 2)                      # Text, Ende
+        self.assertEqual(len(self.msgs), 3)                      # Subagent-Start, Text, Ende
         self.msgs.clear(); self.s.rolle = None
         self.ereignisse(3)
-        self.assertEqual(len(self.msgs), 1)
-        self.assertIn("Alles gebaut", self.msgs[0])
-        self.assertNotIn("Team", self.msgs[0])
+        self.assertEqual(len(self.msgs), 2)                      # Subagent-Start (immer), Ende
+        self.assertIn("Subagent gestartet", self.msgs[0])
+        self.assertIn("Alles gebaut", self.msgs[1])
+        self.assertNotIn("Team", self.msgs[1])
         self.assertIn("meldung", [v["rolle"] for v in self.s.verlauf_lesen(10)])
 
     def test_plan_punkte_stufe2(self):
