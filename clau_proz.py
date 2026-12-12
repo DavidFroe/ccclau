@@ -228,6 +228,38 @@ def ohne_tmux(jetzt_ms=None):
     return aus
 
 
+def pi_jobs(jetzt=None):
+    """pi-Subagenten-Aufträge (pi_sub_mcp schreibt <LOG_DIR>/<id>.json): laufende und die
+    letzten beendeten (10 min). Je Eintrag: (id, status, auftrag, modell, speicher, sekunden, ordner).
+    Speicher nur bei laufenden (Prozessbaum des MCP-Servers); beendete ohne RAM."""
+    log_dir = os.environ.get("CLAU_PI_SUB_LOG_DIR") or os.path.join(CACHE, "pi-sub")
+    jetzt = jetzt or time.time()
+    baum = None
+    aus = []
+    for pfad in sorted(glob.glob(os.path.join(log_dir, "p*.json"))):
+        try:
+            d = json.loads(_lies(pfad))
+        except ValueError:
+            continue
+        st = d.get("status") or "?"
+        t0, t1 = d.get("t0"), d.get("t1")
+        if st in ("fertig", "fehler", "timeout"):
+            # beendete nur 10 min zeigen, danach aus dem Panel
+            if not t1 or jetzt - t1 > 600:
+                continue
+            sek = int((t1 or jetzt) - (t0 or t1 or jetzt))
+            ram = "-"
+        else:
+            sek = int(jetzt - (t0 or jetzt)) if t0 else 0
+            if baum is None:
+                baum = prozessbaum()
+            pid = d.get("pid")
+            ram = mb(baum_rss(pid, baum)) if pid in baum else "-"
+        aus.append((d.get("id") or "?", st, (d.get("auftrag") or "")[:60],
+                    d.get("modell") or "?", ram, max(0, sek), d.get("cwd") or ""))
+    return aus
+
+
 if __name__ == "__main__":
     cmd, args = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if cmd == "sitzungen":
@@ -235,6 +267,9 @@ if __name__ == "__main__":
             print("\t".join(str(x) for x in z))
     elif cmd == "ohne-tmux":
         for z in ohne_tmux():
+            print("\t".join(str(x) for x in z))
+    elif cmd == "pi-jobs":
+        for z in pi_jobs():
             print("\t".join(str(x) for x in z))
     elif cmd == "system":
         c, ru, rt, su, st, last = system()

@@ -124,7 +124,8 @@ class Weitergabe(Basis):
             self.assertEqual(namen, ["entwickler", "pruefer"])
             sp = cs.spawn_server("testpl")
             presets = json.loads(sp["env"]["CLAU_SPAWN_PRESETS_JSON"])
-            self.assertEqual(set(presets), {"entwickler"})
+            # spawn bekommt alle Presets (pi+claude) — spawn.starten startet beide
+            self.assertEqual(set(presets), {"entwickler", "pruefer"})
             self.assertEqual(presets["entwickler"]["prompt"], "Rechne sauber.")
             gesehen = {}
 

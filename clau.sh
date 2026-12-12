@@ -7802,8 +7802,18 @@ choose_panel() {
       [[ "$o_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + o_sek )); o_sek="$(_panel_dauer "$o_sek")"; }
       frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$o_st" "$o_art" "$o_name" "$o_mdl" "$o_ram" "$o_sek" "$o_dir" "pid $o_pid")${el}${nl}"
     done < <(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)
-    [[ "$i" -gt 0 || "$o_n" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
-    [[ "$i" -gt 0 || "$o_n" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
+    # pi-Subagenten-Aufträge (pi_sub_mcp / spawn.starten mit pi-Preset): laufen als Prozesse, nicht als tmux-Sitzung
+    local pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir pj_n=0
+    while IFS=$'\t' read -r pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir; do
+      [[ -n "$pj_id" ]] || continue
+      [[ "$pj_n" -gt 0 ]] || frame+="  pi-Subagenten:${el}${nl}"
+      pj_n=$((pj_n+1))
+      pj_dir="${pj_dir/#$HOME/~}"; [[ "${#pj_dir}" -le 26 ]] || pj_dir="…${pj_dir: -25}"
+      [[ "$pj_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + pj_sek )); pj_sek="$(_panel_dauer "$pj_sek")"; }
+      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$pj_st" "pi" "$pj_auf" "$pj_mdl" "$pj_ram" "$pj_sek" "$pj_dir" "$pj_id")${el}${nl}"
+    done < <(python3 "$CLAU_DIR/clau_proz.py" pi-jobs 2>/dev/null || true)
+    [[ "$i" -gt 0 || "$o_n" -gt 0 || "$pj_n" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
+    [[ "$i" -gt 0 || "$o_n" -gt 0 || "$pj_n" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
     # Andere Rechner (Overlord): Abfrage per SSH im Hintergrund alle 10 s, das Panel zeigt den letzten Stand
     local ov_conf="${OVERLORD_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/overlord.json}"
     if [[ "${CLAU_PANEL_REMOTE:-1}" == "1" && -s "$ov_conf" && -f "$OVERLORD_SCRIPT" ]]; then

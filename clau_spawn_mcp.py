@@ -184,15 +184,39 @@ def _pi_starten(preset, p, a):
         sys_add += "\n\n## Deine Rolle\n" + rolle
     cmd = [bin_pi, "-p", "--no-session", "-ne", "-ns", "-np", "--model", marg,
            "--tools", tools, "--append-system-prompt", sys_add, "--", a.get("auftrag") or ""]
+    # Status-Datei fürs Panel (gleiches Format wie pi_sub_mcp)
+    import time as _time
+    log_dir = os.environ.get("CLAU_PI_SUB_LOG_DIR") or os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "clau", "pi-sub")
+    jid = "s%d-%d" % (os.getpid(), int(_time.time()))
+    stand = {"id": jid, "status": "läuft", "modell": "%s (%s)" % (preset, p["modell"]),
+             "auftrag": (a.get("auftrag") or "")[:120], "t0": _time.time(), "t1": None,
+             "cwd": a.get("ordner") or _proj(), "pid": os.getpid(), "log": ""}
+    def _stand(st):
+        stand["status"] = st
+        if st in ("fertig", "fehler", "timeout"):
+            stand["t1"] = _time.time()
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+            tmp = os.path.join(log_dir, jid + ".json.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(stand, f, ensure_ascii=False)
+            os.replace(tmp, os.path.join(log_dir, jid + ".json"))
+        except OSError:
+            pass
+    _stand("läuft")
     try:
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=int(os.environ.get("CLAU_PI_SUB_TIMEOUT", "1800") or 1800),
                            env=dict(os.environ, PI_OFFLINE="1", PI_TELEMETRY="0"),
                            cwd=a.get("ordner") or _proj())
     except subprocess.TimeoutExpired:
+        _stand("timeout")
         return "pi-Auftrag: Timeout", True
     except OSError as e:
+        _stand("fehler")
         return "pi konnte nicht gestartet werden (%s): %s" % (bin_pi, e), True
+    _stand("fertig" if r.returncode == 0 else "fehler")
     out = (r.stdout or "").strip()
     if r.returncode:
         out += ("\n[stderr]\n" + (r.stderr or "")[-2000:]) if r.stderr else ""

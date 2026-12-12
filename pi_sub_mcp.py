@@ -126,9 +126,25 @@ class Job:
             d["bericht"] = t or "(keine Ausgabe)"
         return d
 
+    def _stand(self):
+        """Status-Datei fürs Panel (clau_proz.py pi-jobs): eine JSON-Datei je Auftrag."""
+        try:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            pfad = os.path.join(LOG_DIR, self.id + ".json")
+            tmp = pfad + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"id": self.id, "status": self.status, "modell": self.label or self.modell,
+                           "auftrag": self.auftrag[:120], "t0": self.t0, "t1": self.t1,
+                           "cwd": os.getcwd(), "pid": os.getpid(), "log": self.logname}, f, ensure_ascii=False)
+            os.replace(tmp, pfad)
+        except OSError:
+            pass
+
     def run(self):
+        self._stand()                      # wartet (in der Schlange)
         with _sem:
             self.status, self.t0 = "läuft", time.time()
+            self._stand()
             cmd = [PI_BIN, "-p", "--no-session", "-ne", "-ns", "-np"]
             if self.modell:
                 cmd += ["--model", self.modell]
@@ -146,6 +162,7 @@ class Job:
             except OSError as e:
                 self.status, self.out = "fehler", f"pi konnte nicht gestartet werden ({PI_BIN}): {e}"
             self.t1 = time.time()
+        self._stand()
         try:
             os.makedirs(LOG_DIR, exist_ok=True)
             with open(os.path.join(LOG_DIR, self.logname), "w", encoding="utf-8") as f:
