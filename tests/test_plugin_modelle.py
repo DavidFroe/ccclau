@@ -115,7 +115,8 @@ class Presets(unittest.TestCase):
 
     def test_spawn_mit_presets(self):
         s = self.cs.spawn_server("kicad")
-        self.assertEqual(json.loads(s["env"]["CLAU_SPAWN_PRESETS_JSON"]), {"cc-141": {"modell": "owl:141", "effort": "low"}})
+        self.assertEqual(json.loads(s["env"]["CLAU_SPAWN_PRESETS_JSON"]), {"cc-141": {"harness": "claude", "modell": "owl:141", "effort": "low"},
+                          "pi-auto": {"harness": "pi", "modell": "owl:279"}})     # spawn bekommt alle Presets (pi + claude)
         self.assertEqual(s["env"]["CLAU_QQ_USER"], "toni")
 
     def test_anleitung(self):
