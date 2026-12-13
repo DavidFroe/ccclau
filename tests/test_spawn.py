@@ -80,6 +80,16 @@ try:
     pruefe("Fehler bei unbekanntem Agent", clau("--spawn", "--agent", "nix").returncode != 0)
     pruefe("stop unbekannt → Fehler", clau("--spawn-stop", "gibtsnicht").returncode != 0)
     pruefe("stop nach Name", clau("--spawn-stop", "Demo").returncode == 0)
+    # --tools: feste Werkzeugliste (nur lesen) kommt bei claude an
+    if os.path.exists(argsf): os.remove(argsf)
+    r = clau("--spawn", "--name", "Lese", "-m", "haiku", "-p", "Lies nur", "--tools", "Read,Glob,Grep")
+    for _ in range(40):
+        if os.path.exists(argsf): break
+        time.sleep(0.25)
+    a3 = open(argsf).read() if os.path.exists(argsf) else ""
+    pruefe("--tools erreicht claude", r.returncode == 0 and "--tools Read,Glob,Grep" in a3, r.stdout + r.stderr + a3)
+    pruefe("--tools mit Unsinn → Fehler", clau("--spawn", "--name", "Bad", "-m", "haiku", "-p", "x", "--tools", "Read;rm").returncode != 0)
+    clau("--spawn-stop", "Lese")
     clau("--spawn-stop", "FM"); clau("--spawn-stop", "FMov")
     pruefe("danach keine Sitzung", "Keine clau-tmux-Sitzungen" in clau("--spawn-list").stdout)
 finally:

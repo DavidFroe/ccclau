@@ -1192,5 +1192,5 @@ Menüs und Meldungen von clau und nano gibt es in 16 Sprachen (en, de, es, fr, p
 - Die Freigaben pro Verzeichnis bleiben im Menü `x` (Tools/MCP); `g` verwaltet den Bestand auf dem Rechner.
 - Rollen-Presets (Menü `s` → 5 → `v`): zusätzlich `coder`, `analyst` und `support` (eigene Rollen-Prompts; `analyst` und `support` dürfen nur lesen).
 - Preset-Feld `pruefung` (Befehl): bei pi-Presets führt die Harness ihn nach dem Auftrag selbst aus und meldet grün/rot (Fehler bei rot). Bei Claude-Presets steht er als Abgabe-Regel im Auftrag (Anweisung, keine harte Sperre).
-- Preset-Feld `nur_lesen`: bei pi sind nur lesende Werkzeuge erlaubt; bei Claude-Presets steht die Regel im Auftrag (Anweisung).
+- Preset-Feld `nur_lesen`: bei pi sind nur lesende Werkzeuge erlaubt; bei Claude-Presets startet `clau --spawn --tools Read,Glob,Grep` die Sitzung nur mit diesen Built-in-Werkzeugen (harte Sperre, auch kein Bash; MCP-Werkzeuge der Plugins bleiben) und die Regel steht zusätzlich im Auftrag.
 - `agenten_liste` liefert kompakt nur Name, Art, Herkunft und einen Satz; den vollen Text lädt der Subagent selbst. `voll=true` zeigt alles.

@@ -100,6 +100,7 @@ p = aufrufe[0][aufrufe[0].index("-p") + 1]
 pruefe("claude: Rechte", "Nur lesen" in p, True)
 pruefe("claude: Abgabe-Regel", "Exit-Code 0" in p and "`true`" in p, True)
 pruefe("claude: Rolle", "Rolle X" in p, True)
+pruefe("claude: harte Sperre --tools", aufrufe[0][aufrufe[0].index("--tools") + 1] == "Read,Glob,Grep" if "--tools" in aufrufe[0] else False, True)
 kompakt = json.loads(ns["run"]("agenten_liste", {})[0])
 voll = json.loads(ns["run"]("agenten_liste", {"voll": True})[0])
 pruefe("liste kompakt: keine Datei", all("datei" not in x for x in kompakt) and len(kompakt) > 0, True)

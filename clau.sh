@@ -4334,6 +4334,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --gateway [start|stop|status]  lokales OpenAI-Gateway (routet nach Modell-ID)
   clau --anbieter <befehl>            Anbieter verwalten: anmelden|abmelden|testen|entfernen|liste|katalog [text]
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
+  clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
@@ -5964,6 +5965,7 @@ _plugin_mcp_args() {
 _mit_plugin_mcp() {
   local pa=() a
   while IFS= read -r a; do pa+=("$a"); done < <(_plugin_mcp_args; _overlord_claude_args)
+  [[ -z "${CLAU_SPAWN_TOOLS:-}" ]] || pa+=(--tools "$CLAU_SPAWN_TOOLS")      # Spawn mit fester Werkzeugliste (nur_lesen)
   CLAUDE_ARGS_MIT_PLUGINS=("$@" "${pa[@]}")
   return 0
 }
@@ -7572,6 +7574,7 @@ _tmux_wrap() {
     done
     [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
     [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
+    [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
@@ -7605,10 +7608,11 @@ TMUXLOOP
 #   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
-  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0
+  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --name) name="${2:-}"; shift 2 ;;
+      --tools) tools="${2:-}"; shift 2 ;;
       -m|--mdl|--model) model="${2:-}"; shift 2 ;;
       --effort) effort="${2:-}"; shift 2 ;;
       -f|--folder) dir="${2:-}"; dir_explicit=1; shift 2 ;;
@@ -7618,6 +7622,7 @@ _spawn_cmd() {
       *) echo "--spawn: unbekannte Option: $1" >&2; return 1 ;;
     esac
   done
+  [[ "$tools" =~ ^[A-Za-z0-9_,:.*-]*$ ]] || { echo "--spawn: --tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep)" >&2; return 1; }
   [[ -d "$dir" ]] || { echo "--spawn: Ordner fehlt: $dir" >&2; return 1; }
   dir="$(cd "$dir" && pwd)"
   case "$effort" in ""|low|medium|high|max) ;; *) echo "--spawn: --effort erwartet low|medium|high|max" >&2; return 1 ;; esac
@@ -7707,6 +7712,7 @@ PY
   local sid; sid="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || python3 -c 'import uuid;print(uuid.uuid4())')"
   [[ -z "$effort" ]] || EFFORT_LEVEL="$effort"
   _START_PROMPT="$prompt"
+  _SPAWN_TOOLS="$tools"
   CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
   _session_tmux_set "$sid" 1
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
@@ -9869,7 +9875,10 @@ parse_args() {
         CLI_BACKEND_OVERRIDE="${CLAU_TMUX_CLI_BACKEND_OVERRIDE:-}"
         _START_PROMPT="${CLAU_TMUX_START_PROMPT:-}"
         EFFORT_LEVEL="${CLAU_TMUX_EFFORT:-${EFFORT_LEVEL:-}}"
-        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT CLAU_TMUX_EFFORT
+        # Werkzeugliste des Spawns (nur diese Built-in-Werkzeuge): Claude-Modelle --tools, owl-Modelle CLAU_OWL_TOOLS
+        CLAU_SPAWN_TOOLS="${CLAU_TMUX_TOOLS:-}"
+        [[ -z "$CLAU_SPAWN_TOOLS" ]] || CLAU_OWL_TOOLS="$CLAU_SPAWN_TOOLS"
+        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT CLAU_TMUX_EFFORT CLAU_TMUX_TOOLS
         ACTION="tmux-inner"; TMUX_INNER_ACTION="${2:-resume}"; TMUX_INNER_SID="${3:-}"; TMUX_INNER_NAME="${4:-}"
         shift $(( $# < 4 ? $# : 4 ))
         ;;

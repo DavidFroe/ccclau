@@ -11,6 +11,7 @@ import sys
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 CLAU = os.path.join(HIER, "clau.sh")
+NUR_LESEN_TOOLS = "Read,Glob,Grep"
 STR = {"type": "string"}
 LST = {"type": "array", "items": STR}
 
@@ -254,6 +255,7 @@ def run(name, a):
                     teile.append("## Deine Rolle\n%s" % rolle)
                 teile.append("## Auftrag\n%s" % a["auftrag"])
                 if p.get("nur_lesen") or a.get("nur_lesen"):
+                    a["nur_lesen_hart"] = True
                     teile.append("## Rechte\nNur lesen: Du darfst keine Dateien anlegen, ändern oder löschen.")
                 if p.get("pruefung"):
                     teile.append("## Abgabe-Regel\nFühre vor der Abgabe aus: `%s`. Melde nur dann „fertig“, wenn der Befehl "
@@ -272,6 +274,8 @@ def run(name, a):
             cmd += ["--effort", a["effort"]]
         if a.get("ordner"):
             cmd += ["-f", a["ordner"]]
+        if a.get("nur_lesen_hart"):
+            cmd += ["--tools", NUR_LESEN_TOOLS]      # echte Sperre: nur lesende Built-in-Werkzeuge
         return _clau(*cmd, cwd=a.get("ordner") or None)
     if name == "liste":
         return _clau("--spawn-list")
