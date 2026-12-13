@@ -37,8 +37,9 @@ TOOLS = [
     ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
     ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
     ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
-    ("agenten_liste", "Vorlagen-Katalog: alle Subagenten-Vorlagen (subagenten/ und team/agents/) mit Titel, "
-     "Kurzbeschreibung, Herkunft, Standardwerten aus der Kopfzeile und ob ein Auftrag vorliegt.", {}, []),
+    ("agenten_liste", "Vorlagen-Katalog (kompakt: Name, Art, Herkunft, ein Satz). Den vollen Text lädt der Subagent selbst über "
+     "starten(agent=…). Mit voll=true zusätzlich Titel, Standardwerte aus der Kopfzeile, Datei und Auftrag.",
+     {"voll": {"type": "boolean"}}, []),
     ("vorlage_anlegen", "Neue Vorlage subagenten/subagent_<name>.md nach Standardgerüst (Ziel, Regeln, Prüfung, Abgabe) anlegen. "
      "Namen nur [a-z0-9_]; vorhandene Vorlagen werden nicht überschrieben (bestaetigen=true nötig).",
      {"name": STR, "ziel": STR, "regeln": STR, "pruefung": STR, "abgabe": STR,
@@ -216,11 +217,23 @@ def _pi_starten(preset, p, a):
     except OSError as e:
         _stand("fehler")
         return "pi konnte nicht gestartet werden (%s): %s" % (bin_pi, e), True
-    _stand("fertig" if r.returncode == 0 else "fehler")
     out = (r.stdout or "").strip()
+    pruef_rc = 0
+    if p.get("pruefung") and r.returncode == 0:
+        # Harte Prüfung durch die Harness: der Befehl läuft nach dem Auftrag, nicht auf Zuruf des Modells
+        try:
+            pr = subprocess.run(["bash", "-c", p["pruefung"]], capture_output=True, text=True, timeout=600,
+                                cwd=a.get("ordner") or _proj())
+            pruef_rc = pr.returncode
+            out += "\n\n[Prüfung %s: %s]\n%s" % ("grün" if pruef_rc == 0 else "ROT (Exit %d)" % pruef_rc, p["pruefung"],
+                                                  ((pr.stdout or "") + (pr.stderr or "")).strip()[-1500:])
+        except (subprocess.TimeoutExpired, OSError) as e:
+            pruef_rc = 1
+            out += "\n\n[Prüfung ROT: %s: %s]" % (p["pruefung"], e)
+    _stand("fertig" if r.returncode == 0 and pruef_rc == 0 else "fehler")
     if r.returncode:
         out += ("\n[stderr]\n" + (r.stderr or "")[-2000:]) if r.stderr else ""
-    return ("preset %s (pi, %s):\n%s" % (preset, p["modell"], out or "(keine Ausgabe)")), r.returncode != 0
+    return ("preset %s (pi, %s):\n%s" % (preset, p["modell"], out or "(keine Ausgabe)")), r.returncode != 0 or pruef_rc != 0
 
 
 def run(name, a):
@@ -235,8 +248,17 @@ def run(name, a):
             # Preset-Vorgabe: Modell/Effort immer aus dem Preset, ausdrücklich gesetzte Werte fliegen raus
             a = dict(a, modell=p["modell"], effort=p.get("effort") or "")
             rolle = p.get("prompt")      # Rollen-Prompt des Presets gehört immer dazu
-            if rolle and a.get("auftrag"):
-                a["auftrag"] = "## Deine Rolle\n%s\n\n## Auftrag\n%s" % (rolle, a["auftrag"])
+            if a.get("auftrag"):
+                teile = []
+                if rolle:
+                    teile.append("## Deine Rolle\n%s" % rolle)
+                teile.append("## Auftrag\n%s" % a["auftrag"])
+                if p.get("nur_lesen") or a.get("nur_lesen"):
+                    teile.append("## Rechte\nNur lesen: Du darfst keine Dateien anlegen, ändern oder löschen.")
+                if p.get("pruefung"):
+                    teile.append("## Abgabe-Regel\nFühre vor der Abgabe aus: `%s`. Melde nur dann „fertig“, wenn der Befehl "
+                                 "mit Exit-Code 0 endet; sonst behebe den Fehler oder melde ihn mit der Ausgabe." % p["pruefung"])
+                a["auftrag"] = "\n\n".join(teile)
         cmd = ["--spawn"]
         if a.get("agent"):
             cmd += ["--agent", a["agent"]]
@@ -261,7 +283,11 @@ def run(name, a):
     if name == "stopp":
         return _clau("--spawn-stop", a["sitzung"])
     if name == "agenten_liste":
-        return json.dumps(agenten_liste(), ensure_ascii=False, indent=1), False
+        liste = agenten_liste()
+        if not a.get("voll"):
+            liste = [{"name": x["name"], "art": x.get("art", ""), "herkunft": x.get("herkunft", ""),
+                      "kurz": (x.get("kurz") or "")[:100]} for x in liste]
+        return json.dumps(liste, ensure_ascii=False, indent=1), False
     if name == "vorlage_anlegen":
         return vorlage_anlegen(a)
     return "unbekannt: " + name, True

@@ -57,7 +57,7 @@ open(os.path.join(proj, "subagenten", "vorlagen", "fabric", "summarize.md"), "w"
     "# IDENTITY and PURPOSE\n\nYou are an expert summarizer. Summarize well.\n")
 
 try:
-    txt, bad = aufruf(proj, "agenten_liste", {})
+    txt, bad = aufruf(proj, "agenten_liste", {"voll": True})
     pruefe("agenten_liste läuft", not bad, txt)
     data = json.loads(txt)
     names = {a["name"]: a for a in data}

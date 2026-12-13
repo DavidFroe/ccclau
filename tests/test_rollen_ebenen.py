@@ -70,4 +70,38 @@ with tempfile.TemporaryDirectory() as t:
     pj = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
     pruefe("alter Preset bekommt Prompt", bool(pj["pi-auto"].get("prompt")), True)
     pruefe("geändertes Modell bleibt ohne Prompt", pj["cc-141"].get("prompt"), None)
+# Rollen-Presets, Prüfbefehl, kompakte Liste
+with tempfile.TemporaryDirectory() as t:
+    env = dict(os.environ, XDG_CONFIG_HOME=t, HOME=t)
+    subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER)
+    subprocess.run(["python3", "rollen.py", "preset", "pruef", "harness=claude", "modell=sonnet", "pruefung=python3 -m unittest -q"], env=env, capture_output=True, text=True, cwd=HIER)
+    pj = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
+    pruefe("rolle coder", "Coding-Agent" in pj.get("coder", {}).get("prompt", ""), True)
+    pruefe("analyst nur lesen", pj.get("analyst", {}).get("nur_lesen"), True)
+    pruefe("coder nicht nur lesen", pj.get("coder", {}).get("nur_lesen"), None)
+    pruefe("pruefung gespeichert", pj.get("pruef", {}).get("pruefung"), "python3 -m unittest -q")
+
+def laden(presets):
+    env = dict(os.environ, CLAU_SPAWN_PRESETS_JSON=json.dumps(presets), CLAU_SPAWN_DIR=HIER)
+    code = "import sys,json; sys.path.insert(0,%r); src=open(%r).read().split('for line in sys.stdin:')[0]; ns={'__file__':%r,'__name__':'t'}; exec(compile(src,'x','exec'),ns); print(json.dumps(ns))" % (HIER, os.path.join(HIER,"clau_spawn_mcp.py"), os.path.join(HIER,"clau_spawn_mcp.py"))
+    return env
+import importlib.util
+def spawn_modul(presets):
+    os.environ["CLAU_SPAWN_PRESETS_JSON"] = json.dumps(presets); os.environ["CLAU_SPAWN_DIR"] = HIER
+    src = open(os.path.join(HIER, "clau_spawn_mcp.py"), encoding="utf-8").read().split("for line in sys.stdin:")[0]
+    ns = {"__file__": os.path.join(HIER, "clau_spawn_mcp.py"), "__name__": "spawn_t"}
+    exec(compile(src, "clau_spawn_mcp.py", "exec"), ns)
+    return ns
+ns = spawn_modul({"c": {"harness": "claude", "modell": "sonnet", "prompt": "Rolle X", "nur_lesen": True, "pruefung": "true"}})
+aufrufe = []
+ns["_clau"] = lambda *a, cwd=None: (aufrufe.append(a) or ("ok", False))
+ns["run"]("starten", {"auftrag": "Tu es", "preset": "c"})
+p = aufrufe[0][aufrufe[0].index("-p") + 1]
+pruefe("claude: Rechte", "Nur lesen" in p, True)
+pruefe("claude: Abgabe-Regel", "Exit-Code 0" in p and "`true`" in p, True)
+pruefe("claude: Rolle", "Rolle X" in p, True)
+kompakt = json.loads(ns["run"]("agenten_liste", {})[0])
+voll = json.loads(ns["run"]("agenten_liste", {"voll": True})[0])
+pruefe("liste kompakt: keine Datei", all("datei" not in x for x in kompakt) and len(kompakt) > 0, True)
+pruefe("liste voll: Datei", any("datei" in x for x in voll), True)
 print("OK" if not fehler else "FEHLGESCHLAGEN"); sys.exit(1 if fehler else 0)

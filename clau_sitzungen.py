@@ -705,7 +705,7 @@ def spawn_server(plugin):
     alle = sub_presets(plugin)
     if not alle:
         return None
-    presets = {p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen") if p.get(k)} for p in alle}
+    presets = {p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung") if p.get(k)} for p in alle}
     env = {"CLAU_SPAWN_PRESETS_JSON": json.dumps(presets, ensure_ascii=False),
            "CLAU_QQ_USER": _global("CLAU_QQ_USER", "ccclau"), "OWL_BASE_URL": _global("OWL_BASE_URL"),
            "PATH": os.environ.get("PATH", ""), "HOME": os.path.expanduser("~")}

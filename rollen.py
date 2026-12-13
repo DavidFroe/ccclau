@@ -14,7 +14,7 @@ Aufruf:
   rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
   rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
-  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein]
+  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein] [pruefung=Befehl]
                                            Preset anlegen/ändern (effort wirkt nur bei harness=claude)
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-umbenennen <alt> <neu>  Preset umbenennen (Felder/Platz bleiben, Plugin-Zuordnung zieht mit)
@@ -176,9 +176,9 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen"):
-            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt oder nur_lesen sein, nicht %r" % feld)
-        if feld not in ("info", "prompt") and any(c in v for c in " \t\n\"'`$;|&<>\\"):
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung"):
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen oder pruefung sein, nicht %r" % feld)
+        if feld not in ("info", "prompt", "pruefung") and any(c in v for c in " \t\n\"'`$;|&<>\\"):
             raise ValueError("ungültiger Wert: %r" % v)
         if feld == "harness" and v not in PRESET_HARNESSE:
             raise ValueError("Harness eines Presets muss %s sein" % " oder ".join(PRESET_HARNESSE))
@@ -376,7 +376,20 @@ VORSCHLAEGE = [
      "Du bist ein sorgfältiger Entwickler. Prüfe Annahmen am Code, schreibe oder ergänze Tests, ändere nichts außerhalb des Auftrags und begründe Entscheidungen kurz."),
     ("cc-haiku", "claude", "haiku", "low", "Claude Haiku (Abo): Recherche und Zusammenfassen",
      "Du recherchierst und fasst zusammen. Nenne Quellen und trenne Gesichertes von Vermutungen. Ändere keine Dateien."),
+    # Rollen (Modell frei wählbar, hier sinnvolle Voreinstellungen)
+    ("coder", "claude", "sonnet", "medium", "Rolle Coding-Agent: kleine Schritte, Tests zuerst, Prüfbefehl vor Abgabe",
+     "Du bist ein autonomer Coding-Agent. Gehe in kleinen Schritten vor: lies den Code, schreibe oder passe zuerst den Test an, "
+     "ändere dann den Code, führe die Tests aus. Wiederhole dieselbe Aktion nicht ohne neue Erkenntnis; wenn du dich im Kreis drehst, "
+     "melde das Problem. Abgabe: geänderte Dateien, Testergebnis, offene Punkte."),
+    ("analyst", "pi", "owl:279", "", "Rolle Datenanalyst: rechnet nach, nennt Zahlen mit Quelle (nur lesen)",
+     "Du analysierst Daten. Rechne mit den echten Werten aus den Dateien nach, nenne jede Zahl mit Quelle (Datei, Zeile oder Spalte) und "
+     "Einheit, trenne Messwerte von Schätzungen. Ändere keine Dateien."),
+    ("support", "pi", "owl:278", "", "Rolle Support: knappe, freundliche Antwort auf Anfragen (nur lesen)",
+     "Du beantwortest Anfragen freundlich, knapp und konkret in der Sprache des Fragenden. Stütze dich nur auf die gegebenen Unterlagen; "
+     "wenn die Antwort dort nicht steht, sage das offen und schlage den nächsten Schritt vor. Ändere keine Dateien."),
 ]
+# Vorschläge, die nur lesen dürfen (siehe nur_lesen)
+NUR_LESEN_VORSCHLAG = {"analyst", "support", "cc-haiku"}
 
 
 def vorschlaege_uebernehmen():
@@ -392,6 +405,8 @@ def vorschlaege_uebernehmen():
         paare = [("harness", harness), ("modell", modell), ("info", info), ("prompt", prompt)]
         if effort:
             paare.append(("effort", effort))
+        if name in NUR_LESEN_VORSCHLAG:
+            paare.append(("nur_lesen", "ja"))
         preset_setzen(name, paare)
         neu.append(name)
     return neu
@@ -440,7 +455,7 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen") if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung") if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
     if argv[0] == "preset-json" and len(argv) == 2:
