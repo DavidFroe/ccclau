@@ -13,6 +13,7 @@ Aufrufe:
   providers.py list               Menüzeilen: id <TAB> anbieter <TAB> ctx <TAB> name
   providers.py start              Startmodell (leer, wenn nie eingerichtet)
   providers.py anthropic          Anthropic: Abo oder API-Key wählen
+  providers.py anthropic-abo      Claude-Abo ohne Rückfrage als Endpunkt freigeben (Erststart)
   providers.py anthropic-key      API-Key, nur wenn "Anthropic per API-Key" gewählt ist
 """
 import getpass
@@ -344,6 +345,11 @@ def main(argv):
             cfg = load_config()
             anthropic_einrichten(cfg)
             save_config(cfg)
+        elif cmd == "anthropic-abo":
+            cfg = load_config()
+            if not (cfg.get("anthropic") or {}).get("modus"):
+                cfg["anthropic"] = {"modus": "abo"}
+                save_config(cfg)
         elif cmd == "anthropic-key":
             a = load_config().get("anthropic") or {}
             print(a.get("key", "") if a.get("modus") == "key" else "")

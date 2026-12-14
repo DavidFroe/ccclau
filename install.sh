@@ -75,6 +75,10 @@ else
   git clone "$REPO_URL" "$TARGET_DIR"
 fi
 
+# Windows: python3 fehlt oft (nur "python"/"py" oder frisch installiert) → Verweis anlegen
+bash "$TARGET_DIR/tools/python_shim.sh" || true
+export PATH="$HOME/.local/bin:$PATH"
+
 echo
 echo "==> Führe clau --install aus (Symlink + Abhängigkeiten) ..."
 ORIG_PATH="$PATH"
@@ -86,24 +90,14 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 [[ "$(PATH="$ORIG_PATH" command -v clau 2>/dev/null)" ]] && PATH_OK=1 || PATH_OK=0
 
-# Anbieter/API-Keys abfragen -- nur mit Terminal (bei "curl | bash" ist stdin die Pipe, daher /dev/tty)
-PROV_CONF="${CLAU_PROVIDERS_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/providers.json}"
-if [[ "${CLAU_SKIP_SETUP:-0}" != "1" && ! -f "$PROV_CONF" ]] && { : </dev/tty; } 2>/dev/null; then
-  python3 "$TARGET_DIR/providers.py" setup </dev/tty || echo "    Einrichtung übersprungen — später: clau --setup-providers"
-fi
-
-# QuiteQue-Adresse: liegt lokal in ~/.config/clau/clau.conf (nicht im Repo). Vorgabe per OWL_BASE_URL=... beim Aufruf,
-# sonst Abfrage am Terminal; ohne beides fragt clau beim ersten Start bzw. mit: clau --setup-endpoints
+# Endpunkte (Claude Code, API-Keys, QuiteQue) richtet clau beim ersten Start ein – beim Installieren wird nichts davon abgefragt.
+# Nur wenn ausdrücklich OWL_BASE_URL=... mitgegeben wurde, wird die QuiteQue-Adresse vorgemerkt:
 GLOBAL_CONF="${CLAU_GLOBAL_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/clau/clau.conf}"
-if [[ "${CLAU_SKIP_SETUP:-0}" != "1" ]] && ! grep -qs '^OWL_BASE_URL=' "$GLOBAL_CONF"; then
-  if [[ "${OWL_BASE_URL:-}" =~ ^https?://[^[:space:]\"]+$ ]]; then
-    mkdir -p "$(dirname "$GLOBAL_CONF")"
-    printf 'OWL_BASE_URL="%s"\n' "${OWL_BASE_URL%/}" >> "$GLOBAL_CONF"
-    chmod 600 "$GLOBAL_CONF"
-    echo "==> QuiteQue-Adresse gespeichert in $GLOBAL_CONF"
-  elif { : </dev/tty; } 2>/dev/null; then
-    bash "$TARGET_DIR/clau.sh" --setup-endpoints </dev/tty || echo "    Einrichtung übersprungen — später: clau --setup-endpoints"
-  fi
+if [[ "${OWL_BASE_URL:-}" =~ ^https?://[^[:space:]\"]+$ ]] && ! grep -qs '^OWL_BASE_URL=' "$GLOBAL_CONF"; then
+  mkdir -p "$(dirname "$GLOBAL_CONF")"
+  printf 'OWL_BASE_URL="%s"\n' "${OWL_BASE_URL%/}" >> "$GLOBAL_CONF"
+  chmod 600 "$GLOBAL_CONF"
+  echo "==> QuiteQue-Adresse gespeichert in $GLOBAL_CONF"
 fi
 
 echo

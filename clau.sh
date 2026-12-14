@@ -9294,6 +9294,70 @@ choose_language_menu() {
   i18n_init
 }
 
+# Eine Endpunkt-Wahl (Liste, Nummer, einrichten). rc 0 = danach gibt es mehr eingerichtete Endpunkte als vorher, rc 1 = nichts neu.
+# $1=1: Enter bricht ab (rc 2).
+_endpunkt_einmal_einrichten() {
+  local qq_arg="$OWL_BASE_URL" vorher nachher
+  [[ "$qq_arg" == "$CLAU_QQ_PLATZHALTER" ]] && qq_arg=""
+  vorher="$(python3 "$CLAU_DIR/endpunkte.py" anzahl "$qq_arg" 2>/dev/null || echo 0)"
+  local -a ids=(); local id name sym detail i=0 mark
+  while IFS=$'\t' read -r id name sym detail; do
+    ids+=("$id"); i=$((i+1))
+    case "$sym" in ok) mark="●" ;; down) mark="✗" ;; *) mark="○" ;; esac
+    printf "  %2d) %s %-30s %s\n" "$i" "$mark" "$name" "$detail"
+  done < <(python3 "$CLAU_DIR/endpunkte.py" liste "$qq_arg" 2>/dev/null)
+  local c; printf "Nummer [1-%s], Enter=abbrechen: " "$i"; read -r c || return 2
+  [[ "$c" =~ ^[0-9]+$ && "$c" -ge 1 && "$c" -le "${#ids[@]}" ]] || return 2
+  case "${ids[$((c-1))]}" in
+    qq) _endpoints_abfragen 1 ;;
+    anthropic) python3 "$CLAU_DIR/providers.py" anthropic ;;
+    *) python3 "$CLAU_DIR/providers.py" add "${ids[$((c-1))]}" ;;
+  esac
+  qq_arg="$OWL_BASE_URL"; [[ "$qq_arg" == "$CLAU_QQ_PLATZHALTER" ]] && qq_arg=""
+  nachher="$(python3 "$CLAU_DIR/endpunkte.py" anzahl "$qq_arg" 2>/dev/null || echo 0)"
+  [[ "$nachher" -gt "$vorher" ]]
+}
+
+# Erststart: ohne mindestens einen Endpunkt läuft ccclau nicht. Claude Code wird erkannt und darf (nach Frage) als
+# Endpunkt dienen. Danach: „Noch einen einrichten?“ bis „nein“. Kein Endpunkt → ccclau beendet sich.
+# Ohne Terminal, mit CLAU_SKIP_SETUP=1 oder wenn python3 fehlt, passiert nichts (nie aussperren).
+_erststart_endpunkte() {
+  [[ "${CLAU_SKIP_SETUP:-0}" == "1" ]] && return 0
+  [[ -t 0 && -t 1 ]] || return 0
+  local qq_arg="$OWL_BASE_URL" a n=0
+  [[ "$qq_arg" == "$CLAU_QQ_PLATZHALTER" ]] && qq_arg=""
+  [[ "$(python3 "$CLAU_DIR/endpunkte.py" status "$qq_arg" 2>/dev/null)" == "leer" ]] || return 0
+  echo
+  if command -v claude >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/claude" ]]; then
+    printf "Claude Code wurde auf dem System erkannt. Darf es als Endpunkt (Anthropic) verwendet werden? [J/n]: "
+    read -r a || return 0
+    if [[ "${a:-j}" != [nN]* ]]; then
+      python3 "$CLAU_DIR/providers.py" anthropic-abo && n=1
+      [[ "$n" == "1" ]] && echo "  ✓ Anthropic (Claude Code) ist als Endpunkt eingerichtet."
+    fi
+  fi
+  if [[ "$n" == "0" ]]; then
+    echo "Es muss mindestens ein KI-/LLM-Endpunkt eingerichtet werden, um ccclau zu nutzen."
+    echo "Bitte wähle:"
+    local rc
+    while [[ "$n" == "0" ]]; do
+      rc=0; _endpunkt_einmal_einrichten || rc=$?
+      if [[ "$rc" == "0" ]]; then n=1
+      elif [[ "$rc" == "2" ]]; then
+        echo "Kein Endpunkt eingerichtet – ccclau wird beendet. Neu starten mit: clau"
+        exit 1
+      else echo "Es wurde nichts eingerichtet. Bitte noch einmal wählen:"; fi
+    done
+  fi
+  while true; do
+    printf "Noch einen Endpunkt einrichten? [j/N]: "
+    read -r a || break
+    [[ "$a" == [jJyY]* ]] || break
+    _endpunkt_einmal_einrichten || true
+  done
+  echo
+}
+
 choose_endpoint_menu() {
   while true; do
     local -a ids=() ; local id name sym detail i=0 mark
@@ -10093,8 +10157,8 @@ case "${ACTION}" in
   *) [[ "${HEADLESS:-0}" -eq 1 ]] || check_for_updates ;;
 esac
 
-# Noch keine QuiteQue-Adresse hinterlegt (frische Installation oder Umstieg auf die globale Datei): einmal fragen
-[[ "${ACTION}" == "interactive" && "${HEADLESS:-0}" -ne 1 ]] && _endpoints_abfragen
+# Erststart: mindestens ein Endpunkt nötig (Claude Code erkennen, sonst Auswahl); QuiteQue wird nur auf Wunsch abgefragt
+[[ "${ACTION}" == "interactive" && "${HEADLESS:-0}" -ne 1 ]] && _erststart_endpunkte
 
 # Fernsteuerung im Hintergrund (nur mit CLAU_API=1, nicht für Hilfsaufrufe)
 case "${ACTION}" in
