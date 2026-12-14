@@ -22,6 +22,19 @@ try:
 except ValueError:
     PRESETS = {}
 
+def _faehig(n, p):
+    """Eine Zeile je Preset: Name = Info [Harness · Modell · Denktiefe · Werkzeuge] – damit der Hauptagent weiß, was der Helfer kann."""
+    lesen = bool(p.get("nur_lesen"))
+    if p.get("harness") == "pi":
+        wz = "Lesen, Suchen, Bash; kein Schreiben/Ändern" if lesen else "Lesen, Suchen, Bash, Schreiben/Ändern; keine MCPs/Skills"
+        teile = ["pi", p["modell"]]
+    else:
+        wz = ("nur Lesen/Suchen (Read, Glob, Grep), kein Bash" if lesen
+              else "alle Claude-Code-Werkzeuge samt der MCPs/Skills dieses Rechners")
+        teile = ["claude", p["modell"]] + (["Denktiefe " + p["effort"]] if p.get("effort") else [])
+    return "%s = %s [%s · %s]" % (n, p.get("info") or p["modell"], " · ".join(teile), wz)
+
+
 TOOLS = [
     ("starten", "Subagenten-Sitzung in tmux starten (clau --spawn), fertig bei clau angemeldet. "
      "Mit agent: nutzt die Vorlage subagenten/subagent_<agent>.md (Standardwerte aus ihrer Kopfzeile); "
@@ -31,7 +44,7 @@ TOOLS = [
      + " Gibt Session-ID und tmux-Name zurück.",
      {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR,
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
-          "Claude-Code-Unteragent: " + ", ".join("%s = %s" % (n, p.get("info") or p["modell"]) for n, p in PRESETS.items())
+          "Unteragent (Name = Info [Harness · Modell · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
           + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
          {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
           "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
