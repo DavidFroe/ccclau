@@ -9781,7 +9781,13 @@ run_git_down_repo() {
 
 parse_args() {
   if [[ $# -eq 3 && "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9a-zA-Z]+$ && "$3" =~ ^[1-5]$ ]]; then
-    ACTION="quick"; QUICK_SPEC="$1 $2 $3"; return 0
+    ACTION="quick"; QUICK_SPEC="$1 $2 $3"; return 0           # clau 7 2 1 = Session 7, Modell 2, Harness 1
+  fi
+  if [[ $# -eq 2 && "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9a-zA-Z]$ ]]; then
+    ACTION="quick"; QUICK_SPEC="$1 $2 1"; return 0            # clau 7 2 = Session 7, Modell 2, Claude Code
+  fi
+  if [[ $# -eq 1 && "$1" =~ ^[0-9]+$ && ! "$1" =~ ^[1-9][0-9ab][1-5]$ && ! "$1" =~ ^[1-9][0-9][0-9ab][1-5]$ && ! "$1" =~ ^[1-9][0-9][0-9][0-9ab][1-5]$ ]]; then
+    ACTION="session-menu"; SESSION_MENU_NR="$1"; return 0     # clau 7 = Aktionsmenü der Session 7
   fi
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -10357,6 +10363,14 @@ case "${ACTION}" in
     ;;
   quick)
     run_quick_start $QUICK_SPEC || exit 1
+    ;;
+  session-menu)
+    ensure_model
+    if _smline="$(_line_for_nr "$SESSION_MENU_NR")"; then
+      session_action_menu "$_smline"
+    else
+      echo "Es gibt keine Session mit der Nummer $SESSION_MENU_NR (Liste: clau → m)." >&2; exit 1
+    fi
     ;;
   import-md)
     run_import_md "$IMPORT_MD_FILE" || exit 1
