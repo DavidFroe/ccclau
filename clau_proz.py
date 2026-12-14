@@ -236,7 +236,7 @@ def pi_jobs(jetzt=None):
     jetzt = jetzt or time.time()
     baum = None
     aus = []
-    for pfad in sorted(glob.glob(os.path.join(log_dir, "p*.json"))):
+    for pfad in sorted(glob.glob(os.path.join(log_dir, "*.json"))):
         try:
             d = json.loads(_lies(pfad))
         except ValueError:
