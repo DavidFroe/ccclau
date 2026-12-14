@@ -1977,11 +1977,8 @@ _overlord_claude_args() {
   echo "$f"
 }
 
-_owl_mcp_config() {
-  local base; base="$(_owl_mcp_config_base)"
-  local sub; sub="$(_pi_sub_server_json)"
-  local gt; gt="$(_gitea_server_json)"
-  local pl; pl="$(_plugins_alle_json)"
+# Spawn-MCP (Subagenten-Presets) als Server-JSON; leer, wenn aus. Für owl- UND Claude-Modelle.
+_spawn_server_json() {
   local sp=""
   if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
     # Hauptagent wählt aus den Subagenten-Presets (clau --rollen presets); keine Presets = freie Modellwahl.
@@ -1999,6 +1996,16 @@ if sys.argv[3]:
     env["CLAU_PI_BIN"] = sys.argv[3]
 print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp" "$pibin")"
   fi
+  [[ -n "$sp" ]] && printf '%s\n' "$sp"
+  return 0
+}
+
+_owl_mcp_config() {
+  local base; base="$(_owl_mcp_config_base)"
+  local sub; sub="$(_pi_sub_server_json)"
+  local gt; gt="$(_gitea_server_json)"
+  local pl; pl="$(_plugins_alle_json)"
+  local sp; sp="$(_spawn_server_json)"
   local ov=""
   python3 -c '
 import json, sys
@@ -6044,10 +6051,14 @@ _anthropic_key_env() {
 # Aktive Plugins als zusätzliche MCP-Server für Claude-Modelle (Anthropic-Pfad). Der owl-Pfad
 # hängt sie in _owl_mcp_config ein. Gibt "--mcp-config<NL>JSON" aus oder nichts.
 _plugin_mcp_args() {
-  local pl; pl="$(_plugins_alle_json 2>/dev/null)"
-  [[ -n "$pl" && "$pl" != "{}" ]] || return 0
+  local pl sp; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"
+  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" ]] || return 0
   echo "--mcp-config"
-  python3 -c 'import json,sys; print(json.dumps({"mcpServers": json.loads(sys.argv[1])}))' "$pl"
+  python3 -c '
+import json, sys
+srv = json.loads(sys.argv[1] or "{}")
+if sys.argv[2]: srv["spawn"] = json.loads(sys.argv[2])     # Subagenten-Presets auch für Claude-Abo-Sessions
+print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp"
 }
 
 # Argumentliste $@ um die Plugin-MCPs ergänzen. Ans ENDE gehängt: die variadische Option
