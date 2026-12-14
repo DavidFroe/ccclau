@@ -2838,7 +2838,7 @@ choose_builtin_tools_menu() {
     "Aufgabenliste|TaskCreate,TaskGet,TaskList,TaskUpdate|Aufgabenliste (4 Tools; nano: TodoWrite)"
     "Plan-Modus|EnterPlanMode,ExitPlanMode|Plan-Modus (nur Claude Code)"
     "Rückfragen|AskUserQuestion|Rückfragen mit Auswahl (nur Claude Code)"
-    "Agent|Agent|Subagenten starten"
+    "Agent|Agent|Subagenten starten (eingebaut, nur Claude-Modelle; Presets: MCP-Server → 8)"
     "Notebook|NotebookEdit|Jupyter-Notebooks bearbeiten"
   )
   while true; do
@@ -3105,7 +3105,7 @@ choose_tools_menu() {
     if [[ -n "${SESSION_TOOLS_SCOPE:-}" ]]; then echo "Fähigkeiten NUR für diese Session (${SESSION_TOOLS_SCOPE:0:8}…) — das Verzeichnis bleibt unverändert:"
     else echo "Fähigkeiten für dieses Verzeichnis ($(basename "$PWD")):"; fi
     echo "  1) Tools        eingebaute Werkzeuge (Read, Bash, …)         $ntools aktiv"
-    echo "  2) MCP-Server   externe Programme mit eigenen Tools         Websuche $([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo an || echo aus), pi-Subagenten $([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo an || echo aus)"
+    echo "  2) MCP-Server   externe Programme mit eigenen Tools         Websuche $([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo an || echo aus), pi-Subagenten $([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo an || echo aus), Subagenten-Presets (spawn) $([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo an || echo aus)"
     echo "  3) Skills       Anleitungen, die das Modell bei Bedarf lädt  $([[ ",${CLAU_OWL_TOOLS:-$CLAU_OWL_TOOLS_DEFAULT}," == *",Skill,"* ]] && echo an || echo aus)"
     echo "  0) Zurück"
     printf "Auswahl [1-3, Enter=Zurück]: "
