@@ -3558,6 +3558,10 @@ _subagenten_menu() {
         printf '  %2d) %s\n' "$k" "${P_ZEILEN[$((k - 1))]:-${P_NAMEN[$((k - 1))]}}"
       done
     fi
+    if [[ "$n" -gt 0 && "${CLAU_SPAWN_MCP:-0}" != "1" ]]; then
+      echo "  ! Der Hauptagent sieht diese Presets nur mit dem MCP „Subagenten“: Hauptmenü x → 8 einschalten (gilt für dieses Verzeichnis)"
+      echo "    und die Session danach neu starten (MCPs werden nur beim Start geladen)."
+    fi
     echo "  Nr) bearbeiten   d<Nr>) löschen (sofort)   n) neu   v) Vorschläge   m) mehr/weniger   z) Plugin zuordnen"
     echo "  o) Modell   t) Denktiefe   g) gleichzeitige Sitzungen   s) Meldestufe   l) laufende anzeigen   x) einen beenden   0) Zurück"
     printf "Auswahl: "; read -r c
