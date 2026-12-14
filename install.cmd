@@ -29,7 +29,7 @@ echo [3/3] PortableGit von GitHub (ohne Installer, ohne Administrator) ...
 set "PGARCH=64-bit"
 if /i "%PROCESSOR_ARCHITECTURE%"=="ARM64" set "PGARCH=arm64"
 set "PGDIR=%LOCALAPPDATA%\Programs\PortableGit"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $r=Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{'User-Agent'='clau-install'}; $a=$r.assets | Where-Object { $_.name -like 'PortableGit-*-%PGARCH%.7z.exe' } | Select-Object -First 1; if(-not $a){throw 'kein PortableGit-Archiv gefunden'}; $f=Join-Path $env:TEMP 'PortableGit.exe'; Invoke-WebRequest $a.browser_download_url -OutFile $f -UseBasicParsing; & $f -o \"$env:PGDIR\" -y | Out-Null"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Write-Host '  lade herunter (ca. 60 MB, das dauert etwas) ...'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $r=Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{'User-Agent'='clau-install'}; $a=$r.assets | Where-Object { $_.name -like 'PortableGit-*-%PGARCH%.7z.exe' } | Select-Object -First 1; if(-not $a){throw 'kein PortableGit-Archiv gefunden'}; $f=Join-Path $env:TEMP 'PortableGit.exe'; Invoke-WebRequest $a.browser_download_url -OutFile $f -UseBasicParsing; Write-Host '  entpacke (1-3 Minuten, bitte warten) ...'; & $f -o \"$env:PGDIR\" -y | Out-Null; Write-Host '  fertig.'"
 call :suche_bash
 if defined GITBASH goto :git_ok
 
