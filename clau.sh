@@ -3511,24 +3511,68 @@ _plugin_detail_menu() {
 }
 
 # Menü „Subagenten“ (Hauptmenü s): alles zu Subagenten an einer Stelle
+# Presets in die globalen Felder P_NAMEN / P_ZEILEN laden (gleiche Reihenfolge)
+_presets_laden() {
+  P_NAMEN=(); P_ZEILEN=()
+  local pn
+  while IFS= read -r pn; do [[ -n "$pn" ]] && P_NAMEN+=("$pn"); done < <(python3 "$CLAU_DIR/rollen.py" preset-namen 2>/dev/null)
+  while IFS= read -r pn; do [[ -n "$pn" ]] && P_ZEILEN+=("$pn"); done < <(python3 "$CLAU_DIR/rollen.py" presets 2>/dev/null)
+}
+
+# Nummer oder dNr eines Presets behandeln: 5 = bearbeiten, d5 = sofort löschen. rc 0 = behandelt.
+_preset_nr_aktion() {
+  local c="$1" nr
+  case "$c" in
+    [dD][0-9]*)
+      nr="${c:1}"
+      if [[ "$nr" =~ ^[0-9]+$ && "$nr" -ge 1 && "$nr" -le ${#P_NAMEN[@]} ]]; then
+        python3 "$CLAU_DIR/rollen.py" preset-weg "${P_NAMEN[$((nr - 1))]}" >/dev/null && echo "✅ gelöscht: ${P_NAMEN[$((nr - 1))]}"
+      else echo "Kein Preset mit der Nummer $nr."; fi
+      return 0 ;;
+    [0-9]|[0-9][0-9]|[0-9][0-9][0-9])
+      [[ "$c" != 0 ]] || return 1
+      if [[ "$c" -ge 1 && "$c" -le ${#P_NAMEN[@]} ]]; then _preset_detail_menu "${P_NAMEN[$((c - 1))]}"
+      else echo "Kein Preset mit der Nummer $c."; fi
+      return 0 ;;
+  esac
+  return 1
+}
+
+# Menü „Subagenten“: oben die Presets als Liste (Nr = bearbeiten, dNr = löschen, m = mehr/weniger),
+# darunter die Einstellungen mit Buchstaben.
 _subagenten_menu() {
-  local c
+  local c mehr=0 kurz=6 k n
   while true; do
+    _presets_laden
     echo
     echo "Subagenten (gilt für diesen Rechner; im Sitzungsmenü Taste u nur für eine Sitzung):"
     python3 "$CLAU_DIR/rollen.py" zeigen | grep -E "^subagent" | sed 's/^/  /'
-    echo "  1) Modell   2) Denktiefe   3) gleichzeitige Sitzungen   4) Meldestufe"
-    echo "  5) Presets (erlaubte Harness+Modell-Paare, Zuordnung je Plugin)"
-    echo "  6) Laufende Subagenten anzeigen   7) Einen beenden   0) Zurück"
-    printf "Auswahl [0-7]: "; read -r c
+    echo
+    echo "Presets (Harness, Modell, Denktiefe, Info):"
+    n=${#P_NAMEN[@]}
+    if [[ "$n" -eq 0 ]]; then
+      echo "  (keine – mit v die Vorschläge übernehmen)"
+    else
+      for ((k = 1; k <= n; k++)); do
+        [[ "$mehr" -eq 0 && "$k" -gt "$kurz" ]] && { echo "  … $((n - kurz)) weitere – m zeigt alle"; break; }
+        printf '  %2d) %s\n' "$k" "${P_ZEILEN[$((k - 1))]:-${P_NAMEN[$((k - 1))]}}"
+      done
+    fi
+    echo "  Nr) bearbeiten   d<Nr>) löschen (sofort)   n) neu   v) Vorschläge   m) mehr/weniger   z) Plugin zuordnen"
+    echo "  o) Modell   t) Denktiefe   g) gleichzeitige Sitzungen   s) Meldestufe   l) laufende anzeigen   x) einen beenden   0) Zurück"
+    printf "Auswahl: "; read -r c
+    _preset_nr_aktion "$c" && continue
     case "$c" in
-      1) _rolle_wert_fragen subagent modell ;;
-      2) _rolle_wert_fragen subagent effort ;;
-      3) _rolle_wert_fragen subagent parallel ;;
-      4) _rolle_wert_fragen subagent debug ;;
-      5) _presets_menu ;;
-      6) "$0" --spawn-list || true ;;
-      7) printf "ID oder Name: "; read -r c; [[ -z "$c" ]] || "$0" --spawn-stop "$c" || true ;;
+      m|M) mehr=$((1 - mehr)) ;;
+      n|N) _preset_neu "" ;;
+      v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true ;;
+      z|Z) _preset_plugin_zuordnen ;;
+      o|O) _rolle_wert_fragen subagent modell ;;
+      t|T) _rolle_wert_fragen subagent effort ;;
+      g|G) _rolle_wert_fragen subagent parallel ;;
+      s|S) _rolle_wert_fragen subagent debug ;;
+      l|L) "$0" --spawn-list || true ;;
+      x|X) printf "ID oder Name: "; read -r c; [[ -z "$c" ]] || "$0" --spawn-stop "$c" || true ;;
       *) return 0 ;;
     esac
   done
@@ -3587,13 +3631,9 @@ _presets_menu() {
     [[ "$k" -eq 0 ]] && echo "  (keine – mit v die Vorschläge übernehmen)"
     echo "  n) neu   l) löschen   z) einem Plugin zuordnen   v) Vorschläge übernehmen   0) Zurück"
     printf "Auswahl [Nr, n l z v 0]: "; read -r c
+    P_NAMEN=("${namen[@]}")
+    _preset_nr_aktion "$c" && continue
     case "$c" in
-      [1-9]|[1-9][0-9])
-        if [[ "$c" -ge 1 && "$c" -le ${#namen[@]} ]]; then
-          _preset_detail_menu "${namen[$((c - 1))]}"
-        else
-          echo "Kein Preset mit der Nummer $c."
-        fi ;;
       n|N) _preset_neu "" ;;
       v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true ;;
       l|L)
