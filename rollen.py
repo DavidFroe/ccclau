@@ -364,13 +364,13 @@ def plugin_rollen_importieren(plugin):
 
 # Vorschläge: bewährte Kombinationen (Menü „Presets“ → v). Vorhandene Presets bleiben unverändert.
 VORSCHLAEGE = [
-    ("pi-auto", "pi", "owl:279", "", "Qwen Auto (Abo-Router): Standard-Arbeiter für Teilaufgaben",
+    ("pi-auto", "pi", "@auto", "", "Standard-Arbeiter für Teilaufgaben",
      "Du bist ein Arbeiter. Erledige genau die genannte Teilaufgabe, ändere nichts darüber hinaus und melde am Ende in höchstens fünf Sätzen, was du getan und geprüft hast."),
-    ("pi-flash", "pi", "owl:278", "", "DeepSeek V4.1 Flash: schnell und billig (Suchen, Umbenennen, Kleinkram)",
+    ("pi-flash", "pi", "@flash", "", "Schnelles Modell: schnell und billig (Suchen, Umbenennen, Kleinkram)",
      "Du bist ein schneller Helfer für Kleinkram: suchen, auflisten, umbenennen, einfache Änderungen. Antworte knapp mit Fundstellen (Datei:Zeile). Bei Unklarheit nicht raten, sondern melden."),
-    ("pi-max", "pi", "owl:270", "", "Qwen4 Max: nur für Schweres",
+    ("pi-max", "pi", "@max", "", "Stärkstes Modell: nur für Schweres",
      "Du bekommst eine schwere Teilaufgabe. Plane kurz, arbeite gründlich, prüfe dein Ergebnis selbst und nenne offene Risiken."),
-    ("cc-141", "claude", "owl:141", "low", "Claude Code lokal auf 141: gratis, Arbeiter für Entwicklung",
+    ("cc-141", "claude", "@141", "low", "Claude Code lokal auf 141 (nur mit QuiteQue): gratis, Arbeiter für Entwicklung",
      "Du bist ein Entwicklungs-Arbeiter. Lies zuerst den betroffenen Code, ändere nur, was der Auftrag verlangt, führe vorhandene Tests aus und berichte Ergebnis und Testlage."),
     ("cc-sonnet", "claude", "sonnet", "medium", "Claude Sonnet (Abo): Entwicklung, die richtig sitzen muss",
      "Du bist ein sorgfältiger Entwickler. Prüfe Annahmen am Code, schreibe oder ergänze Tests, ändere nichts außerhalb des Auftrags und begründe Entscheidungen kurz."),
@@ -381,21 +381,72 @@ VORSCHLAEGE = [
      "Du bist ein autonomer Coding-Agent. Gehe in kleinen Schritten vor: lies den Code, schreibe oder passe zuerst den Test an, "
      "ändere dann den Code, führe die Tests aus. Wiederhole dieselbe Aktion nicht ohne neue Erkenntnis; wenn du dich im Kreis drehst, "
      "melde das Problem. Abgabe: geänderte Dateien, Testergebnis, offene Punkte."),
-    ("analyst", "pi", "owl:279", "", "Rolle Datenanalyst: rechnet nach, nennt Zahlen mit Quelle (nur lesen)",
+    ("analyst", "pi", "@auto", "", "Rolle Datenanalyst: rechnet nach, nennt Zahlen mit Quelle (nur lesen)",
      "Du analysierst Daten. Rechne mit den echten Werten aus den Dateien nach, nenne jede Zahl mit Quelle (Datei, Zeile oder Spalte) und "
      "Einheit, trenne Messwerte von Schätzungen. Ändere keine Dateien."),
-    ("support", "pi", "owl:278", "", "Rolle Support: knappe, freundliche Antwort auf Anfragen (nur lesen)",
+    ("support", "pi", "@flash", "", "Rolle Support: knappe, freundliche Antwort auf Anfragen (nur lesen)",
      "Du beantwortest Anfragen freundlich, knapp und konkret in der Sprache des Fragenden. Stütze dich nur auf die gegebenen Unterlagen; "
      "wenn die Antwort dort nicht steht, sage das offen und schlage den nächsten Schritt vor. Ändere keine Dateien."),
 ]
+VORSCHLAEGE.append(
+    ("mail", "claude", "haiku", "low", "Rolle E-Mail: lesen, sortieren, zusammenfassen, Antworten entwerfen (nur lesen)",
+     "Du bearbeitest E-Mails. Lies die Mails, fasse jede in ein bis zwei Sätzen zusammen (Absender, Anliegen, Frist), sortiere nach "
+     "Dringlichkeit und nenne offene Fragen. Antworten schreibst du nur als Entwurf zur Freigabe, du sendest, löschst oder verschiebst "
+     "nichts. Zitiere nichts, was nicht in der Mail steht; bei Unklarheit nachfragen."))
 # Vorschläge, die nur lesen dürfen (siehe nur_lesen)
-NUR_LESEN_VORSCHLAG = {"analyst", "support", "cc-haiku"}
+NUR_LESEN_VORSCHLAG = {"analyst", "support", "cc-haiku", "mail"}
+
+
+def _qq_da():
+    """Ist QuiteQue eingetragen? (Umgebung oder globale clau.conf; Platzhalter zählt nicht)"""
+    url = os.environ.get("OWL_BASE_URL", "")
+    if not url:
+        try:
+            base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+            for z in open(os.path.join(base, "clau", "clau.conf"), encoding="utf-8"):
+                if z.startswith("OWL_BASE_URL="):
+                    url = z.split("=", 1)[1].strip().strip("\"'")
+        except OSError:
+            pass
+    return bool(url) and "<" not in url and "quiteque.example" not in url
+
+
+def _modell_aufloesen(platz):
+    """@auto/@flash/@max/@141 → echtes Modell aus den eingerichteten Anbietern (None = nicht vorhanden)."""
+    import random
+    import re as _re
+    if not platz.startswith("@"):
+        return platz
+    if platz == "@141":
+        return "owl:141" if _qq_da() else None
+    try:
+        import providers
+        modelle = [(mid, e["model"]) for mid, e in providers.entries().items()]
+    except Exception:
+        modelle = []
+    if not modelle:
+        return None
+
+    def finde(rx):
+        for mid, name in modelle:
+            if _re.search(rx, name, _re.I):
+                return "owl:" + mid
+    if platz == "@flash":
+        wahl = finde(r"flash|mini|lite|haiku|turbo")
+    elif platz == "@max":
+        wahl = finde(r"max|pro\b|opus|plus|ultra")
+    else:
+        wahl = finde(r"flash|mini|lite|turbo")
+    return wahl or "owl:" + random.choice(modelle)[0]      # nichts Passendes erkannt: Zufall aus deinen Modellen
 
 
 def vorschlaege_uebernehmen():
     """Legt die fehlenden Vorschläge an; gibt die Namen der neu angelegten zurück."""
     neu = []
     for name, harness, modell, effort, info, prompt in VORSCHLAEGE:
+        modell = _modell_aufloesen(modell)
+        if not modell:
+            continue                       # Modell gibt es bei dir nicht → Vorschlag weglassen
         alt = preset(name)
         if alt:
             if not alt.get("prompt") and alt.get("modell") == modell and alt.get("harness") == harness:
