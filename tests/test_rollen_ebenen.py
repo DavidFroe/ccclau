@@ -13,6 +13,14 @@ def lauf(env_extra, *args):
         env.update(env_extra)
         return subprocess.run(args, env=env, capture_output=True, text=True, cwd=HIER).stdout.strip()
 
+def _env_mit_anbieter(t):
+    """Testumgebung mit QuiteQue-Adresse und einem Anbieter (Vorschläge brauchen echte Modelle)."""
+    pf = os.path.join(t, "providers.json")
+    json.dump({"anbieter": {"qwenplan": {"key": "sk-test", "models": [
+        {"model": "qwen3.8-flash", "ctx": 1000000}, {"model": "qwen3.8-max", "ctx": 1000000}]}}}, open(pf, "w"))
+    return dict(os.environ, XDG_CONFIG_HOME=t, HOME=t, CLAU_PROVIDERS_FILE=pf,
+                OWL_BASE_URL="http://10.0.0.1:7077", CLAU_OFFLINE_MODELLE="1")
+
 fehler = 0
 def pruefe(name, ist, soll):
     global fehler
@@ -32,14 +40,14 @@ pruefe("menue u", "u|U)" in clau and "_session_sub_label" in clau, True)
 pruefe("session var", "CLAU_ROLLE_SUBAGENT_MODELL CLAU_ROLLE_SUBAGENT_EFFORT)" in clau, True)
 import tempfile
 with tempfile.TemporaryDirectory() as t:
-    env = dict(os.environ, XDG_CONFIG_HOME=t, HOME=t)
+    env = _env_mit_anbieter(t)
     a = subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER).stdout
     b = subprocess.run(["python3", "rollen.py", "preset", "cc-141", "modell=owl:45"], env=env, capture_output=True, text=True, cwd=HIER)
     c2 = subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER).stdout
     pruefe("vorschlag neu", "neu angelegt: pi-auto, pi-flash, pi-max, cc-141, cc-sonnet, cc-haiku" in a, True)
     pruefe("vorschlag ueberschreibt nicht", "owl:45" in c2 and "nichts" in c2, True)
 with tempfile.TemporaryDirectory() as t:
-    env = dict(os.environ, XDG_CONFIG_HOME=t, HOME=t)
+    env = _env_mit_anbieter(t)
     leer = subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout.strip()
     subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER)
     voll = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
@@ -63,8 +71,8 @@ def mcp_starten_schema(presets_json):
 pruefe("mcp mit presets: Pflicht", mcp_starten_schema('{"cc-141": {"modell": "owl:141", "prompt": "x"}}').get("required"), ["preset"])
 pruefe("mcp ohne presets: frei", mcp_starten_schema("").get("required"), [])
 with tempfile.TemporaryDirectory() as t:
-    env = dict(os.environ, XDG_CONFIG_HOME=t, HOME=t)
-    subprocess.run(["python3", "rollen.py", "preset", "pi-auto", "harness=pi", "modell=owl:279"], env=env, capture_output=True, text=True, cwd=HIER)
+    env = _env_mit_anbieter(t)
+    subprocess.run(["python3", "rollen.py", "preset", "pi-auto", "harness=pi", "modell=owl:qp-qwen3.8-flash"], env=env, capture_output=True, text=True, cwd=HIER)
     subprocess.run(["python3", "rollen.py", "preset", "cc-141", "harness=claude", "modell=owl:45"], env=env, capture_output=True, text=True, cwd=HIER)
     subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER)
     pj = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
@@ -72,7 +80,7 @@ with tempfile.TemporaryDirectory() as t:
     pruefe("geändertes Modell bleibt ohne Prompt", pj["cc-141"].get("prompt"), None)
 # Rollen-Presets, Prüfbefehl, kompakte Liste
 with tempfile.TemporaryDirectory() as t:
-    env = dict(os.environ, XDG_CONFIG_HOME=t, HOME=t)
+    env = _env_mit_anbieter(t)
     subprocess.run(["python3", "rollen.py", "preset-vorschlaege"], env=env, capture_output=True, text=True, cwd=HIER)
     subprocess.run(["python3", "rollen.py", "preset", "pruef", "harness=claude", "modell=sonnet", "pruefung=python3 -m unittest -q"], env=env, capture_output=True, text=True, cwd=HIER)
     pj = json.loads(subprocess.run(["python3", "rollen.py", "presets-json"], env=env, capture_output=True, text=True, cwd=HIER).stdout)
