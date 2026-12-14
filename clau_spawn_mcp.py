@@ -191,11 +191,29 @@ def vorlage_anlegen(a):
     return "✓ Angelegt: " + f, False
 
 
+def _pi_finden():
+    """pi-Programm suchen: gesetzter Pfad, PATH, dann die üblichen Installationsorte."""
+    import shutil
+    home = os.path.expanduser("~")
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+    kandidaten = [os.environ.get("CLAU_PI_BIN") or "",
+                  os.path.join(os.environ.get("CLAU_PI_HOME") or "", "install", "pi", "pi") if os.environ.get("CLAU_PI_HOME") else "",
+                  os.path.join(data, "clau", "pi", "install", "pi", "pi"),
+                  os.path.join(home, ".local", "bin", "pi"), "/usr/local/bin/pi"]
+    for k in kandidaten:
+        if k and os.path.isfile(k) and os.access(k, os.X_OK):
+            return k
+    return shutil.which("pi")
+
+
 def _pi_starten(preset, p, a):
     """pi-Preset über denselben Weg wie pi_sub: schlanker pi-Prozess, synchron mit Bericht.
     Vereinheitlicht: der Hauptagent nutzt immer spawn.starten, der Harness im Preset entscheidet."""
     import atomic_setup
-    bin_pi = os.environ.get("CLAU_PI_BIN") or "pi"
+    bin_pi = _pi_finden()
+    if not bin_pi:
+        return ("pi nicht gefunden. Gesucht: $CLAU_PI_BIN, PATH, $CLAU_PI_HOME/install/pi/pi, "
+                "~/.local/share/clau/pi/install/pi/pi, ~/.local/bin/pi. Installieren: clau --pi-install"), True
     if not os.environ.get("PI_CODING_AGENT_DIR"):
         os.environ["PI_CODING_AGENT_DIR"] = os.path.join(
             os.environ.get("CLAU_PI_HOME") or os.path.join(
@@ -208,6 +226,9 @@ def _pi_starten(preset, p, a):
     except Exception:
         pass
     marg = atomic_setup.model_arg(p["modell"])
+    if not marg:
+        return ("Modell %s ist für pi nicht auflösbar (nicht in der pi-Konfiguration). Anbieter/Modell im clau-Menü prüfen "
+                "(Endpunkte k) oder das Preset auf ein anderes Modell stellen." % p["modell"]), True
     tools = "read,bash,grep,find,ls" if (a.get("nur_lesen") or p.get("nur_lesen")) else "read,bash,edit,write,grep,find,ls"
     sys_add = ("Du bist ein Unteragent und erledigst genau den übergebenen Auftrag im Arbeitsordner. Keine Rückfragen: "
                "bei Unklarheit die vernünftigste Annahme treffen. Ändere nur Dateien, die zum Auftrag gehören. "
