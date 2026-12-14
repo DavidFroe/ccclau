@@ -4520,6 +4520,19 @@ _rabatt_hinweis() {
   if _rabatt_jetzt; then echo "  −${p}% JETZT (Nacht 15–01)"; else echo "  −${p}% ab 15 Uhr"; fi
 }
 
+# Nummer eines Anbieter-Modells in der Schnellstart-Liste: 5, 6, 7, 8, 10, 11, … (9 bleibt Universal)
+_prov_nr() { local n=$(( 5 + $1 )); [[ "$n" -ge 9 ]] && n=$((n + 1)); echo "$n"; }
+# Nummer → owl-Modell-ID des Anbieters (leer, wenn es die Nummer nicht gibt)
+_prov_id_von_nr() {
+  local i=0 line
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    [[ "$(_prov_nr "$i")" == "$1" ]] && { printf '%s\n' "${line%%$'\t'*}"; return 0; }
+    i=$((i + 1))
+  done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
+  return 1
+}
+
 model_from_number() {
   case "${1:-}" in
     1) CLAU_MODEL="haiku" ;;
@@ -4530,8 +4543,13 @@ model_from_number() {
     c|C) CLAU_MODEL="owl:141" ;; # Sabi Noema 27B (lokal, Vision, Tools)
     0) CLAU_MODEL="owl:free" ;;  # free Router gratis
     *)
-      echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1-4=Claude CLI, 9=owl:222, c=owl:141, 0=owl:free, sonst -m owl:<ID>)" >&2
-      exit 1
+      local _pid
+      if [[ "${1:-}" =~ ^[0-9]+$ ]] && _pid="$(_prov_id_von_nr "$1")" && [[ -n "$_pid" ]]; then
+        CLAU_MODEL="owl:$_pid"      # 5, 6, 7 … = Anbieter-Modelle der Schnellstart-Liste
+      else
+        echo "Unbekanntes Modell-Kürzel: $1 (erlaubt: 1-4=Claude CLI, 5…=Anbieter-Modelle aus clau → w, 9=owl:222, c=owl:141, 0=owl:free, sonst -m owl:<ID>)" >&2
+        exit 1
+      fi
       ;;
   esac
 }
@@ -4779,7 +4797,8 @@ choose_model_interactive() {
   while IFS= read -r line; do [[ -n "$line" ]] && prov+=("$line"); done < <(python3 "$CLAU_DIR/providers.py" list 2>/dev/null)
   local -A kennung_id=()
   local -A anbieter_nr=()
-  local kn aid
+  local -A nr_id=()
+  local rows_owl_ok=0 kn aid
   for line in "${prov[@]}"; do
     IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
     # Präfix aus der Modell-ID (qp-…, or-…); Nummer je Anbieter in Listenreihenfolge
@@ -4787,10 +4806,13 @@ choose_model_interactive() {
     anbieter_nr[$aid]=$(( ${anbieter_nr[$aid]:-0} + 1 ))
     kn="${aid}${anbieter_nr[$aid]}"
     kennung_id[$kn]="$pid"
+    nr_id[$(_prov_nr $((${#nr_id[@]})))]="$pid"
   done
   # owlAPI-Block nur zeigen, wenn es Nicht-Anbieter-Modelle gibt (QuiteQue/direkt)
   local owl_da=0
+  case "${OWL_BASE_URL:-}" in ""|*quiteque.example*|*"<"*) rows_owl_ok=0 ;; *) rows_owl_ok=1 ;; esac
   for line in "${rows[@]}"; do
+    [[ "$rows_owl_ok" -eq 1 ]] || break
     IFS=$'\t' read -r id st own ctx price name <<< "$line"
     [[ "$own" == "API" ]] || { owl_da=1; break; }
   done
@@ -4802,8 +4824,8 @@ choose_model_interactive() {
     echo "  --- Claude Code mit Claude-Abo ---"
     _print_cols 38 "1) haiku   Haiku 5.5" "2) sonnet  Sonnet 5.5 1M" "3) opus    Opus 5.5 1M" "4) fable   Fable 5.1"
     if [[ "${#prov[@]}" -gt 0 ]]; then
-      echo "  --- Eigene Anbieter (API-Key/Abo) · Auswahl per Kennung (qp1, or1, …) ---"
-      local prev_anbieter="" aid2="" nr2=0
+      echo "  --- Eigene Anbieter (API-Key/Abo) · Schnellstart-Liste · a) Modelle hinzufügen   d5) Nr. entfernen (d5,6) ---"
+      local prev_anbieter="" aid2="" nr2=0 pidx=0
       for line in "${prov[@]}"; do
         IFS=$'\t' read -r pid pname pctx pmodel <<< "$line"
         aid2="${pid%%-*}"
@@ -4812,10 +4834,11 @@ choose_model_interactive() {
           prev_anbieter="$pname"; nr2=0
         fi
         nr2=$((nr2 + 1))
-        printf '  %-5s %-34.34s %5s\n' "${aid2}${nr2})" "$pmodel" "$((pctx / 1000))k"
+        printf '  %-5s %-34.34s %5s\n' "$(_prov_nr "$pidx"))" "$pmodel" "$((pctx / 1000))k"
+        pidx=$((pidx + 1))
       done
     fi
-    echo "  k) Anbieter/API-Keys einrichten   r) Modelle je Rolle (Agent · Subagent · Telegram-Bot)"
+    echo "  a) Modell zur Schnellstart-Liste hinzufügen   d<Nr>) entfernen   k) Anbieter/API-Keys einrichten   r) Modelle je Rolle"
     if [[ "$owl_da" -eq 1 ]]; then
     echo "  --- Lokal (PropellerA, gratis) + Free-Plan, via owlAPI ---"
     printf '  %-2s %-12s %-9s %-5s %-8s %s\n' "" "Name" "ID" "Ctx" "Sessions" "Info"
@@ -4877,7 +4900,7 @@ choose_model_interactive() {
     if [[ "$owl_da" -eq 1 ]]; then
       printf "Auswahl [1-4, 9, c, 0, qp1/or1…, owl-ID, k, m, o, r, s, Enter=%s]: " "$dflt"
     else
-      printf "Auswahl [1-4, qp1/or1…, k, Enter=%s]: " "$dflt"
+      printf "Auswahl [1-4, Anbieter-Nr., a, d<Nr>, k, Enter=%s]: " "$dflt"
     fi
     local choice; read -r choice
     choice="${choice:-$dflt}"
@@ -4893,6 +4916,17 @@ choose_model_interactive() {
         python3 "$CLAU_DIR/providers.py" setup || true
         choose_model_interactive; return ;;
       r|R) _rollen_menu; continue ;;
+      a|A) python3 "$CLAU_DIR/providers.py" hinzu || true; choose_model_interactive; return ;;
+      [dD][0-9]*)
+        local _ids=() _n _pid2
+        for _n in $(tr ',;' '  ' <<< "${choice:1}"); do
+          _pid2="${nr_id[$_n]:-}"; [[ -n "$_pid2" ]] && _ids+=("$_pid2") || echo "Keine Anbieter-Nr. $_n."
+        done
+        [[ "${#_ids[@]}" -gt 0 ]] && python3 "$CLAU_DIR/providers.py" weg "${_ids[@]}"
+        choose_model_interactive; return ;;
+      [0-9]|[0-9][0-9])
+        if [[ -n "${nr_id[$choice]:-}" ]]; then CLAU_MODEL="owl:${nr_id[$choice]}"; break; fi
+        echo "Ungültige Nummer: $choice" ;;
       s|S) _favs_menu "${rows[@]}"; continue ;;
       [a-z][a-z][0-9]|[a-z][a-z][0-9][0-9])
         if [[ -n "${kennung_id[$choice]:-}" ]]; then
@@ -8892,8 +8926,10 @@ _ordered_here_sessions() {
 }
 
 # clau <Session><Modell><Harness>, z.B. clau 122 = 1. Session, sonnet, Qode. Gilt nur für diesen Start.
+# Auch getrennt: clau 121 5 2 = Session 121, Modell 5, Harness 2 (nötig bei Modellnummern ab 10).
 run_quick_start() {
   local spec="$1" snr="${1%??}" mkey="${1: -2:1}" hkey="${1: -1}" line sid name cwd
+  [[ -n "${2:-}" ]] && { snr="$1"; mkey="$2"; hkey="${3:-1}"; spec="$1 $2 $hkey"; }
   if ! line="$(_line_for_nr "$snr")"; then
     echo "Schnellstart $spec: Es gibt keine Session mit der Nummer $snr." >&2; return 1
   fi
@@ -9606,6 +9642,9 @@ run_git_down_repo() {
 }
 
 parse_args() {
+  if [[ $# -eq 3 && "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9a-zA-Z]+$ && "$3" =~ ^[1-5]$ ]]; then
+    ACTION="quick"; QUICK_SPEC="$1 $2 $3"; return 0
+  fi
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --help|-h)
@@ -10179,7 +10218,7 @@ case "${ACTION}" in
     run_compact
     ;;
   quick)
-    run_quick_start "$QUICK_SPEC" || exit 1
+    run_quick_start $QUICK_SPEC || exit 1
     ;;
   import-md)
     run_import_md "$IMPORT_MD_FILE" || exit 1

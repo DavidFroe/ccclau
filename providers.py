@@ -88,6 +88,62 @@ def modell_id(prefix, model, vergeben=()):
     return mid
 
 
+# Modellliste des Anbieters: /models wird live abgefragt und gecacht (für die Auswahl "a" im Menü).
+# Optional: "auto": "alle" oder Regex in providers.json hängt sie ungefragt ans Menü an.
+# Standard: aus. Das Menü zeigt nur die ausgewählte Schnellstart-Liste (Menü: a = hinzufügen, d = entfernen).
+AUTO_STANDARD = {}
+AUTO_TTL = 6 * 3600
+# Kein Chat-Modell (Embedding, Bild, Audio, Video …) → nicht ins Menü
+KEIN_CHAT = re.compile(r"embed|rerank|tts|whisper|asr|speech|audio|image|flux|sdxl|"
+                       r"wan\d|video|moderation|ocr|livetranslate|-vc\b|paraphrase", re.I)
+
+
+def _cache_pfad(pid):
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "clau", f"modelle-{pid}.json")
+
+
+def auto_modelle(pid, key, regel):
+    """{Modellname: Kontext} vom Anbieter (6 h Cache, bei Netzfehler der alte Stand)."""
+    import time
+    pfad, alt = _cache_pfad(pid), {}
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            alt = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if alt.get("key") == key[-6:] and time.time() - alt.get("t", 0) < AUTO_TTL:
+        modelle = alt.get("models") or {}
+    else:
+        try:
+            data = _get_kurz(ANBIETER[pid]["url"] + "/models", key).get("data") or []
+            modelle = {}
+            for m in data:
+                mid = str(m.get("id") or "")
+                if mid.startswith("models/"):
+                    mid = mid[len("models/"):]
+                if mid:
+                    modelle[mid] = int(m.get("context_length") or 0)
+            try:
+                os.makedirs(os.path.dirname(pfad), exist_ok=True)
+                with open(pfad, "w", encoding="utf-8") as f:
+                    json.dump({"t": time.time(), "key": key[-6:], "models": modelle}, f)
+            except OSError:
+                pass
+        except Exception:
+            modelle = alt.get("models") or {}
+    rx = None if regel == "alle" else re.compile(regel, re.I)
+    return {m: c for m, c in modelle.items()
+            if not KEIN_CHAT.search(m) and (rx is None or rx.search(m))}
+
+
+def _get_kurz(url, key):
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + key,
+                                               "User-Agent": "clau-setup"})
+    with urllib.request.urlopen(req, timeout=4) as r:
+        return json.load(r)
+
+
 def entries(cfg=None):
     """Alle Modelle im Format von backends.py (nur Anbieter mit Key)."""
     cfg = load_config() if cfg is None else cfg
@@ -96,10 +152,17 @@ def entries(cfg=None):
         a = ANBIETER.get(pid)
         if not a or not p.get("key"):
             continue
-        for m in p.get("models") or []:
-            mid = modell_id(a["prefix"], m["model"], out)
-            out[mid] = {"url": a["url"], "model": m["model"], "ctx": int(m.get("ctx") or a["ctx"]),
-                        "name": m["model"], "api_key": p["key"], "extern": pid,
+        modelle = [(m["model"], int(m.get("ctx") or a["ctx"])) for m in p.get("models") or []]
+        regel = p.get("auto", AUTO_STANDARD.get(pid, False))
+        if regel and not os.environ.get("CLAU_OFFLINE_MODELLE"):
+            bekannt = {n for n, _ in modelle}
+            for n, c in sorted(auto_modelle(pid, p["key"], regel if isinstance(regel, str) else "alle").items()):
+                if n not in bekannt:
+                    modelle.append((n, c or a["ctx"]))
+        for name, ctx in modelle:
+            mid = modell_id(a["prefix"], name, out)
+            out[mid] = {"url": a["url"], "model": name, "ctx": ctx,
+                        "name": name, "api_key": p["key"], "extern": pid,
                         "max_tokens": a.get("max_tokens", 0)}
     return out
 
@@ -327,6 +390,57 @@ def setup():
     print("  Modell wechseln: clau → w     Anbieter ändern: clau --setup-providers")
 
 
+def schnellstart_hinzu():
+    """Menü a: Modelle des Anbieters in die Schnellstart-Liste aufnehmen (Nummern mit Komma)."""
+    cfg = load_config()
+    aktiv = [pid for pid, p in (cfg.get("anbieter") or {}).items() if pid in ANBIETER and p.get("key")]
+    if not aktiv:
+        print("Noch kein Anbieter mit Key eingerichtet (Menü k).")
+        return
+    pid = aktiv[0]
+    if len(aktiv) > 1:
+        for i, x in enumerate(aktiv, 1):
+            print(f"  {i}) {ANBIETER[x]['name']}")
+        v = frage("Anbieter [Enter=1]: ", "1")
+        pid = aktiv[int(v) - 1] if v.isdigit() and 1 <= int(v) <= len(aktiv) else aktiv[0]
+    p = cfg["anbieter"][pid]
+    alle = auto_modelle(pid, p["key"], "alle")
+    if not alle:
+        print("Modellliste des Anbieters nicht abrufbar.")
+        return
+    gewaehlt = {m["model"] for m in p.get("models") or []}
+    namen = sorted(alle)
+    print(f"\n{ANBIETER[pid]['name']} — {len(namen)} Modelle (✓ = schon in der Schnellstart-Liste):")
+    for i, n in enumerate(namen, 1):
+        print(f"  {i:3}) {'✓' if n in gewaehlt else ' '} {n}")
+    v = frage("Nummern zum Hinzufügen, mit Komma (z.B. 3,7,12; Enter = nichts): ")
+    neu = 0
+    for t in re.split(r"[ ,]+", v):
+        if t.isdigit() and 1 <= int(t) <= len(namen) and namen[int(t) - 1] not in gewaehlt:
+            n = namen[int(t) - 1]
+            p.setdefault("models", []).append({"model": n, "ctx": alle[n] or ANBIETER[pid]["ctx"]})
+            gewaehlt.add(n)
+            neu += 1
+    save_config(cfg)
+    print(f"{neu} Modell(e) hinzugefügt.")
+
+
+def schnellstart_weg(ids):
+    """Menü d: Modelle (Modell-IDs wie qp-glm-5.4) aus der Schnellstart-Liste entfernen."""
+    cfg = load_config()
+    ent = entries(cfg)
+    n = 0
+    for mid in ids:
+        e = ent.get(mid)
+        p = (cfg.get("anbieter") or {}).get(e["extern"]) if e else None
+        if p:
+            vor = len(p.get("models") or [])
+            p["models"] = [m for m in p.get("models") or [] if m["model"] != e["model"]]
+            n += vor - len(p["models"])
+    save_config(cfg)
+    print(f"{n} Modell(e) entfernt.")
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "setup"
     try:
@@ -339,6 +453,17 @@ def main(argv):
         elif cmd == "list":
             for k, v in entries().items():
                 print("\t".join([k, ANBIETER[v["extern"]]["name"].split(" (")[0], str(v["ctx"]), v["model"]]))
+        elif cmd == "hinzu":
+            schnellstart_hinzu()
+        elif cmd == "weg":
+            schnellstart_weg(argv[2:])
+        elif cmd == "refresh":
+            for f in ("modelle-%s.json" % p for p in ANBIETER):
+                try:
+                    os.remove(os.path.join(os.path.dirname(_cache_pfad("x")), f))
+                except OSError:
+                    pass
+            print(len(entries()), "Modelle")
         elif cmd == "start":
             print(load_config().get("start") or "")
         elif cmd == "anthropic":
