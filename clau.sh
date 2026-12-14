@@ -2832,6 +2832,39 @@ _nano_tool_names() {
   (IFS=,; echo "${out[*]}")
 }
 
+# Auswahlliste zum Ankreuzen: Pfeiltasten (oder j/k) bewegen, Leertaste kreuzt an/ab, a = alle, n = keine,
+# Enter = übernehmen (rc 0), q oder Esc = abbrechen (rc 1). Ein Aufrufer setzt vorher
+#   CL_LABELS=(Texte…)  CL_STATE=(0/1 …)  [CL_HILFE="Zusatztasten"]  [CL_EXTRA=funktion, bekommt die Taste, rc 0 = behandelt]
+# Ergebnis: CL_STATE.
+_checkliste() {
+  local titel="$1" n=${#CL_LABELS[@]} cur=0 i key rest erst=1 rc=0
+  [[ "$n" -gt 0 ]] || return 1
+  printf '\n%s\n  ↑/↓ bewegen · Leertaste ankreuzen · a alle · n keine%s · Enter übernehmen · q abbrechen\n' "$titel" "${CL_HILFE:+ · $CL_HILFE}"
+  printf '\033[?25l'
+  while true; do
+    [[ "$erst" -eq 1 ]] || printf '\033[%dA' "$n"
+    erst=0
+    for ((i = 0; i < n; i++)); do
+      printf '\r\033[K %s [%s] %s\n' "$([[ $i -eq $cur ]] && echo '>' || echo ' ')" "$([[ ${CL_STATE[$i]} -eq 1 ]] && echo x || echo ' ')" "${CL_LABELS[$i]}"
+    done
+    IFS= read -rsn1 key </dev/tty || { rc=1; break; }
+    case "$key" in
+      $'\x1b') rest=""; read -rsn2 -t 0.05 rest </dev/tty || true
+                case "$rest" in '[A') ((cur > 0)) && ((cur--)) ;; '[B') ((cur < n - 1)) && ((cur++)) ;; '') rc=1; break ;; esac ;;
+      k|K) ((cur > 0)) && ((cur--)) ;;
+      j|J) ((cur < n - 1)) && ((cur++)) ;;
+      ' ') CL_STATE[$cur]=$((1 - CL_STATE[cur])) ;;
+      a|A) for ((i = 0; i < n; i++)); do CL_STATE[$i]=1; done ;;
+      n|N) for ((i = 0; i < n; i++)); do CL_STATE[$i]=0; done ;;
+      q|Q) rc=1; break ;;
+      '') break ;;
+      *) [[ -n "${CL_EXTRA:-}" ]] && "$CL_EXTRA" "$key" || true ;;
+    esac
+  done
+  printf '\033[?25h'
+  return "$rc"
+}
+
 # Tool-Freigaben für dieses Verzeichnis (owl-Modelle: Claude Code und nano)
 choose_builtin_tools_menu() {
   local catalog=(
@@ -2848,6 +2881,43 @@ choose_builtin_tools_menu() {
     "Agent|Agent|Subagenten starten (eingebaut, nur Claude-Modelle; Presets: MCP-Server → 8)"
     "Notebook|NotebookEdit|Jupyter-Notebooks bearbeiten"
   )
+  # Mit Terminal: Ankreuzliste (Pfeiltasten, Leertaste, Enter). Ohne Terminal: nummeriertes Menü unten.
+  if [[ -t 0 && -t 1 && -r /dev/tty ]]; then
+    local cur0=",${CLAU_OWL_TOOLS:-$CLAU_OWL_TOOLS_DEFAULT}," e0 k0 t0 l0 rest0=() tk
+    CL_LABELS=(); CL_STATE=()
+    for e0 in "${catalog[@]}"; do
+      IFS='|' read -r k0 t0 l0 <<< "$e0"
+      CL_LABELS+=("$l0"); [[ "$cur0" == *",${t0%%,*},"* ]] && CL_STATE+=(1) || CL_STATE+=(0)
+    done
+    _tools_vorgabe() {          # m/s/v: Voreinstellungen
+      local want i e k t l
+      case "$1" in m) want="Read Write Edit Bash" ;; s) want="Read Write Edit Bash Glob Grep" ;; v) want="" ;; *) return 1 ;; esac
+      i=0
+      for e in "${catalog[@]}"; do
+        IFS='|' read -r k t l <<< "$e"
+        if [[ "$1" == v ]]; then CL_STATE[$i]=1; else CL_STATE[$i]=0; [[ " $want " == *" ${t%%,*} "* ]] && CL_STATE[$i]=1; fi
+        i=$((i + 1))
+      done
+    }
+    CL_EXTRA=_tools_vorgabe CL_HILFE="m minimal · s +Suche · v voll"
+    if _checkliste "Eingebaute Tools für dieses Verzeichnis ($(basename "$PWD")) — je weniger, desto kürzer der Prompt"; then
+      local out=() i0=0 t1
+      for e0 in "${catalog[@]}"; do
+        IFS='|' read -r k0 t0 l0 <<< "$e0"
+        [[ "${CL_STATE[$i0]}" -eq 1 ]] && for t1 in ${t0//,/ }; do out+=("$t1"); done
+        i0=$((i0 + 1))
+      done
+      # Einträge, die nicht zu dieser Liste gehören (z. B. Skill), bleiben erhalten
+      local known=" "; for e0 in "${catalog[@]}"; do IFS='|' read -r k0 t0 l0 <<< "$e0"; known+="${t0//,/ } "; done
+      for tk in ${cur0//,/ }; do [[ "$known" == *" $tk "* ]] || out+=("$tk"); done
+      CLAU_OWL_TOOLS="$(IFS=,; echo "${out[*]}")"; save_config
+      echo "✅ gespeichert: $CLAU_OWL_TOOLS"
+    else
+      echo "Nichts geändert."
+    fi
+    CL_EXTRA=""; CL_HILFE=""
+    return 0
+  fi
   while true; do
     local cur=",${CLAU_OWL_TOOLS:-$CLAU_OWL_TOOLS_DEFAULT}," i=0 e key tools label on n_on=0
     echo
