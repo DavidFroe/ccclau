@@ -10,7 +10,7 @@ Das KiCad-Plugin ist nicht mehr in ccclau eingebaut. Es lebt im eigenen Repo
 Installation:
 
 ```
-clau --plugin-add git@github.com:DavidFroe/clau-plugin-kicad.git
+clau --plugin-add kicad
 ```
 
 Danach im Plugin-Menü einschalten; die Einrichtung fragt die Ordner ab.

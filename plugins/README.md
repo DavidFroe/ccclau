@@ -105,7 +105,7 @@ Gegenstück in `plugins/` bleibt bis zur Umstellung erhalten (bei gleichem Namen
 
 | Plugin | Repo | Status |
 |---|---|---|
-| `kicad` | [clau-plugin-kicad](https://github.com/DavidFroe/clau-plugin-kicad) | auf GitHub; `clau --plugin-add git@github.com:DavidFroe/clau-plugin-kicad.git` |
+| `kicad` | [clau-plugin-kicad](https://github.com/DavidFroe/clau-plugin-kicad) | auf GitHub; `clau --plugin-add kicad` |
 
 ## Projekt als Arbeitsordner (`sitzung_starten projekt=<Name>`)
 

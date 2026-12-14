@@ -4391,7 +4391,7 @@ Headless-Optionen:
                                   Wird per-Verzeichnis in .clau.conf gespeichert.
 
 Plugins (eigene Repos, siehe plugins/README.md):
-  clau --plugin-add <url|Pfad> [name] [--yes]
+  clau --plugin-add <url|Pfad|kicad> [name] [--yes]
                                   Plugin-Repo klonen, Vertrag prüfen, installieren
                                   (Bestätigung j/N; ohne Terminal nur mit --yes)
   clau --plugin-list              Alle Plugins: Ort (eingebaut/benutzer), Schalter, an/aus, Herkunft+Commit

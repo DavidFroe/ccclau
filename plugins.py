@@ -162,7 +162,7 @@ def _orte():
 
 def _git_laufen(ordner, *arg):
     try:
-        r = subprocess.run(["git", "-C", ordner, *arg], capture_output=True, text=True, timeout=15)
+        r = subprocess.run([_git_exe() or "git", "-C", ordner, *arg], capture_output=True, text=True, timeout=15)
         return r.stdout.strip() if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -174,6 +174,103 @@ def _git_head(ordner):
 
 def _git_origin(ordner):
     return _git_laufen(ordner, "config", "--get", "remote.origin.url")
+
+
+# ── Git robust (Linux, Mac, Windows) ─────────────────────────────────────────
+
+# Kurznamen für bekannte Plugins: `clau --plugin-add kicad`. HTTPS, weil das ohne SSH-Schlüssel
+# geht (Windows: Git Credential Manager fragt bei privaten Repos selbst nach der Anmeldung).
+KATALOG = {
+    "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
+}
+
+_SCP_GITHUB = re.compile(r"^(?:ssh://)?git@github\.com[:/](.+?)(?:\.git)?/?$")
+
+
+def _git_exe():
+    """Pfad zu git oder None. Sucht auch die üblichen Windows-Orte (PATH ist dort oft unvollständig)."""
+    g = shutil.which("git")
+    if g:
+        return g
+    if os.name == "nt":
+        for basis in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+                      os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")):
+            if not basis:
+                continue
+            for unter in (("Git", "cmd", "git.exe"), ("PortableGit", "cmd", "git.exe")):
+                k = os.path.join(basis, *unter)
+                if os.path.isfile(k):
+                    return k
+    return None
+
+
+def _git_env():
+    """Ohne Terminal darf git nie auf eine Eingabe warten (hängt sonst ewig)."""
+    env = dict(os.environ)
+    if not sys.stdin.isatty():
+        env.setdefault("GIT_TERMINAL_PROMPT", "0")
+        env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=15")
+    return env
+
+
+def _git_run(args, timeout=300, cwd=None):
+    """git ausführen → (Rückgabewert, stderr). Fehlendes git/Zeitüberschreitung werden Meldungen, keine Abstürze."""
+    exe = _git_exe()
+    if not exe:
+        return 127, ("git wurde nicht gefunden. Windows: Git for Windows installieren "
+                     "(https://git-scm.com) oder das Setup install.cmd erneut ausführen.")
+    # core.autocrlf=false: Skripte behalten LF (CRLF zerstört #!-Zeilen); longpaths: lange Windows-Pfade.
+    voll = [exe, "-c", "protocol.ext.allow=never", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", *args]
+    try:
+        r = subprocess.run(voll, capture_output=True, text=True, timeout=timeout, env=_git_env(), cwd=cwd)
+        return r.returncode, (r.stderr or "").strip()
+    except subprocess.TimeoutExpired:
+        return 124, "git: Zeitüberschreitung nach %d s (Netz oder Anmeldung hängt)." % timeout
+    except OSError as e:
+        return 126, "git konnte nicht gestartet werden: %s" % e
+
+
+def _rmtree(pfad):
+    """Verzeichnis löschen, auch unter Windows (schreibgeschützte .git-Dateien)."""
+    def _frei(func, p, _exc):
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError:
+            pass
+    shutil.rmtree(pfad, onerror=_frei)
+
+
+def _quelle_aufloesen(quelle):
+    """Kurzname → URL aus dem Katalog; sonst unverändert."""
+    if quelle in KATALOG:
+        return KATALOG[quelle]
+    return quelle
+
+
+def _https_alternative(quelle):
+    m = _SCP_GITHUB.match(quelle)
+    return "https://github.com/%s.git" % m.group(1) if m else None
+
+
+def _klonen(quelle, ziel):
+    """Flach klonen. Scheitert eine SSH-GitHub-URL an fehlendem Schlüssel, einmal per HTTPS versuchen."""
+    rc, err = _git_run(["clone", "--depth", "1", "--", quelle, ziel])
+    if rc == 0:
+        return 0, ""
+    alt = _https_alternative(quelle)
+    if alt and ("publickey" in err or "Host key" in err or "Permission denied" in err or "Could not read" in err):
+        print("SSH-Anmeldung nicht möglich — versuche HTTPS: %s" % alt, file=sys.stderr)
+        if os.path.isdir(ziel):
+            _rmtree(ziel)
+        rc2, err2 = _git_run(["clone", "--depth", "1", "--", alt, ziel])
+        if rc2 == 0:
+            return 0, ""
+        err = err2 or err
+    if "Authentication failed" in err or "could not read Username" in err or ("not found" in err.lower() and "github" in quelle):
+        err += ("\nHinweis: Das Repo ist evtl. privat. Am Terminal anmelden (Windows: Git Credential Manager, "
+                "fragt im Browser) oder einen Zugang einrichten; ohne Terminal geht keine Abfrage.")
+    return rc, err
 
 
 ROLLE_FELDER = ("HARNESS", "MODELL", "PROMPT")
@@ -692,16 +789,21 @@ def repo_list():
 # ── add ────────────────────────────────────────────────────────────────────
 
 def add(quelle, name, ja):
-    tmp = tempfile.mkdtemp(prefix="clau-plugin-add.")
+    quelle = _quelle_aufloesen(quelle)
+    # Zwischenordner neben dem Zielordner (gleiches Dateisystem → Verschieben ist atomar, auch auf Windows)
+    try:
+        os.makedirs(os.path.dirname(PLUGINS_USER), exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=".clau-plugin-add.", dir=os.path.dirname(PLUGINS_USER))
+    except OSError:
+        tmp = tempfile.mkdtemp(prefix="clau-plugin-add.")
     dest = os.path.join(tmp, "clone")
     try:
         if quelle.startswith("-"):
             print("Quelle ungültig: %r" % quelle, file=sys.stderr)
             return 1
-        r = subprocess.run(["git", "-c", "protocol.ext.allow=never", "clone", "--depth", "1", "--", quelle, dest],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            print("Klonen fehlgeschlagen: %s" % r.stderr.strip(), file=sys.stderr)
+        rc, err = _klonen(quelle, dest)
+        if rc != 0:
+            print("Klonen fehlgeschlagen: %s" % err, file=sys.stderr)
             return 1
         d, fehler = vertrag_pruefen(dest)
         if fehler:
@@ -734,13 +836,14 @@ def add(quelle, name, ja):
         print("Weiter: clau --plugin-setup %s   (danach ggf. clau --plugin-on %s)" % (plugin_name, plugin_name))
         return 0
     finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        _rmtree(tmp)
 
 
 # ── update ─────────────────────────────────────────────────────────────────
 
 def update(name=None):
     gefunden = False
+    fehlgeschlagen = 0
     for p in finden():
         if p["ort"] != "benutzer" or not p.get("repo"):
             continue
@@ -749,23 +852,24 @@ def update(name=None):
         gefunden = True
         ordner = p["ordner"]
         alt = _git_head(ordner)
-        r = subprocess.run(["git", "-C", ordner, "pull", "--ff-only"], capture_output=True, text=True)
-        if r.returncode != 0:
-            print("Update %s fehlgeschlagen: %s" % (p["name"], r.stderr.strip()), file=sys.stderr)
+        rc, err = _git_run(["-C", ordner, "pull", "--ff-only"])
+        if rc != 0:
+            print("Update %s fehlgeschlagen: %s" % (p["name"], err), file=sys.stderr)
+            fehlgeschlagen += 1
             continue
         neu = _git_head(ordner)
         print("%s: %s → %s" % (p["name"], (alt[:8] or "?"), (neu[:8] or "?")))
         d, fehler = vertrag_pruefen(ordner)
         if fehler:
             print("Vertrag verletzt nach Update — zurück auf %s" % (alt[:8] or "?"), file=sys.stderr)
-            subprocess.run(["git", "-C", ordner, "reset", "--hard", alt], capture_output=True)
+            _git_run(["-C", ordner, "reset", "--hard", alt])
             print("Zurückgesetzt auf %s" % (alt[:8] or "?"))
         else:
             print("Vertrag in Ordnung.")
     if name and not gefunden:
         print("Kein Benutzer-Repo-Plugin mit Namen '%s'." % name, file=sys.stderr)
         return 1
-    return 0
+    return 1 if fehlgeschlagen else 0
 
 
 # ── remove ─────────────────────────────────────────────────────────────────
@@ -796,7 +900,7 @@ def remove(name, ja):
     if not _bestätigen("Plugin '%s' (%s) entfernen?" % (name, o), ja):
         print("Abgebrochen.")
         return 1
-    shutil.rmtree(o)
+    _rmtree(o)
     print("Entfernt: %s" % o)
     return 0
 

@@ -875,6 +875,10 @@ clau --plugin-remove <name>     nur Benutzer-Plugins, mit Bestätigung
 ```
 
 Beispiel: das KiCad-Plugin lebt inzwischen im eigenen Repo `clau-plugin-kicad`.
+`--plugin-add` nimmt auch Kurznamen aus dem Katalog (`clau --plugin-add kicad`) und läuft auf Linux, Mac und Windows (Git Bash):
+git wird auch an den üblichen Windows-Orten gefunden, Zeilenenden bleiben LF, ohne Terminal wartet git nie auf eine Eingabe,
+und scheitert eine `git@github.com:`-URL am SSH-Schlüssel, wird einmal per HTTPS versucht (private Repos: am Terminal
+anmelden, unter Windows fragt der Git Credential Manager). Fehlt git ganz, kommt eine klare Meldung statt eines Absturzes.
 Vertrag, Aufbau und Details: `plugins/README.md`.
 
 ## Systemstatus (`clau --systemstatus`)

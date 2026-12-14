@@ -251,5 +251,93 @@ class Dedup(Basis):
         self.assertTrue(d["args"][0].startswith(self.built + os.sep), d["args"][0])
 
 
+class Robust(Basis):
+    """Git-Installation stabil: fehlendes git, Kurzname, SSH→HTTPS, LF, schreibgeschütztes Löschen."""
+
+    def _modul(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("plugins_t", PLUGINS)
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+
+    def test_ohne_git_klare_meldung_kein_absturz(self):
+        src = self.kicad_repo("r1")
+        leer = self.t + "/leer"
+        os.makedirs(leer)
+        self.env["PATH"] = leer          # kein git im Suchpfad
+        r = subprocess.run([sys.executable, PLUGINS, "add", src, "--yes"], env=self.env,
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("git wurde nicht gefunden", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertFalse(os.path.exists(self.user + "/kicad"))
+
+    def test_kurzname_im_katalog(self):
+        m = self._modul()
+        self.assertEqual(m._quelle_aufloesen("kicad"), m.KATALOG["kicad"])
+        self.assertTrue(m.KATALOG["kicad"].startswith("https://"))
+        self.assertEqual(m._quelle_aufloesen("/irgendein/pfad"), "/irgendein/pfad")
+
+    def test_https_alternative_fuer_github_ssh(self):
+        m = self._modul()
+        self.assertEqual(m._https_alternative("git@github.com:A/b.git"), "https://github.com/A/b.git")
+        self.assertEqual(m._https_alternative("ssh://git@github.com/A/b"), "https://github.com/A/b.git")
+        self.assertIsNone(m._https_alternative("https://example.org/x.git"))
+        self.assertIsNone(m._https_alternative("/tmp/pfad"))
+
+    def test_ssh_ohne_schluessel_faellt_auf_https_zurueck(self):
+        m = self._modul()
+        aufrufe = []
+
+        def falsch(args, timeout=300, cwd=None):
+            aufrufe.append(args[-2])
+            if args[-2].startswith("git@"):
+                return 128, "git@github.com: Permission denied (publickey)."
+            return 0, ""
+        m._git_run = falsch
+        rc, err = m._klonen("git@github.com:A/b.git", self.t + "/z")
+        self.assertEqual(rc, 0)
+        self.assertEqual(aufrufe, ["git@github.com:A/b.git", "https://github.com/A/b.git"])
+
+    def test_klon_behaelt_lf(self):
+        src = self.kicad_repo("r2")
+        with open(src + "/skript.sh", "wb") as f:
+            f.write(b"#!/bin/sh\necho hi\n")
+        git("add", "-A", cwd=src)
+        git("commit", "-qm", "sh", cwd=src)
+        rc, aus, err = self.aufruf("add", src, "--yes")
+        self.assertEqual(rc, 0, err)
+        with open(self.user + "/kicad/skript.sh", "rb") as f:
+            self.assertNotIn(b"\r", f.read())
+
+    def test_entfernen_schreibgeschuetzt(self):
+        src = self.kicad_repo("r3")
+        rc, aus, err = self.aufruf("add", src, "--yes")
+        self.assertEqual(rc, 0, err)
+        for wurzel, _d, dateien in os.walk(self.user + "/kicad/.git"):
+            for n in dateien:
+                os.chmod(os.path.join(wurzel, n), 0o444)
+        rc, aus, err = self.aufruf("remove", "kicad", "--yes")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(os.path.exists(self.user + "/kicad"))
+
+    def test_keine_zwischenordner_uebrig(self):
+        src = self.kicad_repo("r4")
+        self.aufruf("add", src, "--yes")
+        self.aufruf("add", self.t + "/gibt-es-nicht", "--yes")
+        reste = [n for n in os.listdir(self.t) if n.startswith(".clau-plugin-add.")]
+        self.assertEqual(reste, [])
+
+    def test_update_fehler_gibt_rueckgabewert_1(self):
+        src = self.kicad_repo("r5")
+        rc, aus, err = self.aufruf("add", src, "--yes")
+        self.assertEqual(rc, 0, err)
+        shutil.rmtree(src)               # Quelle weg → pull scheitert
+        rc, aus, err = self.aufruf("update", "kicad")
+        self.assertEqual(rc, 1)
+        self.assertIn("fehlgeschlagen", err)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
