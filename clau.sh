@@ -3844,6 +3844,18 @@ _preset_prompt_editieren() {
   local name="$1" tmp ed
   tmp="$(mktemp "${TMPDIR:-/tmp}/clau-preset-prompt.XXXXXX.md")" || return 1
   python3 "$CLAU_DIR/rollen.py" preset-prompt "$name" > "$tmp" 2>/dev/null || : > "$tmp"
+  # Vorlagen (die Vorschläge aus dem Preset-Menü) zur Auswahl; danach im Editor anpassbar
+  local vl=() vz vn vi vw
+  while IFS= read -r vz; do [[ -n "$vz" ]] && vl+=("$vz"); done < <(python3 "$CLAU_DIR/rollen.py" prompt-vorlagen 2>/dev/null)
+  if [[ "${#vl[@]}" -gt 0 ]]; then
+    echo "  Prompt-Vorlagen:" >&2
+    vi=0; for vz in "${vl[@]}"; do vi=$((vi + 1)); printf '   %2d) %-10s %s\n' "$vi" "${vz%%$'\t'*}" "${vz#*$'\t'}" >&2; done
+    printf "  Vorlage übernehmen [1-%d, Enter = vorhandenen Prompt bearbeiten]: " "${#vl[@]}" >&2; read -r vw
+    if [[ "$vw" =~ ^[0-9]+$ && "$vw" -ge 1 && "$vw" -le "${#vl[@]}" ]]; then
+      vn="${vl[$((vw - 1))]%%$'\t'*}"
+      python3 "$CLAU_DIR/rollen.py" prompt-vorlage "$vn" > "$tmp"
+    fi
+  fi
   ed="${EDITOR:-${VISUAL:-}}"
   if [[ -z "$ed" ]]; then
     for ed in nano vim vi; do command -v "$ed" >/dev/null 2>&1 && break; ed=""; done
@@ -3851,6 +3863,7 @@ _preset_prompt_editieren() {
   # Ohne Terminal (Pipe, Bot) würde der Editor die Menü-Eingaben verschlucken:
   # dann nur die Einzeilen-Eingabe anbieten.
   if [[ -z "$ed" || ! -r /dev/tty || ! -w /dev/tty ]]; then
+    if [[ -s "$tmp" ]]; then printf '%s' "$(cat "$tmp")"; rm -f "$tmp"; return 0; fi
     rm -f "$tmp"
     printf "Kein Editor verfügbar. Prompt in einer Zeile (- = löschen): "; read -r ed
     printf '%s' "$ed"

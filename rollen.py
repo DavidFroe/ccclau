@@ -534,6 +534,15 @@ def main(argv):
         p = preset(argv[1]) or {}
         sys.stdout.write(p.get("prompt") or "")
         return 0
+    if argv[0] == "prompt-vorlagen":
+        for n, _h, _m, _e, info, _p in VORSCHLAEGE:
+            print("%s\t%s" % (n, info))
+        return 0
+    if argv[0] == "prompt-vorlage" and len(argv) == 2:
+        for n, _h, _m, _e, _i, p in VORSCHLAEGE:
+            if n == argv[1]:
+                sys.stdout.write(p)
+        return 0
     if argv[0] == "preset-vorschlaege":
         neu = vorschlaege_uebernehmen()
         print("neu angelegt: %s" % (", ".join(neu) if neu else "nichts (alle Vorschläge sind schon da)"))
