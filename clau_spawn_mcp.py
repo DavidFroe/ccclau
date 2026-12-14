@@ -22,17 +22,35 @@ try:
 except ValueError:
     PRESETS = {}
 
+_CTX_FEST = {"haiku": 200000, "sonnet": 1000000, "opus": 1000000, "owl:141": 97000}
+
+
+def _ctx_text(modell):
+    """Kontextfenster als '1M'/'128k' – aus den eingerichteten Anbietern oder bekannten Claude-Werten; sonst leer."""
+    n = _CTX_FEST.get(modell, 0)
+    if not n and modell.startswith("owl:"):
+        try:
+            sys.path.insert(0, HIER)
+            import providers
+            n = int((providers.entries().get(modell[4:]) or {}).get("ctx") or 0)
+        except Exception:
+            n = 0
+    if not n:
+        return ""
+    return ("%dM" % (n // 1000000) if n >= 1000000 and n % 1000000 == 0 else "%dk" % (n // 1000)) + " Kontext"
+
+
 def _faehig(n, p):
-    """Eine Zeile je Preset: Name = Info [Harness · Modell · Denktiefe · Werkzeuge] – damit der Hauptagent weiß, was der Helfer kann."""
+    """Eine Zeile je Preset: Name = Info [Harness · Modell · Kontext · Denktiefe · Werkzeuge] – damit der Hauptagent weiß, was der Helfer kann."""
     lesen = bool(p.get("nur_lesen"))
     if p.get("harness") == "pi":
         wz = "Lesen, Suchen, Bash; kein Schreiben/Ändern" if lesen else "Lesen, Suchen, Bash, Schreiben/Ändern; keine MCPs/Skills"
-        teile = ["pi", p["modell"]]
+        teile = ["pi", p["modell"], _ctx_text(p["modell"])]
     else:
         wz = ("nur Lesen/Suchen (Read, Glob, Grep), kein Bash" if lesen
               else "alle Claude-Code-Werkzeuge samt der MCPs/Skills dieses Rechners")
-        teile = ["claude", p["modell"]] + (["Denktiefe " + p["effort"]] if p.get("effort") else [])
-    return "%s = %s [%s · %s]" % (n, p.get("info") or p["modell"], " · ".join(teile), wz)
+        teile = ["claude", p["modell"], _ctx_text(p["modell"])] + (["Denktiefe " + p["effort"]] if p.get("effort") else [])
+    return "%s = %s [%s · %s]" % (n, p.get("info") or p["modell"], " · ".join(t for t in teile if t), wz)
 
 
 TOOLS = [
@@ -44,7 +62,7 @@ TOOLS = [
      + " Gibt Session-ID und tmux-Name zurück.",
      {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR,
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
-          "Unteragent (Name = Info [Harness · Modell · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
+          "Unteragent (Name = Info [Harness · Modell · Kontext · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
           + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
          {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
           "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
