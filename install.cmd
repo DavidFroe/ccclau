@@ -7,11 +7,7 @@ rem Mit CLAU_JA=1 wird nichts gefragt.
 setlocal
 
 call :suche_bash
-if defined GITBASH goto :abbruch
-echo Abgebrochen. Git von https://git-scm.com installieren und dieses Skript erneut starten.
-exit /b 1
-
-:git_ok
+if defined GITBASH goto :git_ok
 
 echo Git for Windows fehlt. Es wird fuer clau gebraucht (Git Bash).
 if "%CLAU_JA%"=="1" goto :los
@@ -40,6 +36,10 @@ if defined GITBASH goto :git_ok
 echo.
 echo Git Bash konnte nicht automatisch installiert werden.
 echo Bitte Git for Windows von https://git-scm.com installieren (oder cmd als Administrator starten) und dieses Skript erneut starten.
+exit /b 1
+
+:abbruch
+echo Abgebrochen. Git von https://git-scm.com installieren und dieses Skript erneut starten.
 exit /b 1
 
 :git_ok
