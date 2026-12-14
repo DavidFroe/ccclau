@@ -3006,7 +3006,7 @@ choose_mcp_menu() {
            _pi_bin >/dev/null || echo "Hinweis: pi ist nicht installiert — es wird beim nächsten Start nachgefragt/ignoriert (clau --install mit CLAU_PI_INSTALL=1 holt es)."
          fi; save_config ;;
       7) if [[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]]; then CLAU_GITEA_PROJECT=0; else CLAU_GITEA_PROJECT=1; fi; save_config ;;
-      8) if [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]]; then CLAU_SPAWN_MCP=0; else CLAU_SPAWN_MCP=1; fi; save_config ;;
+      8) if [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]]; then CLAU_SPAWN_MCP=0; else CLAU_SPAWN_MCP=1; fi; save_config; _pi_bei_bedarf ;;
       9|1[0-9]) local _pi=0 _n _t _s _st _fx
                    while IFS=$'\t' read -r _n _t _s _st; do
                      [[ -n "$_n" ]] || continue
@@ -3201,6 +3201,7 @@ choose_tools_menu() {
 _is_provider_model() { [[ "${1:-}" =~ ^(or|oa|gg|qp|al)- ]]; }
 
 _run_owl() {
+  _pi_bei_bedarf
   if _is_provider_model "$1" && ! curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" 2>/dev/null; then
     local CLAU_WEBSEARCH=0   # die Websuche läuft über QuiteQue
   fi
@@ -3646,7 +3647,7 @@ _subagenten_menu() {
     case "$c" in
       m|M) mehr=$((1 - mehr)) ;;
       n|N) _preset_neu "" ;;
-      v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true ;;
+      v|V) python3 "$CLAU_DIR/rollen.py" preset-vorschlaege | head -1 || true; _pi_bei_bedarf ;;
       z|Z) _preset_plugin_zuordnen ;;
       o|O) _rolle_wert_fragen subagent modell ;;
       t|T) _rolle_wert_fragen subagent effort ;;
@@ -5913,6 +5914,22 @@ _ensure_pi() {
   _pi_bin >/dev/null
 }
 
+# pi bei Bedarf holen: wenn der Spawn-MCP an ist und ein Preset den Harness pi nutzt, pi aber fehlt.
+# Mit Terminal: nachfragen, dann installieren (GitHub-Release, SHA256 geprüft). Ohne Terminal: nur ein Hinweis.
+_pi_bei_bedarf() {
+  [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] || return 0
+  _pi_bin >/dev/null 2>&1 && return 0
+  [[ "${CLAU_OFFLINE:-0}" == "1" ]] && return 0
+  python3 "$CLAU_DIR/rollen.py" presets-json 2>/dev/null | grep -q '"harness": "pi"' || return 0
+  if [[ -t 0 && -t 1 ]]; then
+    echo "Ein Subagenten-Preset nutzt pi, pi ist aber nicht installiert (Quelle: https://github.com/earendil-works/pi, MIT)." >&2
+    if ask_yes_no "pi jetzt von GitHub holen und installieren?"; then _ensure_pi || echo "Installation fehlgeschlagen — später: clau --pi-install" >&2; fi
+  else
+    echo "Hinweis: pi fehlt für die pi-Presets der Subagenten — installieren mit: clau --pi-install" >&2
+  fi
+  return 0
+}
+
 _ensure_pi_runtime() {
   _pi_bin >/dev/null && return 0
   echo "pi ist nicht installiert (Quelle: https://github.com/earendil-works/pi, MIT)." >&2
@@ -6144,6 +6161,7 @@ _mit_plugin_mcp() {
 
 _exec_claude() {
   local rc=0 t0=$SECONDS
+  _pi_bei_bedarf
   _mit_plugin_mcp "$@"
   set -- "${CLAUDE_ARGS_MIT_PLUGINS[@]}"
   _anthropic_key_env
