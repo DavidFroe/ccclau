@@ -74,7 +74,8 @@ def save_config(cfg, path=None):
     tmp = path + ".tmp"
     # Datei von Anfang an nur für den Besitzer lesbar anlegen (enthält Keys)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(fd, 0o600)
+    if hasattr(os, "fchmod"):          # fehlt unter Windows (dort schützt das Benutzerprofil die Datei)
+        os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=1, ensure_ascii=False)
     os.replace(tmp, path)
