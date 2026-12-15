@@ -41,6 +41,7 @@ STANDARD_DAUER = 600
 MAX_SERVER_DAUER = 1800
 WARTEZEIT = 120            # so lange wartet die Anfrage auf die Bestätigung am Server
 MAX_JSON = 4000
+MAX_OFFEN = 5               # höchstens so viele unbeantwortete Anfragen gleichzeitig
 USER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
 INFO_FELDER = ("clau", "revision", "os", "rechner", "benutzer", "cpu", "kerne", "ram", "bauform", "modell")
 
@@ -155,39 +156,6 @@ def anfrage_pruefen(d):
             "gesehen": gesehen, "info": info_pruefen(d.get("info"))}
 
 
-# ── ForceCommand des Spezial-Logins "ccclau" (Server, ohne Shell) ─────────────
-
-def anmelden(realuser):
-    zeile = sys.stdin.readline(MAX_JSON + 1)
-    if len(zeile) > MAX_JSON:
-        print(json.dumps({"ok": False, "fehler": "Anfrage zu groß"}))
-        return 1
-    try:
-        d = json.loads(zeile)
-    except ValueError:
-        print(json.dumps({"ok": False, "fehler": "Anfrage unlesbar"}))
-        return 1
-    if isinstance(d, dict):
-        d["gesehen"] = (os.environ.get("SSH_CONNECTION", "").split() or [""])[0]
-    if not anfrage_pruefen(d) or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", realuser or ""):
-        print(json.dumps({"ok": False, "fehler": "Anfrage ungültig"}))
-        return 1
-    sudo = os.environ.get("CLAU_KOPPEL_SUDO") or "sudo"
-    try:
-        p = subprocess.run([sudo, "-n", "-u", realuser, sys.executable, os.path.join(HERE, "overlord.py"), "koppel-anfrage"],
-                           input=json.dumps(d) + "\n", capture_output=True, text=True, timeout=WARTEZEIT + 30)
-    except subprocess.TimeoutExpired:
-        print(json.dumps({"ok": False, "fehler": "Keine Antwort des Servers"}))
-        return 1
-    antwort = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
-    try:
-        json.loads(antwort)
-    except ValueError:
-        antwort = json.dumps({"ok": False, "fehler": "Server nicht bereit"})
-    print(antwort)
-    return 0 if p.returncode == 0 else 1
-
-
 # ── als echter Benutzer: Anfrage ablegen und auf die Entscheidung warten ──────
 
 def cmd_koppel_anfrage(warte=WARTEZEIT):
@@ -201,6 +169,9 @@ def cmd_koppel_anfrage(warte=WARTEZEIT):
     verz = anfragen_dir()
     os.makedirs(verz, exist_ok=True)
     os.chmod(verz, 0o700)
+    if len([f for f in os.listdir(verz) if f.endswith(".json")]) >= MAX_OFFEN:
+        print(json.dumps({"ok": False, "fehler": "Zu viele offene Anfragen – bitte später noch einmal"}))
+        return 1
     ident = secrets.token_hex(8)
     pfad = os.path.join(verz, ident + ".json")
     with open(pfad + ".tmp", "w") as f:
@@ -610,6 +581,8 @@ def beitreten(argv):
         antwort = {}
     if r.returncode != 0 or not antwort.get("ok"):
         grund = antwort.get("fehler") or (r.stderr or "keine Antwort (Passwort falsch? Server-Modus aus?)").strip()[:200]
+        if "Permission denied" in grund:
+            grund += "\n  Passwort falsch? (Am Server steht dann in der Konsole: 'Failed password for ccclau'.)"
         print("✗ Beitritt fehlgeschlagen: %s" % grund.replace(pw, "***"), file=sys.stderr)
         return 1
     pub = kopplung.key_pruefen(antwort.get("pub", ""))
@@ -629,8 +602,6 @@ def main(argv):
         print(__doc__)
         return 1
     c = argv[0]
-    if c == "anmelden":
-        return anmelden(argv[1] if len(argv) > 1 else "")
     if c == "server":
         sub = argv[1] if len(argv) > 1 else "an"
         return server_aus() if sub == "aus" else server_an(argv[2] if len(argv) > 2 else "")

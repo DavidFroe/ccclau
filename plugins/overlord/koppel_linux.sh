@@ -12,6 +12,7 @@ set -euo pipefail
 P="${KOPPEL_PREFIX:-}"
 TROCKEN="${KOPPEL_TROCKEN:-0}"
 USERNAME="ccclau"
+FCLIB="/usr/local/lib/clau-koppeln"          # für ccclau lesbar (das Home des Benutzers ist es meist nicht)
 DROPIN="$P/etc/ssh/sshd_config.d/clau-koppeln.conf"
 SUDOERS="$P/etc/sudoers.d/clau-koppeln"
 RUNDIR="${CLAU_KOPPEL_RUNDIR:-$P/run/clau-koppeln}"
@@ -48,7 +49,7 @@ client_sshd() {
 
 abbauen() {
   rm -f "$DROPIN" "$SUDOERS"
-  rm -rf "$RUNDIR"
+  rm -rf "$RUNDIR" "$P$FCLIB"
   if [[ "$TROCKEN" != "1" ]]; then
     if id "$USERNAME" >/dev/null 2>&1; then
       passwd -l "$USERNAME" >/dev/null 2>&1 || true
@@ -78,6 +79,14 @@ auf() {
   fi
   abbauen
   mkdir -p "$(dirname "$DROPIN")" "$(dirname "$SUDOERS")" "$RUNDIR"
+  local fc="$py $kpy $verb $real"
+  if [[ "$modus" == "server" ]]; then
+    # Das Anmelde-Programm liegt root-eigen an einem Ort, den ccclau lesen darf (nicht im Home des Benutzers)
+    mkdir -p "$P$FCLIB"
+    cp "$(dirname "$(readlink -f "$0")")/koppel_anmelden.py" "$P$FCLIB/koppel_anmelden.py"
+    chmod 755 "$P$FCLIB" "$P$FCLIB/koppel_anmelden.py"
+    fc="$(command -v python3 || echo /usr/bin/python3) $FCLIB/koppel_anmelden.py $real $py $ovpy"
+  fi
   if [[ "$TROCKEN" != "1" ]]; then
     useradd -M -r -s /bin/sh -c "clau Kopplung (zeitweilig)" "$USERNAME" 2>/dev/null || usermod -s /bin/sh "$USERNAME"
     printf '%s:%s\n' "$USERNAME" "$(cat "$pwdatei")" | chpasswd
@@ -104,7 +113,7 @@ Match User $USERNAME
     X11Forwarding no
     PermitTunnel no
     MaxAuthTries 3
-    ForceCommand $py $kpy $verb $real
+    ForceCommand $fc
 EOF
   chmod 644 "$DROPIN"
   if [[ "$TROCKEN" != "1" ]]; then

@@ -665,6 +665,7 @@ dazu `katalog` = Kurznamen), `plugin_schalten` (an/aus, dauerhaft), `plugin_aktu
   Danach baut der Server die SSH-Verbindung zum Client auf. Der Client braucht einen laufenden OpenSSH-Server (clau fragt und richtet ihn ein).
 - **Systeminfos je Client:** Betriebssystem, Rechnername, Benutzer, Prozessor, Kerne, Arbeitsspeicher, Gerät/Bauform (Laptop, Desktop, Server, virtuelle
   Maschine …), clau-Version und Revision. Bei anderer Revision als der Server warnt die Anfrage („Client aktualisieren“).
+- Der Login `ccclau` läuft ohne Zugriff auf dein Home: sein Anmelde-Programm wird root-eigen nach `/usr/local/lib/clau-koppeln` kopiert und nach dem Zeitfenster wieder entfernt. Höchstens 5 Anfragen warten gleichzeitig.
 - **Dem Modell** meldet das Plugin beim Start (Systemhinweis) den Server selbst und alle angemeldeten Rechner samt Infos; `rechner_liste` liefert dieselben Daten.
 - Server-Modus: nur Linux; als Client geht Linux (getestet mit Attrappen) und Windows (Skript **nicht** auf echtem Windows erprobt).
 

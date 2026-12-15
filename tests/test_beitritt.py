@@ -20,6 +20,7 @@ import kopplung  # noqa: E402
 
 OVPY = os.path.join(OV, "overlord.py")
 BPY = os.path.join(OV, "beitritt.py")
+ANM = os.path.join(OV, "koppel_anmelden.py")
 SH = os.path.join(OV, "koppel_linux.sh")
 
 
@@ -104,7 +105,7 @@ class ServerSeite(Basis):
         antwort = {}
 
         def client():
-            r = self.py(BPY, "anmelden", "tester", stdin=json.dumps(self.anfrage()) + "\n",
+            r = self.py(ANM, "tester", sys.executable, OVPY, self.env["CLAU_KOPPEL_SUDO"], stdin=json.dumps(self.anfrage()) + "\n",
                         env=dict(self.env, SSH_CONNECTION="10.8.0.7 5555 10.8.0.1 22"))
             antwort["r"] = r
         th = threading.Thread(target=client)
@@ -133,7 +134,7 @@ class ServerSeite(Basis):
     def test_ablehnen(self):
         self.sudo_attrappe()
         antwort = {}
-        th = threading.Thread(target=lambda: antwort.update(r=self.py(BPY, "anmelden", "tester", stdin=json.dumps(self.anfrage()) + "\n")))
+        th = threading.Thread(target=lambda: antwort.update(r=self.py(ANM, "tester", sys.executable, OVPY, self.env["CLAU_KOPPEL_SUDO"], stdin=json.dumps(self.anfrage()) + "\n")))
         th.start()
         ende = time.time() + 30
         while time.time() < ende and th.is_alive():
@@ -164,10 +165,20 @@ class ServerSeite(Basis):
     def test_force_command_lehnt_unsinn_ab(self):
         self.sudo_attrappe()
         for stdin, user in (("kein json\n", "tester"), (json.dumps(self.anfrage(user="a b")) + "\n", "tester"),
-                            (json.dumps(self.anfrage()) + "\n", "root; id"), ("x" * 5000 + "\n", "tester")):
-            r = self.py(BPY, "anmelden", user, stdin=stdin)
+                            (json.dumps(self.anfrage()) + "\n", "root; id"), ("x" * 5000 + "\n", "tester"), ("[1,2]\n", "tester")):
+            r = self.py(ANM, user, sys.executable, OVPY, self.env["CLAU_KOPPEL_SUDO"], stdin=stdin)
             self.assertNotEqual(r.returncode, 0, (stdin[:30], user))
             self.assertFalse(json.loads(r.stdout.strip().splitlines()[-1])["ok"])
+        self.assertEqual(self.py(ANM, "tester").returncode, 1)          # falsch aufgerufen
+
+    def test_zu_viele_offene_anfragen(self):
+        os.makedirs(self.env["CLAU_KOPPEL_ANFRAGEN"], exist_ok=True)
+        for i in range(beitritt.MAX_OFFEN):
+            open(os.path.join(self.env["CLAU_KOPPEL_ANFRAGEN"], "x%d.json" % i), "w").write("{}")
+        r = self.py("-c", "import sys; sys.path.insert(0, %r); import beitritt, json, io; "
+                    "sys.stdin = io.StringIO(json.dumps(%r)); raise SystemExit(beitritt.cmd_koppel_anfrage(warte=1))" % (OV, self.anfrage()))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Zu viele", r.stdout)
 
     def test_ohne_konsole_keine_antwort_timeout_kurz(self):
         r = self.py("-c", "import sys; sys.path.insert(0, %r); import beitritt, json, io; "
@@ -208,7 +219,9 @@ class Skript(Basis):
         self.assertEqual(open(pre + "/etc/sudoers.d/clau-koppeln").read().strip(),
                          "ccclau ALL=(tester) NOPASSWD: /usr/bin/python3 /opt/ov/overlord.py koppel-anfrage")
         d = open(pre + "/etc/ssh/sshd_config.d/clau-koppeln.conf").read()
-        self.assertIn("ForceCommand /usr/bin/python3 /opt/ov/beitritt.py anmelden tester", d)
+        self.assertRegex(d, r"ForceCommand \S*python3 /usr/local/lib/clau-koppeln/koppel_anmelden\.py tester /usr/bin/python3 /opt/ov/overlord\.py")
+        self.assertNotIn("/opt/ov/beitritt.py", d)          # nichts aus dem Home des Benutzers im ForceCommand
+        self.assertTrue(os.access(pre + "/usr/local/lib/clau-koppeln/koppel_anmelden.py", os.X_OK))
         for muss in ("Match User ccclau", "PasswordAuthentication yes", "PermitTTY no", "AllowTcpForwarding no", "MaxAuthTries 3"):
             self.assertIn(muss, d)
         self.assertNotIn("1234", r.stdout + r.stderr + d)
@@ -222,6 +235,12 @@ class Skript(Basis):
     def test_server_auf_braucht_server_marke(self):
         r, _ = self.lauf("server-auf", "tester", "@PW@", "600", "/usr/bin/python3", "/opt/ov/overlord.py", "/opt/ov/beitritt.py", "x")
         self.assertNotEqual(r.returncode, 0)
+
+    def test_ab_entfernt_auch_das_anmelde_programm(self):
+        self.lauf("server-auf", "tester", "@PW@", "600", "/usr/bin/python3", "/opt/ov/overlord.py", "/opt/ov/beitritt.py", "server")
+        r, pre = self.lauf("ab")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(pre + "/usr/local/lib/clau-koppeln"))
 
     def test_client_sshd_trocken(self):
         r, _ = self.lauf("client-sshd")
