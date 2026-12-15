@@ -403,6 +403,30 @@ def list():
         print("%s\t%s\t%s\t%s" % (p["name"], p.get("titel", p["name"]), p["schalter"], p["standard"]))
 
 
+AKTION_BEFEHL_RE = re.compile(r"^--[a-z][a-z-]{1,30}( [A-Za-z0-9._:@=/+-]{1,60}){0,6}$")
+
+
+def _aktionen(p):
+    """Menü-Aktionen eines Plugins (plugin.json "aktionen": [{"titel", "befehl"}]). Der Befehl läuft nur als
+    `clau <befehl>` (Option mit Wörtern, keine Shell-Zeichen); ungültige Einträge werden übergangen."""
+    aus = []
+    for a in (p.get("aktionen") if isinstance(p.get("aktionen"), builtins.list) else []):
+        if not isinstance(a, dict):
+            continue
+        t, b = a.get("titel"), a.get("befehl")
+        if isinstance(t, str) and isinstance(b, str) and 0 < len(t) <= 80 and "\t" not in t and "\n" not in t \
+                and len(b) <= 120 and AKTION_BEFEHL_RE.match(b):
+            aus.append((t, b))
+    return aus[:12]
+
+
+def aktionen(name):
+    """aktionen NAME → je Zeile: titel<TAB>befehl"""
+    p = _plugin(name)
+    for t, b in (_aktionen(p) if p else []):
+        print("%s\t%s" % (t, b))
+
+
 def menue_liste():
     """Für das Plugins-Menü: name<TAB>titel<TAB>an|aus<TAB>ort<TAB>merkmale (Komma).
     Zustand wie beim Start: Umgebung > AKTIV(conf) > Standard.
@@ -421,6 +445,8 @@ def menue_liste():
             mk.append("dienst")
         if p.get("repo"):
             mk.append("repo")
+        if _aktionen(p):
+            mk.append("aktionen")
         fehlt = _fehlend(p, merkmale)
         if fehlt:
             mk.append("fehlt:" + ",".join(fehlt))
@@ -1159,6 +1185,8 @@ if __name__ == "__main__":
         server(args[0], args[1:])
     elif cmd == "repo-list":
         repo_list()
+    elif cmd == "aktionen" and args:
+        aktionen(args[0])
     elif cmd == "menue-liste":
         menue_liste()
     elif cmd == "add":

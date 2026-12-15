@@ -3573,8 +3573,19 @@ _plugin_detail_menu() {
     [[ "$mk" == *einrichtung* ]] && echo "  2) Einrichten (Ordner, Token, Modelle …)$([[ "$mk" == *unvollstaendig* ]] && echo "   ⚠ unvollständig")"
     [[ "$mk" == *agent* ]] && echo "  3) Fach-Agent starten"
     [[ "$mk" == *dienst* ]] && echo "  4) Dienst-Status"
+    local -a atit=() abef=(); local at ab ai
+    if [[ "$mk" == *aktionen* ]]; then
+      while IFS=$'\t' read -r at ab; do atit+=("$at"); abef+=("$ab"); done < <(python3 "$PLUGINS_SCRIPT" aktionen "$name" 2>/dev/null)
+      for ai in "${!atit[@]}"; do printf '  %d) %s   (clau %s)\n' "$((ai + 5))" "${atit[$ai]}" "${abef[$ai]}"; done
+    fi
     echo "  0) Zurück"
     printf "Auswahl: "; read -r c
+    if [[ "$c" =~ ^[0-9]+$ && "$c" -ge 5 && "$((c - 5))" -lt "${#atit[@]}" ]]; then
+      local -a aargs; read -ra aargs <<< "${abef[$((c - 5))]}"
+      "$0" "${aargs[@]}" || true
+      printf "Weiter mit Enter … "; read -r _
+      continue
+    fi
     case "$c" in
       1) _plugin_menu_umschalten "$name" ;;
       2) [[ "$mk" == *einrichtung* ]] && python3 "$PLUGINS_SCRIPT" einrichten "$name" ;;

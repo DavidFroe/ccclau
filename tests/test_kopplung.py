@@ -299,5 +299,57 @@ esac
         self.assertNotIn("abcde-fghjk", r.stdout)
 
 
+class Menue(Basis):
+    """Plugin-Menü: Aktionen aus plugin.json erscheinen als Punkte 5, 6, … und rufen nur 'clau <befehl>' auf."""
+
+    def plugin_dir(self, aktionen):
+        d = os.path.join(self.t, "plg", "demo")
+        os.makedirs(d)
+        with open(os.path.join(d, "demo_mcp.py"), "w") as f:
+            f.write("# demo\n")
+        with open(os.path.join(d, "plugin.json"), "w") as f:
+            json.dump({"name": "demo", "titel": "Demo", "schalter": "CLAU_DEMO", "standard": "0", "mcp": "demo_mcp.py",
+                       "konfig": [], "aktionen": aktionen}, f)
+        self.env.update(CLAU_PLUGINS_DIR=os.path.join(self.t, "plg"), CLAU_PLUGINS_USER=os.path.join(self.t, "leer"),
+                        XDG_CONFIG_HOME=os.path.join(self.t, "cfg"))
+
+    def test_nur_gueltige_aktionen(self):
+        self.plugin_dir([{"titel": "Gut", "befehl": "--overlord suchen"},
+                         {"titel": "Shell", "befehl": "--overlord suchen; rm -rf /"},
+                         {"titel": "Subshell", "befehl": "--x $(id)"},
+                         {"titel": "Kein Flag", "befehl": "rm -rf /"},
+                         {"titel": "x" * 200, "befehl": "--overlord list"},
+                         "kaputt", {"titel": 5, "befehl": "--a"}])
+        r = self.py(os.path.join(REPO, "plugins.py"), "aktionen", "demo")
+        self.assertEqual(r.stdout.strip().splitlines(), ["Gut\t--overlord suchen"])
+        r = self.py(os.path.join(REPO, "plugins.py"), "menue-liste")
+        self.assertIn("aktionen", r.stdout)
+
+    def test_overlord_hat_leuchtfeuer_aktionen(self):
+        env = dict(self.env)
+        for k in ("CLAU_PLUGINS_DIR", "CLAU_PLUGINS_USER"):
+            env.pop(k, None)
+        r = self.py(os.path.join(REPO, "plugins.py"), "aktionen", "overlord", env=env)
+        for muss in ("--overlord leuchtfeuer an 5m", "--overlord leuchtfeuer aus", "--overlord suchen", "--overlord koppeln"):
+            self.assertIn(muss, r.stdout)
+
+    def test_menuepunkt_ruft_clau_auf(self):
+        self.plugin_dir([{"titel": "Suchen", "befehl": "--overlord suchen"}])
+        quelle = open(os.path.join(REPO, "clau.sh"), encoding="utf-8").read().splitlines()
+        a = next(i for i, z in enumerate(quelle) if z.startswith("_plugin_detail_menu() {"))
+        b = next(i for i in range(a, len(quelle)) if quelle[i] == "}")
+        stub = os.path.join(self.t, "claustub")
+        with open(stub, "w") as f:
+            f.write('#!/bin/sh\necho "AUFRUF: $*" >> "%s/aufrufe"\n' % self.t)
+        os.chmod(stub, 0o755)
+        skript = ("PLUGINS_SCRIPT=%s/plugins.py\n_plugin_menu_umschalten() { :; }\n%s\n_plugin_detail_menu demo\n"
+                  % (REPO, "\n".join(quelle[a:b + 1])))
+        r = subprocess.run(["bash", "-c", skript, stub], input="5\n\n0\n", capture_output=True, text=True,
+                           env=self.env, timeout=30)
+        self.assertIn("5) Suchen   (clau --overlord suchen)", r.stdout, r.stdout + r.stderr)
+        with open(os.path.join(self.t, "aufrufe")) as f:
+            self.assertEqual(f.read().strip(), "AUFRUF: --overlord suchen")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

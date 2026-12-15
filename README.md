@@ -665,6 +665,7 @@ dazu `katalog` = Kurznamen), `plugin_schalten` (an/aus, dauerhaft), `plugin_aktu
 - Der Login `ccclau` hat keine Shell (`ForceCommand`), kann nur **einen** ed25519-Schlüssel hinterlegen (über eine eng gefasste sudo-Regel nur für diesen
   Befehl), nimmt nur **eine** Kopplung an und wird nach Erfolg oder Ablauf samt sshd-/sudo-Regel entfernt. MCP: `rechner_suchen`, `rechner_koppeln`
   (Passwort und Fingerabdruck müssen vom Menschen kommen).
+- **Menü:** Hauptmenü `g` → `overlord` zeigt ab Punkt 5 die Aktionen (Rechner anzeigen/prüfen/suchen/koppeln, Leuchtfeuer an/aus/Status). Jedes Plugin kann so eigene Menüpunkte liefern (`plugin.json` → `"aktionen": [{"titel": …, "befehl": "--option wörter"}]`; der Befehl läuft nur als `clau <befehl>`, ohne Shell-Zeichen).
 - Linux/Mint als Ziel ist getestet (mit Attrappen für ssh/sshd); das **Windows**-Skript (`koppel_windows.ps1`) ist noch nicht auf einem echten Windows erprobt.
 
 **Kaskade** (Overlord über Overlord, bis 4 Stufen): `name` darf ein Pfad sein, z. B. `mitte/ziel`. Die mittlere Instanz reicht den Befehl

@@ -5,5 +5,35 @@
   "standard": "0",
   "mcp": "overlord_mcp.py",
   "konfig": [],
-  "dienst": null
+  "dienst": null,
+  "aktionen": [
+    {
+      "titel": "Rechner anzeigen",
+      "befehl": "--overlord list"
+    },
+    {
+      "titel": "Alle Rechner prüfen",
+      "befehl": "--overlord status-all"
+    },
+    {
+      "titel": "Rechner suchen (Leuchtfeuer im Netz)",
+      "befehl": "--overlord suchen"
+    },
+    {
+      "titel": "Rechner koppeln (Schlüsseltausch, Passwort vom Ziel)",
+      "befehl": "--overlord koppeln"
+    },
+    {
+      "titel": "Leuchtfeuer AN für 5 Min (DIESER Rechner wird koppelbar)",
+      "befehl": "--overlord leuchtfeuer an 5m"
+    },
+    {
+      "titel": "Leuchtfeuer aus",
+      "befehl": "--overlord leuchtfeuer aus"
+    },
+    {
+      "titel": "Leuchtfeuer-Status",
+      "befehl": "--overlord leuchtfeuer status"
+    }
+  ]
 }
