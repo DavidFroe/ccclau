@@ -197,16 +197,91 @@ def host_fingerprint():
     return ""
 
 
-def eigene_ips():
-    ips = set()
+VPN_RE = re.compile(r"^(wg|tun|tap|tailscale|zt|ppp|utun|nordlynx|proton|mullvad|vpn|wireguard|openvpn|zerotier|ham)", re.I)
+IGNORIEREN_RE = re.compile(r"^(lo$|loopback|docker|veth|br-|virbr|lxc|lxd|cni|flannel|cali|vboxnet|vmnet|vEthernet)", re.I)
+MAX_SWEEP = 254      # so viele Adressen eines VPN-Netzes werden höchstens einzeln angefunkt
+
+
+def _eintrag(name, ip, prefix):
+    name = name.strip()
+    if IGNORIEREN_RE.match(name) or ip.startswith("127.") or ip.startswith("169.254."):
+        return None
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("192.0.2.1", 9))       # kein Verkehr, nur die Routenwahl
-        ips.add(s.getsockname()[0])
-        s.close()
+        pre = int(prefix)
+        if not 1 <= pre <= 32:
+            return None
+    except ValueError:
+        return None
+    return {"name": name, "ip": ip, "prefix": pre, "vpn": bool(VPN_RE.match(name))}
+
+
+def schnittstellen_aus_text(text):
+    """Ausgabe von `ip -4 -o addr` → Liste {name, ip, prefix, vpn}."""
+    aus = []
+    for z in text.splitlines():
+        m = re.match(r"^\d+:\s+(\S+)\s+inet (\d+\.\d+\.\d+\.\d+)(?: peer \S+)?/(\d+)", z)
+        e = _eintrag(m.group(1), m.group(2), m.group(3)) if m else None
+        if e:
+            aus.append(e)
+    return aus
+
+
+def schnittstellen_aus_windows(text):
+    """Zeilen '<Schnittstelle (evtl. mit Leerzeichen)> <IP> <Präfix>' aus Get-NetIPAddress."""
+    aus = []
+    for z in text.splitlines():
+        m = re.match(r"^(.+?)\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+)\s*$", z)
+        e = _eintrag(m.group(1), m.group(2), m.group(3)) if m else None
+        if e:
+            aus.append(e)
+    return aus
+
+
+def schnittstellen():
+    """Alle Netzwerkadressen dieses Rechners (LAN und VPN, ohne Loopback/Docker)."""
+    try:
+        if ist_windows():
+            t = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { '{0} {1} {2}' -f $_.InterfaceAlias,$_.IPAddress,$_.PrefixLength }"],
+                               capture_output=True, text=True, timeout=20).stdout
+            return schnittstellen_aus_windows(t)
+        t = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=10).stdout
+        return schnittstellen_aus_text(t)
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def eigene_ips():
+    """Kurzform für Anzeige: 'IP (Schnittstelle[, VPN])'."""
+    s = schnittstellen()
+    if s:
+        return ["%s (%s%s)" % (e["ip"], e["name"], ", VPN" if e["vpn"] else "") for e in s]
+    try:
+        so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        so.connect(("192.0.2.1", 9))       # kein Verkehr, nur die Routenwahl
+        ip = so.getsockname()[0]
+        so.close()
+        return [ip]
     except OSError:
-        pass
-    return sorted(ips)
+        return []
+
+
+def sende_plan(ifaces=None):
+    """Liste (Quell-IP, Ziel-IP): je Schnittstelle gerichteter Rundruf; bei VPN-Netzen (die keinen Rundruf weiterleiten)
+    zusätzlich einzelne Pakete an alle Adressen des Netzes, wenn es höchstens MAX_SWEEP Adressen sind."""
+    import ipaddress
+    plan = []
+    for e in (ifaces if ifaces is not None else schnittstellen()):
+        try:
+            netz = ipaddress.ip_network("%s/%d" % (e["ip"], e["prefix"]), strict=False)
+        except ValueError:
+            continue
+        if e["prefix"] <= 30:
+            plan.append((e["ip"], str(netz.broadcast_address)))
+        plan.append((e["ip"], MULTICAST))
+        if e["vpn"] and e["prefix"] <= 30 and netz.num_addresses - 2 <= MAX_SWEEP:
+            plan += [(e["ip"], str(h)) for h in netz.hosts() if str(h) != e["ip"]]
+    return plan
 
 
 def paket(user):
@@ -220,20 +295,39 @@ def ziele():
 
 
 def senden(bis, user, intervall=2.0):
-    """Leuchtfeuer bis zum Zeitpunkt `bis` (epoch) – oder bis die 'fertig'-Datei da ist. Nur Broadcast/Multicast mit TTL 1."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+    """Leuchtfeuer bis zum Zeitpunkt `bis` (epoch) – oder bis die 'fertig'-Datei da ist.
+    Je Schnittstelle (LAN und VPN) mit eigener Quelladresse; Multicast nur mit TTL 1."""
     daten = paket(user).encode()
     fertig = os.path.join(rundir(), "fertig")
-    while time.time() < bis and not os.path.exists(fertig):
-        for z in ziele():
+    override = os.environ.get("CLAU_LEUCHTFEUER_ZIEL")
+    plan = [(None, z) for z in override.split(",") if z] if override else sende_plan()
+    if not plan:
+        plan = [(None, "255.255.255.255"), (None, MULTICAST)]
+    socks = {}
+
+    def sock(quelle):
+        if quelle not in socks:
+            so = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            so.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            so.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
             try:
-                s.sendto(daten, (z, port()))
+                if quelle:
+                    so.bind((quelle, 0))
+                    so.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(quelle))
+            except OSError:
+                pass
+            socks[quelle] = so
+        return socks[quelle]
+
+    while time.time() < bis and not os.path.exists(fertig):
+        for quelle, ziel in plan:
+            try:
+                sock(quelle).sendto(daten, (ziel, port()))
             except OSError:
                 pass
         time.sleep(intervall)
-    s.close()
+    for so in socks.values():
+        so.close()
     try:
         os.remove(state_pfad())
     except OSError:
@@ -433,7 +527,10 @@ def leuchtfeuer_an(dauer_text):
         json.dump({"bis": bis, "pid": p.pid}, f)
     print()
     print("Leuchtfeuer AN für %d Minuten (bis %s)." % (max(1, dauer // 60), time.strftime("%H:%M:%S", time.localtime(bis))))
-    print("  Adresse:        %s" % (", ".join(eigene_ips()) or "(unbekannt)"))
+    ips = eigene_ips()
+    print("  Adresse(n):     %s" % (", ".join(ips) or "(unbekannt)"))
+    if any("VPN" in x for x in ips):
+        print("  VPN:            Der Rundruf geht auch in VPN-Netze bis %d Adressen; sonst am Master mit der VPN-Adresse koppeln." % MAX_SWEEP)
     print("  Passwort:       %s     (einmalig; am Master eingeben)" % pw)
     print("  Fingerabdruck:  %s" % (host_fingerprint() or "(unbekannt)"))
     print("Am Master:  clau --overlord suchen    oder    clau --overlord koppeln <Adresse>")

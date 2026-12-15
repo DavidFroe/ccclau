@@ -44,10 +44,10 @@ function Auf {
   $svc = Get-Service sshd
   if ($svc.Status -ne 'Running') { New-Item -ItemType File -Force -Path (Join-Path $Run 'sshd-war-aus') | Out-Null }
 
-  # 2. Firewall (nur private Netze, nur für das Zeitfenster)
+  # 2. Firewall (alle Netzprofile, damit auch WireGuard/VPN-Schnittstellen gehen; nur Port 22, nur für das Zeitfenster)
   if (-not (Get-NetFirewallRule -Name $Regel -ErrorAction SilentlyContinue)) {
     New-NetFirewallRule -Name $Regel -DisplayName 'OpenSSH Server (clau Kopplung)' -Enabled True -Direction Inbound `
-      -Protocol TCP -Action Allow -LocalPort 22 -Profile Private | Out-Null
+      -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
     New-Item -ItemType File -Force -Path (Join-Path $Run 'regel-neu') | Out-Null
   }
 

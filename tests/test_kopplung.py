@@ -299,6 +299,55 @@ esac
         self.assertNotIn("abcde-fghjk", r.stdout)
 
 
+class Netze(Basis):
+    """LAN + VPN (WireGuard u. a.): Schnittstellen erkennen, Leuchtfeuer je Schnittstelle, VPN-Netze einzeln anfunken."""
+    IP_TEXT = """1: lo    inet 127.0.0.1/8 scope host lo
+2: eth0    inet 192.168.137.129/24 brd 192.168.137.255 scope global dynamic eth0
+3: wg0    inet 10.8.0.1/24 scope global wg0
+4: tailscale0    inet 100.64.1.5/32 scope global tailscale0
+5: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0
+6: tun0    inet 10.9.0.6 peer 10.9.0.5/32 scope global tun0
+7: wlan0    inet 169.254.3.4/16 scope link wlan0
+8: bigvpn0    inet 10.0.0.2/16 scope global bigvpn0"""
+
+    def test_erkennung(self):
+        s = {e["name"]: e for e in kopplung.schnittstellen_aus_text(self.IP_TEXT)}
+        self.assertEqual(set(s), {"eth0", "wg0", "tailscale0", "tun0", "bigvpn0"})   # lo, docker, link-local fehlen
+        self.assertFalse(s["eth0"]["vpn"])
+        for n in ("wg0", "tailscale0", "tun0"):
+            self.assertTrue(s[n]["vpn"], n)
+        self.assertEqual((s["tun0"]["ip"], s["tun0"]["prefix"]), ("10.9.0.6", 32))
+
+    def test_windows_namen_mit_leerzeichen(self):
+        t = "Ethernet 2 192.168.1.20 24\nWireGuard Tunnel 10.7.0.2 24\nLoopback Pseudo-Interface 1 127.0.0.1 8\nvEthernet (WSL) 172.20.0.1 20\n"
+        s = {e["name"]: e for e in kopplung.schnittstellen_aus_windows(t)}
+        self.assertEqual(set(s), {"Ethernet 2", "WireGuard Tunnel"})
+        self.assertTrue(s["WireGuard Tunnel"]["vpn"])
+        self.assertFalse(s["Ethernet 2"]["vpn"])
+
+    def test_sendeplan(self):
+        s = [e for e in kopplung.schnittstellen_aus_text(self.IP_TEXT)]
+        plan = kopplung.sende_plan(s)
+        ziele = [(q, z) for q, z in plan]
+        self.assertIn(("192.168.137.129", "192.168.137.255"), ziele)       # LAN: nur gerichteter Rundruf
+        self.assertNotIn(("192.168.137.129", "192.168.137.5"), ziele)       # LAN wird nicht einzeln durchprobiert
+        self.assertIn(("10.8.0.1", "10.8.0.255"), ziele)
+        self.assertIn(("10.8.0.1", "10.8.0.2"), ziele)                      # VPN /24: alle Adressen einzeln
+        self.assertIn(("10.8.0.1", "10.8.0.254"), ziele)
+        self.assertNotIn(("10.8.0.1", "10.8.0.1"), ziele)                   # nicht an sich selbst
+        self.assertFalse([z for q, z in ziele if q == "100.64.1.5" and z != kopplung.MULTICAST])   # /32: nichts durchprobieren
+        self.assertFalse([z for q, z in ziele if q == "10.0.0.2" and z.startswith("10.0.") and z not in ("10.0.255.255",)])  # /16 zu groß
+        self.assertLessEqual(len(plan), 300)
+
+    def test_anzeige_nennt_vpn(self):
+        orig = kopplung.schnittstellen
+        kopplung.schnittstellen = lambda: kopplung.schnittstellen_aus_text(self.IP_TEXT)
+        self.addCleanup(setattr, kopplung, "schnittstellen", orig)
+        ips = kopplung.eigene_ips()
+        self.assertIn("192.168.137.129 (eth0)", ips)
+        self.assertIn("10.8.0.1 (wg0, VPN)", ips)
+
+
 class Menue(Basis):
     """Plugin-Menü: Aktionen aus plugin.json erscheinen als Punkte 5, 6, … und rufen nur 'clau <befehl>' auf."""
 

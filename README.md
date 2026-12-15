@@ -659,6 +659,9 @@ dazu `katalog` = Kurznamen), `plugin_schalten` (an/aus, dauerhaft), `plugin_aktu
   OpenSSH-Server da ist (fragt vor der Installation; Linux per Paketverwaltung, Windows als Windows-Funktion mit Administrator-Rückfrage),
   legt für das Zeitfenster den Login `ccclau` mit **Einmal-Passwort** an und sendet ein UDP-Leuchtfeuer (Broadcast/Multicast, TTL 1) mit Name,
   Fingerabdruck und Port – nie mit Passwort. Das Ziel zeigt Adresse, Passwort und Fingerabdruck an.
+- **VPN (WireGuard, OpenVPN, …):** Das Leuchtfeuer läuft auf jeder Schnittstelle; das Ziel zeigt alle Adressen mit Schnittstelle und „VPN“ an. VPN-Netze leiten
+  keinen Rundruf weiter, deshalb funkt clau in VPN-Netzen mit bis zu 254 Adressen (z. B. WireGuard `/24`) jede Adresse einzeln an. Bei größeren oder Punkt-zu-Punkt-Netzen
+  (Tailscale/ZeroTier, `/32`) gilt der Weg über die Adresse: `clau --overlord koppeln <VPN-Adresse> --fingerprint …`. Port 22 muss im VPN erreichbar sein.
 - Am **Master**: `clau --overlord suchen`, dann `clau --overlord koppeln [IP] [--name N]` (Passwort wird abgefragt) – ohne Leuchtfeuer genügt
   IP + Passwort + `--fingerprint SHA256:…` (Anzeige am Ziel). Der Host-Schlüssel wird gegen den Fingerabdruck geprüft, das Passwort geht nur über
   `SSH_ASKPASS` (nie in Argumenten/Logs). Danach ist der Rechner eingetragen und läuft wie gewohnt per Schlüssel (`command=…,restrict`).
