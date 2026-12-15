@@ -360,6 +360,7 @@ class Abgeschaltet(Basis):
         self.assertNotIn("rechner_suchen", namen)
         self.assertNotIn("rechner_koppeln", namen)
         self.assertIn("plugin_liste", namen)
+        self.assertIn("panel", namen)
 
 
 class Hinweis(Basis):
@@ -369,7 +370,7 @@ class Hinweis(Basis):
                                       "modell": "Dell XPS", "revision": "400 (abc)"}}}, open(self.env["OVERLORD_CONFIG"], "w"))
         r = self.py(OVPY, "hint")
         for muss in ("Overlord (Server)", "Dieser Server:", "buero: tester@10.8.0.7", "Linux Mint 22", "Intel i7", "8 Kerne", "16.0 GB",
-                     "Laptop", "clau Rev 400", "server an", "plugin_liste", "Bestätigung"):
+                     "Laptop", "clau Rev 400", "server an", "plugin_liste", "Bestätigung", "`panel`", "ohne tmux"):
             self.assertIn(muss, r.stdout, muss)
 
     def test_hinweis_ohne_rechner_erklaert_den_weg(self):

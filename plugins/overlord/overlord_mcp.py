@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """overlord_mcp.py — MCP-Server (stdio): clau-Systeme auf anderen Rechnern per SSH steuern.
 Dünner Aufsatz auf overlord.py (Rechnerliste, Schlüssel, SSH, Gegenstelle).
-Werkzeuge: rechner_liste, rechner_status, sitzungen, starten, senden, lesen, stoppen, aktualisieren,
+Werkzeuge: rechner_liste, rechner_status, sitzungen, panel, starten, senden, lesen, stoppen, aktualisieren,
 plugin_liste, plugin_schalten, plugin_aktualisieren, plugin_installieren (Plugins der Gegenstelle).
 Kaskade: name darf "mitte/ziel" sein (Overlord über Overlord, bis 4 Stufen, gleiche feste Befehlsliste).
 Mehrere Rechner parallel abfragen (Zeitlimit je Rechner). Zerstörende Aktionen (stoppen,
@@ -26,7 +26,8 @@ TOOLS = [
      {"name": STR}, ["name"]),
     ("rechner_status", "Status eines Rechners (clau-Version, Revision, tmux, Sessions). Ohne name: alle parallel (Zeitlimit je Rechner).",
      {"name": STR}, []),
-    ("sitzungen", "Liste der clau-tmux-Sitzungen auf einem Rechner (Name + Ordner).", {"name": STR}, ["name"]),
+    ("sitzungen", "NUR die clau-tmux-Sitzungen eines Rechners (Name + Ordner). Zeigt KEINE Läufe ohne tmux (Terminal, Windows, Headless) – dafür 'panel' nehmen; 0 hier heißt nicht 'nichts läuft'.", {"name": STR}, ["name"]),
+    ("panel", "Alles, was 'clau --panel' auf dem Rechner zeigt, nur lesend: clau-Sitzungen, Läufe OHNE tmux (Terminal/Headless, mit Modell und Ordner) und Systemlast. Zuerst dieses Werkzeug nehmen, wenn gefragt wird, was auf einem Rechner läuft.", {"name": STR}, []),
     ("starten", "Neuen clau-Auftrag auf einem Rechner starten (tmux-Subagent). Gibt Session-ID zurück.",
      {"name": STR, "auftrag": STR, "modell": STR, "effort": STR, "ordner": STR}, ["name", "auftrag"]),
     ("senden", "Text an eine laufende Sitzung auf einem Rechner senden.",
@@ -50,7 +51,7 @@ TOOLS = [
 if os.environ.get("CLAU_LEUCHTFEUER_ALT") != "1":     # erste Fassung (Leuchtfeuer/Einmal-Passwort) vorerst aus
     TOOLS = [t for t in TOOLS if t[0] not in ("rechner_suchen", "rechner_koppeln")]
 
-ZEITLIMITE = {"status": 10, "sessions": 10, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
+ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
              "rechner": 15, "weiter": 30, "plugins": 20, "plugin_schalten": 20, "plugin_update": 200, "plugin_installieren": 320}
 
 
@@ -83,6 +84,10 @@ def run(name, a):
         return json.dumps({n: o for n, o in res.items()}, ensure_ascii=False, indent=1), False
     if name == "sitzungen":
         return _ein(a["name"], "sessions", {})
+    if name == "panel":
+        if a.get("name"):
+            return _ein(a["name"], "panel", {})
+        return json.dumps(overlord.panel_parallel(timeout=20), ensure_ascii=False, indent=1), False
     if name == "starten":
         args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "name") if a.get(k)}
         return _ein(a["name"], "spawn", args)

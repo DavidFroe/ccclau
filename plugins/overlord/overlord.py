@@ -569,13 +569,14 @@ def cmd_hint():
         rechner = "\n".join(zeilen)
     return (
         "Du bist der Overlord (Server): du steuerst mehrere clau-Systeme auf anderen Rechnern "
-        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, sitzungen, starten, "
+        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, sitzungen, starten, "
         "senden, lesen, stoppen, aktualisieren, plugin_liste, plugin_schalten, plugin_aktualisieren, "
         "plugin_installieren). Verbindung nur per SSH mit Schlüssel; ein Rechnername darf ein Pfad sein "
         "(mitte/ziel), wenn dort wieder ein Overlord läuft.\n"
         "Dieser Server: " + ich_zeile + "\n"
         "Angemeldete Rechner (Name: Ziel — System · Gerät · Bauform · Prozessor · Kerne · Arbeitsspeicher · clau-Version):\n"
         + rechner + "\n"
+        "Was auf einem Rechner läuft: `panel` (zeigt auch Läufe ohne tmux); `sitzungen` kennt nur tmux-Sitzungen – 0 dort heißt nicht, dass nichts läuft.\n"
         "Neue Rechner melden sich selbst an (Server-Modus: `clau --overlord server an`); du bestätigst sie nicht selbst, "
         "das macht der Mensch. Bei unterschiedlicher clau-Revision zuerst aktualisieren lassen (nach Bestätigung).\n"
         "Regeln: Zerstörende Aktionen (stoppen, aktualisieren, Löschen, Plugins installieren) NUR nach "
