@@ -50,7 +50,7 @@ def clau_bin():
     return os.environ.get("CLAU_BIN") or os.path.join(ROOT, "clau.sh")
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
-AGENT_BEFEHLE = ("status", "sessions", "panel", "verlauf", "beenden", "verlaeufe", "presets", "endpunkte", "spawn", "send", "lesen", "stop", "update",
+AGENT_BEFEHLE = ("status", "sessions", "panel", "verlauf", "beenden", "verlaeufe", "presets", "endpunkte", "sitzungsliste", "uebernehmen", "anhaengen", "spawn", "send", "lesen", "stop", "update",
                  "plugins", "plugin_schalten", "plugin_update", "plugin_installieren", "rechner", "weiter")
 # Zerstörende Aktionen: der Overlord verlangt vor dem Aufruf eine Bestätigung des Menschen.
 ZERSTOEREND = ("stop", "update", "beenden")
@@ -412,6 +412,83 @@ def agent_verlaeufe(a):
                            "geaendert": datetime.fromtimestamp(t).isoformat(timespec="minutes")} for t, proj, i, g in alle[:n]]}
 
 
+def _sessions_json():
+    """Die Sitzungen, die 'clau' dort im Menü m zeigt (clau --sessions-json all), jüngste zuerst."""
+    p = subprocess.run([clau_bin(), "--sessions-json", "all"], capture_output=True, text=True, timeout=90,
+                       env=dict(os.environ, NO_COLOR="1"))
+    aus = []
+    for z in p.stdout.splitlines():
+        try:
+            o = json.loads(z)
+        except ValueError:
+            continue
+        if isinstance(o, dict) and o.get("sid"):
+            aus.append(o)
+    return sorted(aus, key=lambda o: o.get("epoch") or 0, reverse=True)
+
+
+def _laufende_pids():
+    """{sitzungs-id: pid} der Läufe ohne tmux (Terminal/Headless)."""
+    import clau_proz
+    aus = {}
+    for pid in _ohne_tmux_pids():
+        try:
+            d = json.loads(clau_proz._lies(os.path.join(clau_proz.CLAUDE_DIR, "sessions", f"{pid}.json")) or "{}")
+        except ValueError:
+            continue
+        if d.get("sessionId"):
+            aus[d["sessionId"]] = pid
+    return aus
+
+
+def agent_sitzungsliste(a):
+    """Nur lesend: was 'clau' dort im Menü m zeigt – mit Zustand: tmux (anhängbar) / terminal (läuft ohne tmux) / gespeichert."""
+    sys.path.insert(0, ROOT)
+    n = max(1, min(100, int(a.get("anzahl") or 30)))
+    alle = _sessions_json()
+    tm = set(_tmux_sessions())
+    pids = _laufende_pids()
+    aus = []
+    for o in alle[:n]:
+        sid = str(o["sid"])
+        tname = "clau-" + sid[:8]
+        z = "tmux" if tname in tm else ("terminal" if sid in pids else "gespeichert")
+        aus.append({"sid": sid, "zustand": z, "tmux": tname if z == "tmux" else "", "pid": pids.get(sid, 0),
+                    "name": str(o.get("name") or "")[:60], "modell": o.get("model") or "", "harness": o.get("harness") or "claude",
+                    "ordner": o.get("cwd") or "", "geaendert": o.get("mtime") or "", "tokens": o.get("tokens") or 0,
+                    "vorschau": str(o.get("preview") or "")[:80]})
+    return {"ok": True, "gesamt": len(alle), "gezeigt": len(aus), "weggelassen": max(0, len(alle) - len(aus)), "sitzungen": aus}
+
+
+SID_RE = re.compile(r"[0-9a-fA-F-]{8,64}")
+
+
+def agent_uebernehmen(a):
+    """Lädt eine gespeicherte Claude-Sitzung als tmux-Sitzung (clau --resume), damit man sich anhängen kann."""
+    sys.path.insert(0, ROOT)
+    sid = str(a.get("sid") or "")
+    if not SID_RE.fullmatch(sid):
+        return {"ok": False, "fehler": "sid ungültig"}
+    o = next((x for x in _sessions_json() if x.get("sid") == sid), None)
+    if not o:
+        return {"ok": False, "fehler": "Sitzung unbekannt (siehe sitzungsliste)"}
+    if (o.get("harness") or "claude") != "claude":
+        return {"ok": False, "fehler": f"Harness {o.get('harness')}: nur Claude-Sitzungen lassen sich übernehmen"}
+    tname = "clau-" + sid[:8]
+    if tname in _tmux_sessions():
+        return {"ok": True, "tmux": tname, "zustand": "läuft schon in tmux"}
+    pid = _laufende_pids().get(sid)
+    if pid:
+        return {"ok": False, "fehler": f"Die Sitzung läuft noch im Terminal (PID {pid}). Erst beenden (beenden_pid), sonst gibt es zwei Kopien."}
+    cwd = str(o.get("cwd") or "")
+    if not os.path.isdir(cwd):
+        return {"ok": False, "fehler": f"Ordner existiert nicht: {cwd}"}
+    r = _tmux("new-session", "-d", "-s", tname, "-c", cwd, f"{shlex.quote(clau_bin())} --resume {sid}")
+    if r.returncode != 0:
+        return {"ok": False, "fehler": "tmux: " + (r.stderr.strip() or "Start fehlgeschlagen")[:200]}
+    return {"ok": True, "tmux": tname, "zustand": "als tmux geladen", "ordner": cwd}
+
+
 def agent_presets(_a):
     """Nur lesend: Subagenten-Presets dieses Rechners (ohne Prompt-Text)."""
     sys.path.insert(0, ROOT)
@@ -589,7 +666,7 @@ def agent_weiter(a):
         return {"ok": False, "fehler": "tiefe/timeout ungültig"}
     if not ziel or not all(_valid_name(t) for t in ziel.split("/")):
         return {"ok": False, "fehler": "rechner ungültig"}
-    if befehl not in AGENT_BEFEHLE or befehl == "weiter":
+    if befehl not in AGENT_BEFEHLE or befehl in ("weiter", "anhaengen"):
         return {"ok": False, "fehler": f"Befehl nicht erlaubt: {befehl}"}
     if tiefe > MAX_TIEFE:
         return {"ok": False, "fehler": f"Kaskade zu tief (höchstens {MAX_TIEFE} Stufen)"}
@@ -598,7 +675,7 @@ def agent_weiter(a):
     return {"ok": True, "ergebnis": obj, "ziel_ok": bool(ok)}
 
 AGENT_DISPATCH = {
-    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "verlaeufe": agent_verlaeufe, "presets": agent_presets, "endpunkte": agent_endpunkte, "verlauf": agent_verlauf, "beenden": agent_beenden, "spawn": agent_spawn,
+    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "verlaeufe": agent_verlaeufe, "sitzungsliste": agent_sitzungsliste, "uebernehmen": agent_uebernehmen, "presets": agent_presets, "endpunkte": agent_endpunkte, "verlauf": agent_verlauf, "beenden": agent_beenden, "spawn": agent_spawn,
     "send": agent_send, "lesen": agent_lesen, "stop": agent_stop, "update": agent_update,
     "plugins": agent_plugins, "plugin_schalten": agent_plugin_schalten, "plugin_update": agent_plugin_update,
     "plugin_installieren": agent_plugin_installieren, "rechner": agent_rechner, "weiter": agent_weiter,
@@ -616,6 +693,16 @@ def cmd_agent(befehl, args_json):
     except ValueError:
         print(json.dumps({"ok": False, "fehler": "Argumente müssen ein JSON-Objekt sein"}))
         return 1
+    if befehl == "anhaengen":
+        # Interaktiv: braucht ein Terminal (ssh -t). Nur an vorhandene clau-tmux-Sitzungen.
+        sitz = str(args.get("sitzung") or "")
+        if not re.fullmatch(r"clau-[0-9a-zA-Z_-]{1,40}", sitz) or sitz not in _tmux_sessions():
+            print(json.dumps({"ok": False, "fehler": "Sitzung nicht gefunden (nur clau-tmux-Sitzungen)"}))
+            return 1
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print(json.dumps({"ok": False, "fehler": "Anhängen braucht ein Terminal (ssh -t)"}))
+            return 1
+        os.execvp("tmux", ["tmux", "attach-session", "-t", "=" + sitz])
     try:
         res = AGENT_DISPATCH[befehl](args)
     except Exception as e:
@@ -692,7 +779,7 @@ def cmd_authline(name=None, ziel_clau=None):
               " den Pfad angeben: authline <name> --clau <pfad auf dem ziel> (dort: command -v clau)",
               file=sys.stderr)
     clau = shlex.quote(ziel_clau or clau_bin())
-    line = f'command="{clau} --overlord-agent",restrict'
+    line = f'command="{clau} --overlord-agent",restrict,pty'
     if name:
         pub = read_pub(name)
         if pub:
@@ -745,7 +832,8 @@ def cmd_hint():
         "plugin_installieren). Verbindung nur per SSH mit Schlüssel; ein Rechnername darf ein Pfad sein "
         "(mitte/ziel), wenn dort wieder ein Overlord läuft.\n"
         "Dieser Server: " + ich_zeile + "\n"
-        "Angemeldete Rechner (Name: Ziel — System · Gerät · Bauform · Prozessor · Kerne · Arbeitsspeicher · clau-Version):\n"
+        "Angemeldete Rechner (Name: Ziel — System · Gerät · Bauform · Prozessor · Kerne · Arbeitsspeicher · clau-Revision; "
+        "die Angaben sind der Stand beim Beitritt – die aktuelle Revision liefert `rechner_status`):\n"
         + rechner + "\n"
         "Was auf einem Rechner läuft: `panel` (zeigt auch Läufe ohne tmux); `sitzungen` kennt nur tmux-Sitzungen – 0 dort heißt nicht, dass nichts läuft.\n"
         "Läufe ohne tmux (Terminal/Headless): lesen mit `verlauf` (PID aus dem Panel), beenden mit `beenden_pid` (nur nach Bestätigung des Menschen, nur PIDs aus dem Panel); Text senden geht dort nicht.\n"
@@ -755,6 +843,83 @@ def cmd_hint():
         "ausdrücklicher Bestätigung des Menschen ausführen. Status/Sitzungen mehrerer "
         "Rechner parallel abfragen (Zeitlimit je Rechner). Auftragstexte mit möglichen "
         "Geheimnissen nicht in Antworten oder Logs wiederholen.")
+
+def attach_remote(name, sitzung):
+    """Hängt dieses Terminal an eine tmux-Sitzung auf dem Rechner (ssh -t, Gegenstelle 'anhaengen')."""
+    d = load()
+    if name not in d:
+        print(f"Unbekannter Rechner: {name}", file=sys.stderr)
+        return 1
+    args = ssh_prefix(name, d[name], batch=True, timeout=10)
+    args.insert(1, "-t")
+    args.append(remote_cmd(d[name], "anhaengen", json.dumps({"sitzung": sitzung})))
+    rc = subprocess.call(args)
+    if rc not in (0, 130):
+        print("\nAnhängen ging nicht. Erschien 'PTY allocation request failed', ist der Rechner noch mit einem älteren "
+              "Schlüssel angemeldet (ohne Terminal-Erlaubnis): dort erneut beitreten.", file=sys.stderr)
+    return rc
+
+
+def cmd_sitzungen(frage=input, ausgabe=print, anhaengen=None):
+    """Menü: Rechner wählen → deren Sitzungen (wie 'clau' → m dort) → anhängen. Gespeicherte Sitzungen lassen sich
+    als tmux laden. `frage`/`ausgabe`/`anhaengen` sind für Tests austauschbar."""
+    anhaengen = anhaengen or attach_remote
+    while True:
+        d = load()
+        if not d:
+            ausgabe("Keine Rechner angemeldet (clau --overlord server an / Einstellungen → o).")
+            return 0
+        namen = sorted(d)
+        ausgabe("\nRechner:")
+        for i, n in enumerate(namen, 1):
+            i_ = d[n].get("info") or {}
+            ausgabe(f"  {i}) {n:<26} {d[n].get('ssh','')}  {i_.get('os','')}")
+        w = frage("Rechner [Nr, Enter=zurück]: ").strip()
+        if not w:
+            return 0
+        if not w.isdigit() or not 1 <= int(w) <= len(namen):
+            ausgabe("Ungültige Nummer.")
+            continue
+        name = namen[int(w) - 1]
+        ok, obj = run_remote(name, "sitzungsliste", {"anzahl": 30}, timeout=60)
+        if not ok:
+            ausgabe(f"✗ {name}: {obj.get('fehler') or obj}")
+            continue
+        while True:
+            lst = obj.get("sitzungen") or []
+            ausgabe(f"\nSitzungen auf {name} ({obj.get('gezeigt')} von {obj.get('gesamt')}"
+                    + (f", {obj.get('weggelassen')} ältere weggelassen" if obj.get("weggelassen") else "") + "):")
+            for i, z in enumerate(lst, 1):
+                marke = {"tmux": "tmux  ", "terminal": "Term. ", "gespeichert": "      "}.get(z["zustand"], "      ")
+                ausgabe(f"  {i:>2}) {marke} {z['name'] or z['vorschau']:<34.34} {z['modell']:<12.12} {z['geaendert']:<17} {z['ordner']}")
+            ausgabe("  (tmux = läuft, direkt anhängen · Term. = läuft im Terminal, ohne tmux · sonst gespeichert → als tmux laden)")
+            w = frage("Sitzung [Nr, Enter=zurück]: ").strip()
+            if not w:
+                break
+            if not w.isdigit() or not 1 <= int(w) <= len(lst):
+                ausgabe("Ungültige Nummer.")
+                continue
+            z = lst[int(w) - 1]
+            ziel = z["tmux"]
+            if z["zustand"] == "terminal":
+                ausgabe(f"Läuft im Terminal ohne tmux (PID {z['pid']}). Zum Anhängen erst beenden (Overlord-Werkzeug beenden_pid), "
+                        "dann als tmux laden.")
+                continue
+            if z["zustand"] == "gespeichert":
+                if frage(f"Als tmux auf {name} laden (clau --resume) und anhängen? [J/n]: ").strip().lower() in ("n", "nein"):
+                    continue
+                ok, r = run_remote(name, "uebernehmen", {"sid": z["sid"]}, timeout=40)
+                if not ok:
+                    ausgabe(f"✗ {r.get('fehler') or r}")
+                    continue
+                ziel = r.get("tmux", "")
+                time.sleep(2)
+            ausgabe(f"Hänge mich an {name}:{ziel} — loslösen mit Strg-b d")
+            anhaengen(name, ziel)
+            ok, obj = run_remote(name, "sitzungsliste", {"anzahl": 30}, timeout=60)
+            if not ok:
+                break
+
 
 def cmd_status_all(timeout=8, js=False, names=None):
     d = load()
@@ -853,6 +1018,8 @@ def main(argv):
     if cmd == "panel":
         timeout = int(argv[argv.index("--timeout") + 1]) if "--timeout" in argv else 8
         return cmd_panel(js="--json" in argv, timeout=timeout)
+    if cmd == "sitzungen":
+        return cmd_sitzungen()
     if cmd == "status-all":
         timeout, js = 8, "--json" in argv
         if "--timeout" in argv:

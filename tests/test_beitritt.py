@@ -297,7 +297,7 @@ echo '{json.dumps(antwort)}'
         self.assertNotIn("passwort", json.dumps(gesendet).lower())
         with open(os.path.join(self.home, ".ssh", "authorized_keys")) as f:
             z = f.read()
-        self.assertIn('command="/opt/clau/clau.sh --overlord-agent",restrict ' + srv_pub, z)
+        self.assertIn('command="/opt/clau/clau.sh --overlord-agent",restrict,pty ' + srv_pub, z)
 
     def test_falsches_passwort(self):
         fp, _ = self.attrappen()

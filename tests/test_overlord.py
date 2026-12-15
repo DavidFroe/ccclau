@@ -68,7 +68,7 @@ try:
     pruefe("authline ohne --clau weist auf den Zielpfad hin", "--clau" in r.stderr, r.stderr)
     r = ov("authline", "arbeitsplatz", "--clau", "/home/ziel/ccclau/clau.sh")
     pruefe("authline --clau setzt den Pfad des Zielrechners",
-           'command="/home/ziel/ccclau/clau.sh --overlord-agent",restrict ssh-ed25519' in r.stdout, r.stdout + r.stderr)
+           'command="/home/ziel/ccclau/clau.sh --overlord-agent",restrict,pty ssh-ed25519' in r.stdout, r.stdout + r.stderr)
     r = ov("remove", "server")
     pruefe("remove entfernt Rechner", r.returncode == 0 and "server" not in ov("list").stdout, r.stdout)
 

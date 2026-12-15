@@ -1961,6 +1961,13 @@ for line in sys.stdin:
 print(json.dumps(d))'
 }
 
+# Ist das Overlord-Plugin an? (für Menüeinträge, die Rechner-Sitzungen zeigen)
+_overlord_menue_an() {
+  local w="${CLAU_OVERLORD:-}"
+  [[ -n "$w" ]] || w="$(python3 "$PLUGINS_SCRIPT" aktiv overlord 2>/dev/null)"
+  [[ "$w" == "1" ]]
+}
+
 # Overlord ist ein eingebautes Plugin (plugins/overlord, Schalter CLAU_OVERLORD): der MCP-Server kommt
 # über die Plugin-Einbindung (_plugins_alle_json / _plugin_mcp_args), hier nur Skriptpfad + Systemhinweis.
 OVERLORD_SCRIPT="$CLAU_DIR/plugins/overlord/overlord.py"
@@ -4570,6 +4577,7 @@ Delegation / Overlord (Aufträge an andere Rechner):
   clau --delegate <start|status|result|wait|more|stop|list> ...
                                   Aufgabe delegieren & verfolgen (clau_delegate.py)
   clau --overlord <add|list|remove|test|authline|run|status-all|panel> ...
+  clau --overlord sitzungen                        Sitzungen aller angemeldeten Rechner (wie m dort), direkt anhängen
   clau --overlord server an [10m]|aus              Server: Tür für neue Rechner öffnen (festes Passwort, Bestätigung je Rechner)
   clau --overlord beitreten [ADRESSE] [--name N]   Client: an einem Overlord-Server anmelden (auch: Einstellungen → o)
                                   Overlord-Zielrechner verwalten; ohne Subbefehl = Overlord-Sitzung
@@ -7230,7 +7238,9 @@ choose_sessions_browser() {
     echo
     local k_t=", t=nur tmux" k_k=", x<Nr>=tmux beenden"
     if _is_windows; then k_t=""; k_k=""; fi
-    printf "Auswahl [Nr, n=weiter, p=zurück${k_t}, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen${k_k}, d<Nr>=löschen, 0=Hauptmenü]: "
+    local k_r=""
+    _overlord_menue_an && k_r=", r=Rechner (Overlord)"
+    printf "Auswahl [Nr, n=weiter, p=zurück${k_t}, m=Modell, h=Harness, a=Filter weg, q<Nr>=mit ${CLAU_NANO_NAME} öffnen${k_k}, d<Nr>=löschen${k_r}, 0=Hauptmenü]: "
     local c; read -r c
     case "$c" in
       ""|0|z|Z) return 0 ;;
@@ -7240,6 +7250,7 @@ choose_sessions_browser() {
       m|M) printf "Modell-Filter (Teil des Namens, z.B. sonnet, owl:137; leer = alle): "; read -r f_model; page=0 ;;
       h|H) printf "Harness-Filter (claude, %s, opencode, atomic, pi; leer = alle): " "${CLAU_NANO_NAME}"; read -r f_harn; page=0 ;;
       a|A) f_tmux=0; f_model=""; f_harn=""; page=0 ;;
+      r|R) if _overlord_menue_an; then "$0" --overlord sitzungen || true; else msg="Overlord-Plugin ist aus (Menü g)."; fi ;;
       [xX][0-9]*)
         local xn="${c:1}"
         if [[ "$xn" =~ ^[1-9][0-9]*$ && -n "${at[$xn]:-}" ]]; then msg="$(_session_beenden "${fi_items[${at[$xn]}]}")"
@@ -10245,7 +10256,7 @@ parse_args() {
         # Subbefehle: add|list|remove|test|authline|run|status-all|panel → overlord.py; sonst Overlord-Sitzung
         shift
         case "${1:-}" in
-          add|list|remove|test|authline|run|status-all|panel|server|beitreten|leuchtfeuer|suchen|koppeln)
+          add|list|remove|test|authline|run|status-all|panel|sitzungen|server|beitreten|leuchtfeuer|suchen|koppeln)
             exec python3 "$OVERLORD_SCRIPT" "$@"
             ;;
           *)

@@ -109,7 +109,7 @@ def koppel_eintragen(zeile, kommentar="clau-overlord"):
     if blob in alt:
         return True, "schon eingetragen"
     import shlex
-    zeile_neu = 'command="%s --overlord-agent",restrict %s %s' % (shlex.quote(overlord.clau_bin()), key, kommentar)
+    zeile_neu = 'command="%s --overlord-agent",restrict,pty %s %s' % (shlex.quote(overlord.clau_bin()), key, kommentar)
     with open(pfad, "a", encoding="utf-8") as f:
         if alt and not alt.endswith("\n"):
             f.write("\n")

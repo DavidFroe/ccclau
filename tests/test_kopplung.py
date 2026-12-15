@@ -79,7 +79,7 @@ class Eintragen(Basis):
         pfad = os.path.join(self.home, ".ssh", "authorized_keys")
         with open(pfad) as f:
             inhalt = f.read()
-        self.assertIn('command="/opt/clau/clau.sh --overlord-agent",restrict ' + self.key, inhalt)
+        self.assertIn('command="/opt/clau/clau.sh --overlord-agent",restrict,pty ' + self.key, inhalt)
         self.assertEqual(stat.S_IMODE(os.stat(pfad).st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(pfad)).st_mode), 0o700)
         self.py(OVPY, "koppel-eintragen", stdin=self.key + "\n")
