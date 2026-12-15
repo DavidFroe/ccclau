@@ -4559,6 +4559,8 @@ Delegation / Overlord (Aufträge an andere Rechner):
   clau --delegate <start|status|result|wait|more|stop|list> ...
                                   Aufgabe delegieren & verfolgen (clau_delegate.py)
   clau --overlord <add|list|remove|test|authline|run|status-all|panel> ...
+  clau --overlord leuchtfeuer an [5m]|aus|status   Ziel: Kopplung freigeben (Standard aus, zeitbegrenzt, Einmal-Passwort)
+  clau --overlord suchen | koppeln [IP] [--name N]  Master: Leuchtfeuer finden / Schlüssel tauschen
                                   Overlord-Zielrechner verwalten; ohne Subbefehl = Overlord-Sitzung
   clau --overlord-agent <befehl> '<json>'
                                   Gegenstelle auf dem Zielrechner (plugins/overlord/overlord.py agent)
@@ -10230,7 +10232,7 @@ parse_args() {
         # Subbefehle: add|list|remove|test|authline|run|status-all|panel → overlord.py; sonst Overlord-Sitzung
         shift
         case "${1:-}" in
-          add|list|remove|test|authline|run|status-all|panel)
+          add|list|remove|test|authline|run|status-all|panel|leuchtfeuer|suchen|koppeln)
             exec python3 "$OVERLORD_SCRIPT" "$@"
             ;;
           *)

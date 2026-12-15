@@ -654,6 +654,19 @@ dazu `katalog` = Kurznamen), `plugin_schalten` (an/aus, dauerhaft), `plugin_aktu
 `plugin_installieren` (**nur Kurznamen aus dem festen Katalog**, keine freien URLs). Fernbefehle: `plugins`, `plugin_schalten`,
 `plugin_update`, `plugin_installieren`. Code ändernde Aktionen vorher vom Menschen bestätigen lassen.
 
+**Leuchtfeuer und Kopplung** (Rechner ohne Handarbeit verbinden; Standard **aus**):
+- Auf dem **Ziel**: `clau --overlord leuchtfeuer an 5m` (30 s bis 15 min; `aus` und `status` gibt es auch). clau stellt sicher, dass der
+  OpenSSH-Server da ist (fragt vor der Installation; Linux per Paketverwaltung, Windows als Windows-Funktion mit Administrator-Rückfrage),
+  legt für das Zeitfenster den Login `ccclau` mit **Einmal-Passwort** an und sendet ein UDP-Leuchtfeuer (Broadcast/Multicast, TTL 1) mit Name,
+  Fingerabdruck und Port – nie mit Passwort. Das Ziel zeigt Adresse, Passwort und Fingerabdruck an.
+- Am **Master**: `clau --overlord suchen`, dann `clau --overlord koppeln [IP] [--name N]` (Passwort wird abgefragt) – ohne Leuchtfeuer genügt
+  IP + Passwort + `--fingerprint SHA256:…` (Anzeige am Ziel). Der Host-Schlüssel wird gegen den Fingerabdruck geprüft, das Passwort geht nur über
+  `SSH_ASKPASS` (nie in Argumenten/Logs). Danach ist der Rechner eingetragen und läuft wie gewohnt per Schlüssel (`command=…,restrict`).
+- Der Login `ccclau` hat keine Shell (`ForceCommand`), kann nur **einen** ed25519-Schlüssel hinterlegen (über eine eng gefasste sudo-Regel nur für diesen
+  Befehl), nimmt nur **eine** Kopplung an und wird nach Erfolg oder Ablauf samt sshd-/sudo-Regel entfernt. MCP: `rechner_suchen`, `rechner_koppeln`
+  (Passwort und Fingerabdruck müssen vom Menschen kommen).
+- Linux/Mint als Ziel ist getestet (mit Attrappen für ssh/sshd); das **Windows**-Skript (`koppel_windows.ps1`) ist noch nicht auf einem echten Windows erprobt.
+
 **Kaskade** (Overlord über Overlord, bis 4 Stufen): `name` darf ein Pfad sein, z. B. `mitte/ziel`. Die mittlere Instanz reicht den Befehl
 mit `weiter` an ihren eigenen Rechner weiter; `rechner_unter` zeigt, was unter einem Rechner hängt (nur Namen, nie SSH-Ziele).
 Es gilt immer dieselbe feste Befehlsliste — die obere Instanz bekommt über die Kaskade keine zusätzlichen Rechte.

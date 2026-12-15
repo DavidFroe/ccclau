@@ -18,6 +18,10 @@ STR = {"type": "string"}
 INT = {"type": "integer"}
 TOOLS = [
     ("rechner_liste", "Alle konfigurierten Rechner (Name, SSH-Ziel, Beschreibung).", {}, []),
+    ("rechner_suchen", "Leuchtfeuer im lokalen Netz suchen (Rechner, die gerade zur Kopplung freigegeben sind): name, ip, os, fp. Danach rechner_koppeln.",
+     {}, []),
+    ("rechner_koppeln", "Rechner koppeln (Schlüsseltausch über den zeitweiligen Login). passwort kommt VOM MENSCHEN (steht am Zielrechner) – nie raten oder wiederverwenden. fp = Fingerabdruck aus rechner_suchen bzw. von der Anzeige am Ziel; ohne fp wird nicht gekoppelt.",
+     {"ip": STR, "passwort": STR, "name": STR, "fp": STR}, ["ip", "passwort", "name", "fp"]),
     ("rechner_unter", "Rechner, die unter einem Rechner hängen (wenn dort auch ein Overlord läuft). Kaskade: danach jedes Werkzeug mit name='mitte/ziel' (bis 4 Stufen) benutzen.",
      {"name": STR}, ["name"]),
     ("rechner_status", "Status eines Rechners (clau-Version, Revision, tmux, Sessions). Ohne name: alle parallel (Zeitlimit je Rechner).",
@@ -56,6 +60,17 @@ def run(name, a):
     if name == "rechner_liste":
         d = overlord.load()
         return json.dumps(d, ensure_ascii=False, indent=1), False
+    if name == "rechner_suchen":
+        import kopplung
+        return json.dumps(kopplung.suchen(5.0), ensure_ascii=False, indent=1), False
+    if name == "rechner_koppeln":
+        import kopplung
+        import io
+        import contextlib
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = kopplung.koppeln(a["ip"], a["passwort"], a["name"], erwartet_fp=a.get("fp", ""), ja=False)
+        return (out.getvalue() + err.getvalue()).replace(a["passwort"], "***").strip(), rc != 0
     if name == "rechner_unter":
         return _ein(a["name"], "rechner", {})
     if name == "rechner_status":

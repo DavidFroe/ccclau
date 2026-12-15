@@ -111,6 +111,8 @@ def ssh_prefix(name, entry, batch=True, timeout=10):
             "-o", "StrictHostKeyChecking=yes", "-o", f"ConnectTimeout={int(timeout)}"]
     if batch:
         args += ["-o", "BatchMode=yes", "-o", "NumberOfPasswordPrompts=0"]
+    if str(entry.get("port") or "").isdigit() and entry.get("port") not in (22, "22"):
+        args += ["-p", str(entry["port"])]
     args.append(entry["ssh"])
     return args
 
@@ -608,6 +610,15 @@ def main(argv):
         if not rest:
             print(json.dumps({"ok": False, "fehler": "Befehl fehlt"})); return 1
         return cmd_agent(rest[0], rest[1] if len(rest) > 1 else "{}")
+    if cmd in ("koppel-eintragen", "leuchtfeuer", "suchen", "koppeln"):
+        import kopplung
+        if cmd == "koppel-eintragen":
+            return kopplung.cmd_koppel_eintragen()
+        if cmd == "suchen":
+            return kopplung.cmd_suchen()
+        if cmd == "koppeln":
+            return kopplung.cmd_koppeln(argv[1:])
+        return kopplung.main(argv)
     if cmd == "add":
         name, target = (argv[1] if len(argv) > 1 else ""), (argv[2] if len(argv) > 2 else "")
         beschreibung, copy, ja = "", False, False
