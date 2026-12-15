@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """overlord_mcp.py — MCP-Server (stdio): clau-Systeme auf anderen Rechnern per SSH steuern.
 Dünner Aufsatz auf overlord.py (Rechnerliste, Schlüssel, SSH, Gegenstelle).
-Werkzeuge: rechner_liste, rechner_status, sitzungen, panel, starten, senden, lesen, stoppen, aktualisieren,
+Werkzeuge: rechner_liste, rechner_status, sitzungen, panel, verlauf, beenden_pid, starten, senden, lesen, stoppen, aktualisieren,
 plugin_liste, plugin_schalten, plugin_aktualisieren, plugin_installieren (Plugins der Gegenstelle).
 Kaskade: name darf "mitte/ziel" sein (Overlord über Overlord, bis 4 Stufen, gleiche feste Befehlsliste).
 Mehrere Rechner parallel abfragen (Zeitlimit je Rechner). Zerstörende Aktionen (stoppen,
@@ -28,6 +28,10 @@ TOOLS = [
      {"name": STR}, []),
     ("sitzungen", "NUR die clau-tmux-Sitzungen eines Rechners (Name + Ordner). Zeigt KEINE Läufe ohne tmux (Terminal, Windows, Headless) – dafür 'panel' nehmen; 0 hier heißt nicht 'nichts läuft'.", {"name": STR}, ["name"]),
     ("panel", "Alles, was 'clau --panel' auf dem Rechner zeigt, nur lesend: clau-Sitzungen, Läufe OHNE tmux (Terminal/Headless, mit Modell und Ordner) und Systemlast. Zuerst dieses Werkzeug nehmen, wenn gefragt wird, was auf einem Rechner läuft.", {"name": STR}, []),
+    ("verlauf", "Letzte Nachrichten einer clau-Sitzung OHNE tmux (Terminal/Headless) lesen; pid aus 'panel' (ohne_tmux). Nur lesend.",
+     {"name": STR, "pid": INT, "zeilen": INT}, ["name", "pid"]),
+    ("beenden_pid", "Einen clau-Lauf OHNE tmux beenden (nur PIDs aus 'panel'; SIGTERM, hart=true erzwingt). ZERSTÖREND — vorher vom Menschen bestätigen; ungespeicherte Arbeit der Sitzung kann verloren gehen.",
+     {"name": STR, "pid": INT, "hart": STR}, ["name", "pid"]),
     ("starten", "Neuen clau-Auftrag auf einem Rechner starten (tmux-Subagent). Gibt Session-ID zurück.",
      {"name": STR, "auftrag": STR, "modell": STR, "effort": STR, "ordner": STR}, ["name", "auftrag"]),
     ("senden", "Text an eine laufende Sitzung auf einem Rechner senden.",
@@ -51,7 +55,7 @@ TOOLS = [
 if os.environ.get("CLAU_LEUCHTFEUER_ALT") != "1":     # erste Fassung (Leuchtfeuer/Einmal-Passwort) vorerst aus
     TOOLS = [t for t in TOOLS if t[0] not in ("rechner_suchen", "rechner_koppeln")]
 
-ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
+ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "verlauf": 20, "beenden": 15, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
              "rechner": 15, "weiter": 30, "plugins": 20, "plugin_schalten": 20, "plugin_update": 200, "plugin_installieren": 320}
 
 
@@ -95,6 +99,10 @@ def run(name, a):
         return _ein(a["name"], "send", {"sitzung": a["sitzung"], "text": a["text"]})
     if name == "lesen":
         return _ein(a["name"], "lesen", {"sitzung": a["sitzung"], "zeilen": int(a.get("zeilen") or 50)})
+    if name == "verlauf":
+        return _ein(a["name"], "verlauf", {"pid": int(a["pid"]), "zeilen": int(a.get("zeilen") or 12)})
+    if name == "beenden_pid":
+        return _ein(a["name"], "beenden", {"pid": int(a["pid"]), "hart": a.get("hart") or ""})
     if name == "stoppen":
         return _ein(a["name"], "stop", {"sitzung": a["sitzung"]})
     if name == "aktualisieren":

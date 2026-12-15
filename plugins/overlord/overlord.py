@@ -21,6 +21,8 @@ import json
 import os
 import shlex
 import subprocess
+import signal
+import re
 import sys
 import time
 from datetime import datetime
@@ -48,10 +50,10 @@ def clau_bin():
     return os.environ.get("CLAU_BIN") or os.path.join(ROOT, "clau.sh")
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
-AGENT_BEFEHLE = ("status", "sessions", "panel", "spawn", "send", "lesen", "stop", "update",
+AGENT_BEFEHLE = ("status", "sessions", "panel", "verlauf", "beenden", "spawn", "send", "lesen", "stop", "update",
                  "plugins", "plugin_schalten", "plugin_update", "plugin_installieren", "rechner", "weiter")
 # Zerstörende Aktionen: der Overlord verlangt vor dem Aufruf eine Bestätigung des Menschen.
-ZERSTOEREND = ("stop", "update")
+ZERSTOEREND = ("stop", "update", "beenden")
 
 # ── Konfiguration ─────────────────────────────────────────────────────────────
 
@@ -276,6 +278,109 @@ def cmd_panel(js=False, timeout=8):
     return 0
 
 
+def _ohne_tmux_pids():
+    """{pid: eintrag} der Läufe ohne tmux, wie sie das Panel zeigt (nur diese darf der Overlord anfassen)."""
+    sys.path.insert(0, ROOT)
+    import clau_proz
+    return {int(z[0]): z for z in clau_proz.ohne_tmux()}
+
+
+def _transkript(pid):
+    """Pfad der Sitzungs-Aufzeichnung (~/.claude/projects/<ordner>/<sitzung>.jsonl) für einen Lauf ohne tmux."""
+    import clau_proz
+    d = json.loads(clau_proz._lies(os.path.join(clau_proz.CLAUDE_DIR, "sessions", f"{pid}.json")) or "{}")
+    sid, cwd = d.get("sessionId") or "", d.get("cwd") or ""
+    if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", sid) or not cwd:
+        return ""
+    enc = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    return os.path.join(clau_proz.CLAUDE_DIR, "projects", enc, sid + ".jsonl")
+
+
+def agent_verlauf(a):
+    """Nur lesend: letzte Nachrichten einer Sitzung OHNE tmux (Terminal/Headless) aus ihrer Aufzeichnung."""
+    try:
+        pid = int(a.get("pid"))
+    except (TypeError, ValueError):
+        return {"ok": False, "fehler": "pid fehlt"}
+    n = max(1, min(60, int(a.get("zeilen") or 12)))
+    if pid not in _ohne_tmux_pids():
+        return {"ok": False, "fehler": f"PID {pid} ist kein clau-Lauf ohne tmux (siehe panel)"}
+    pfad = _transkript(pid)
+    if not pfad or not os.path.isfile(pfad):
+        return {"ok": False, "fehler": "keine Aufzeichnung gefunden"}
+    try:
+        with open(pfad, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400000))
+            zeilen = f.read().decode("utf-8", "replace").splitlines()[1:]
+    except OSError as e:
+        return {"ok": False, "fehler": str(e)[:200]}
+    aus = []
+    for z in zeilen:
+        try:
+            o = json.loads(z)
+            m = o.get("message") or {}
+            rolle = o.get("type")
+            if rolle not in ("user", "assistant"):
+                continue
+            c = m.get("content")
+            if isinstance(c, list):
+                c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+            c = " ".join(str(c or "").split())
+            if c:
+                aus.append(f"{rolle}: {c[:300]}")
+        except (ValueError, AttributeError):
+            continue
+    return {"ok": True, "pid": pid, "nachrichten": aus[-n:],
+            "hinweis": "Nur lesen: Text senden geht bei Läufen ohne tmux nicht."}
+
+
+def _lebt(pid):
+    """Prozess existiert und ist kein Zombie (ein beendeter, noch nicht abgeholter Prozess gilt als beendet)."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            st = f.read()
+        return st[st.rindex(")") + 2:][:1] != "Z"
+    except (OSError, ValueError):
+        return False
+
+
+def agent_beenden(a):
+    """Beendet einen Lauf ohne tmux, der im Panel steht (SIGTERM; mit hart=true danach SIGKILL)."""
+    try:
+        pid = int(a.get("pid"))
+    except (TypeError, ValueError):
+        return {"ok": False, "fehler": "pid fehlt"}
+    if pid not in _ohne_tmux_pids():
+        return {"ok": False, "fehler": f"PID {pid} ist kein clau-Lauf ohne tmux (siehe panel) – nichts beendet"}
+    import clau_proz
+    baum, vorfahr, p = clau_proz.prozessbaum(), set(), os.getpid()
+    while p in baum and p not in vorfahr:
+        vorfahr.add(p)
+        p = baum[p][0]
+    if pid == os.getpid() or pid in vorfahr:
+        return {"ok": False, "fehler": "Dieser Lauf führt gerade diese Anfrage aus – nicht beendet"}
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return {"ok": True, "pid": pid, "zustand": "schon beendet"}
+    except OSError as e:
+        return {"ok": False, "fehler": str(e)[:200]}
+    for _ in range(25):
+        time.sleep(0.2)
+        if not _lebt(pid):
+            return {"ok": True, "pid": pid, "zustand": "beendet"}
+    if a.get("hart") in (True, "true", 1, "1"):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        time.sleep(0.5)
+        return {"ok": True, "pid": pid, "zustand": "beendet (hart)"}
+    return {"ok": False, "pid": pid, "zustand": "läuft noch",
+            "hinweis": "SIGTERM gesendet, Prozess lebt noch; mit hart=true erzwingen (nach Bestätigung)"}
+
+
 def agent_spawn(a):
     auftrag = str(a.get("auftrag") or "").strip()
     ordner = os.path.abspath(os.path.expanduser(str(a.get("ordner") or os.getcwd())))
@@ -431,7 +536,7 @@ def agent_weiter(a):
     return {"ok": True, "ergebnis": obj, "ziel_ok": bool(ok)}
 
 AGENT_DISPATCH = {
-    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "spawn": agent_spawn,
+    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "verlauf": agent_verlauf, "beenden": agent_beenden, "spawn": agent_spawn,
     "send": agent_send, "lesen": agent_lesen, "stop": agent_stop, "update": agent_update,
     "plugins": agent_plugins, "plugin_schalten": agent_plugin_schalten, "plugin_update": agent_plugin_update,
     "plugin_installieren": agent_plugin_installieren, "rechner": agent_rechner, "weiter": agent_weiter,
@@ -569,7 +674,7 @@ def cmd_hint():
         rechner = "\n".join(zeilen)
     return (
         "Du bist der Overlord (Server): du steuerst mehrere clau-Systeme auf anderen Rechnern "
-        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, sitzungen, starten, "
+        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, verlauf, beenden_pid, sitzungen, starten, "
         "senden, lesen, stoppen, aktualisieren, plugin_liste, plugin_schalten, plugin_aktualisieren, "
         "plugin_installieren). Verbindung nur per SSH mit Schlüssel; ein Rechnername darf ein Pfad sein "
         "(mitte/ziel), wenn dort wieder ein Overlord läuft.\n"
@@ -577,6 +682,7 @@ def cmd_hint():
         "Angemeldete Rechner (Name: Ziel — System · Gerät · Bauform · Prozessor · Kerne · Arbeitsspeicher · clau-Version):\n"
         + rechner + "\n"
         "Was auf einem Rechner läuft: `panel` (zeigt auch Läufe ohne tmux); `sitzungen` kennt nur tmux-Sitzungen – 0 dort heißt nicht, dass nichts läuft.\n"
+        "Läufe ohne tmux (Terminal/Headless): lesen mit `verlauf` (PID aus dem Panel), beenden mit `beenden_pid` (nur nach Bestätigung des Menschen, nur PIDs aus dem Panel); Text senden geht dort nicht.\n"
         "Neue Rechner melden sich selbst an (Server-Modus: `clau --overlord server an`); du bestätigst sie nicht selbst, "
         "das macht der Mensch. Bei unterschiedlicher clau-Revision zuerst aktualisieren lassen (nach Bestätigung).\n"
         "Regeln: Zerstörende Aktionen (stoppen, aktualisieren, Löschen, Plugins installieren) NUR nach "
