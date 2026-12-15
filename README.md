@@ -654,7 +654,21 @@ dazu `katalog` = Kurznamen), `plugin_schalten` (an/aus, dauerhaft), `plugin_aktu
 `plugin_installieren` (**nur Kurznamen aus dem festen Katalog**, keine freien URLs). Fernbefehle: `plugins`, `plugin_schalten`,
 `plugin_update`, `plugin_installieren`. Code ändernde Aktionen vorher vom Menschen bestätigen lassen.
 
-**Leuchtfeuer und Kopplung** (Rechner ohne Handarbeit verbinden; Standard **aus**):
+**Server-Modus und Beitritt** (so kommen Rechner unter die Kontrolle des Overlords; das Plugin `overlord` ist nur am **Server** eingeschaltet):
+- **Server** (steuernder Rechner): `clau --overlord server an [10m]` (Menü `g` → `overlord`; bis 30 Minuten). clau fragt ein **frei wählbares
+  Passwort** (z. B. `1234`), stellt sicher, dass der OpenSSH-Server da ist, und öffnet für die Zeit den Login `ccclau` (keine Shell, nur diese eine
+  Anfrage). Die Konsole zeigt die SSH-Meldungen (falsches/richtiges Passwort, Verbindungen) und fragt bei **jedem neuen Rechner einmal j/N** – mit Name,
+  Adresse, Host-Schlüssel und Systeminfos. Erst nach „j“ wird der Rechner aufgenommen (das Passwort darf kurz sein, die Bestätigung schützt).
+- **Client** (zu steuernder Rechner, **fest in clau, kein Plugin nötig**): Einstellungen `e` → `o` „An einem Overlord anmelden“ oder
+  `clau --overlord beitreten <Serveradresse> [--name N]`. Der Client prüft den Host-Schlüssel des Servers (Fingerabdruck vom Server-Bildschirm), meldet
+  sich mit dem Passwort an, lädt nur **Name, IP, Host-Schlüssel und Systeminfos** hoch und bekommt den Schlüssel des Servers zurück (`command=…,restrict`).
+  Danach baut der Server die SSH-Verbindung zum Client auf. Der Client braucht einen laufenden OpenSSH-Server (clau fragt und richtet ihn ein).
+- **Systeminfos je Client:** Betriebssystem, Rechnername, Benutzer, Prozessor, Kerne, Arbeitsspeicher, Gerät/Bauform (Laptop, Desktop, Server, virtuelle
+  Maschine …), clau-Version und Revision. Bei anderer Revision als der Server warnt die Anfrage („Client aktualisieren“).
+- **Dem Modell** meldet das Plugin beim Start (Systemhinweis) den Server selbst und alle angemeldeten Rechner samt Infos; `rechner_liste` liefert dieselben Daten.
+- Server-Modus: nur Linux; als Client geht Linux (getestet mit Attrappen) und Windows (Skript **nicht** auf echtem Windows erprobt).
+
+**Leuchtfeuer und Kopplung – erste Fassung, vorerst ABGESCHALTET** (nur mit `CLAU_LEUCHTFEUER_ALT=1` benutzbar; Befehle `leuchtfeuer`, `suchen`, `koppeln`):
 - Auf dem **Ziel**: `clau --overlord leuchtfeuer an 5m` (30 s bis 15 min; `aus` und `status` gibt es auch). clau stellt sicher, dass der
   OpenSSH-Server da ist (fragt vor der Installation; Linux per Paketverwaltung, Windows als Windows-Funktion mit Administrator-Rückfrage),
   legt für das Zeitfenster den Login `ccclau` mit **Einmal-Passwort** an und sendet ein UDP-Leuchtfeuer (Broadcast/Multicast, TTL 1) mit Name,

@@ -30,6 +30,18 @@ function Abbauen {
   if (Test-Path $Run) { Remove-Item $Run -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+function ClientSshd {
+  Pruefe-Admin
+  $c = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
+  if ($c.State -ne 'Installed') { Write-Host 'Installiere OpenSSH-Server ...'; Add-WindowsCapability -Online -Name $c.Name | Out-Null }
+  Set-Service sshd -StartupType Automatic
+  Start-Service sshd
+  if (-not (Get-NetFirewallRule -Name $Regel -ErrorAction SilentlyContinue)) {
+    New-NetFirewallRule -Name $Regel -DisplayName 'OpenSSH Server' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Private,Domain | Out-Null
+  }
+  Write-Host 'OpenSSH-Server läuft. Hinweis: WireGuard/VPN-Schnittstellen gelten in Windows oft als "öffentlich" – dann Port 22 dafür freigeben.'
+}
+
 function Auf {
   Pruefe-Admin
   if ($RealUser -notmatch '^[A-Za-z0-9._ -]{1,64}$') { throw 'Benutzername ungültig' }
@@ -106,6 +118,7 @@ function Warten {
 }
 
 switch ($Aktion) {
+  'client-sshd' { ClientSshd }
   'auf'    { Auf }
   'warten' { Warten }
   'ab'     { Pruefe-Admin; Abbauen; Write-Host 'Kopplungs-Login entfernt.' }

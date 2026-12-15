@@ -41,7 +41,7 @@ class Basis(unittest.TestCase):
         self.env = dict(os.environ, HOME=self.home, XDG_CACHE_HOME=os.path.join(self.t, "cache"),
                         OVERLORD_CONFIG=os.path.join(self.t, "overlord.json"), OVERLORD_LOG=os.path.join(self.t, "ov.log"),
                         OVERLORD_SSH_DIR=os.path.join(self.home, ".ssh"), CLAU_BIN="/opt/clau/clau.sh",
-                        CLAU_KOPPEL_RUNDIR=os.path.join(self.t, "run"), PATH=self.bin + os.pathsep + os.environ["PATH"])
+                        CLAU_KOPPEL_RUNDIR=os.path.join(self.t, "run"), CLAU_LEUCHTFEUER_ALT="1", PATH=self.bin + os.pathsep + os.environ["PATH"])
         os.makedirs(self.env["CLAU_KOPPEL_RUNDIR"])
         self.key = neuer_key(os.path.join(self.t, "k"))
 
@@ -379,8 +379,10 @@ class Menue(Basis):
         for k in ("CLAU_PLUGINS_DIR", "CLAU_PLUGINS_USER"):
             env.pop(k, None)
         r = self.py(os.path.join(REPO, "plugins.py"), "aktionen", "overlord", env=env)
-        for muss in ("--overlord leuchtfeuer an 5m", "--overlord leuchtfeuer aus", "--overlord suchen", "--overlord koppeln"):
+        for muss in ("--overlord server an 10m", "--overlord server aus", "--overlord list"):
             self.assertIn(muss, r.stdout)
+        for nicht in ("beitreten", "leuchtfeuer", "koppeln"):      # Client-Beitritt gehört nicht ins Plugin
+            self.assertNotIn(nicht, r.stdout)
 
     def test_menuepunkt_ruft_clau_auf(self):
         self.plugin_dir([{"titel": "Suchen", "befehl": "--overlord suchen"}])

@@ -547,21 +547,38 @@ def cmd_run(name, befehl, args_json, timeout=15):
     return 0 if ok else 1
 
 def cmd_hint():
-    """Kurzer Systemhinweis für die Overlord-Sitzung (Rechnerliste + Regeln)."""
+    """Systemhinweis für die Overlord-Sitzung (Server): eigene Daten, angemeldete Rechner mit Systeminfos, Regeln."""
+    import beitritt
     d = load()
-    namen = list(d)
-    if not namen:
-        rechner = "  (keine Rechner konfiguriert — mit `clau --overlord add <name> <ssh-ziel>` hinzufügen)"
+    ich = beitritt.systeminfo()
+    ich_zeile = " · ".join(x for x in (ich.get("rechner"), ich.get("os"), ich.get("cpu"), ich.get("ram"), ich.get("bauform"),
+                                       "clau " + str(ich.get("clau")) + " Rev " + str(ich.get("revision"))) if x)
+    if not d:
+        rechner = ("  (noch keine Rechner angemeldet — der Mensch öffnet dafür hier `clau --overlord server an`; "
+                   "am anderen Rechner: Einstellungen → „An einem Overlord anmelden“)")
     else:
-        rechner = "\n".join(
-            f"  - {n}: {d[n].get('ssh','')}{' — ' + d[n]['beschreibung'] if d[n].get('beschreibung') else ''}"
-            for n in namen)
+        zeilen = []
+        for n in d:
+            e = d[n]
+            i = e.get("info") or {}
+            teile = [x for x in (i.get("os"), i.get("modell"), i.get("bauform"), i.get("cpu"),
+                                 ("%s Kerne" % i["kerne"]) if i.get("kerne") else "", i.get("ram"),
+                                 ("clau Rev " + i["revision"]) if i.get("revision") else "") if x]
+            zeilen.append(f"  - {n}: {e.get('ssh','')}" + (" — " + " · ".join(teile) if teile else
+                          (" — " + e["beschreibung"] if e.get("beschreibung") else "")))
+        rechner = "\n".join(zeilen)
     return (
-        "Du bist der Overlord: du steuerst mehrere clau-Systeme auf anderen Rechnern "
-        "über die MCP-Werkzeuge (rechner_liste, rechner_status, sitzungen, starten, "
-        "senden, lesen, stoppen, aktualisieren). Verbindung nur per SSH mit Schlüssel.\n"
-        "Konfigurierte Rechner:\n" + rechner + "\n"
-        "Regeln: Zerstörende Aktionen (stoppen, aktualisieren, Löschen) NUR nach "
+        "Du bist der Overlord (Server): du steuerst mehrere clau-Systeme auf anderen Rechnern "
+        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, sitzungen, starten, "
+        "senden, lesen, stoppen, aktualisieren, plugin_liste, plugin_schalten, plugin_aktualisieren, "
+        "plugin_installieren). Verbindung nur per SSH mit Schlüssel; ein Rechnername darf ein Pfad sein "
+        "(mitte/ziel), wenn dort wieder ein Overlord läuft.\n"
+        "Dieser Server: " + ich_zeile + "\n"
+        "Angemeldete Rechner (Name: Ziel — System · Gerät · Bauform · Prozessor · Kerne · Arbeitsspeicher · clau-Version):\n"
+        + rechner + "\n"
+        "Neue Rechner melden sich selbst an (Server-Modus: `clau --overlord server an`); du bestätigst sie nicht selbst, "
+        "das macht der Mensch. Bei unterschiedlicher clau-Revision zuerst aktualisieren lassen (nach Bestätigung).\n"
+        "Regeln: Zerstörende Aktionen (stoppen, aktualisieren, Löschen, Plugins installieren) NUR nach "
         "ausdrücklicher Bestätigung des Menschen ausführen. Status/Sitzungen mehrerer "
         "Rechner parallel abfragen (Zeitlimit je Rechner). Auftragstexte mit möglichen "
         "Geheimnissen nicht in Antworten oder Logs wiederholen.")
@@ -610,7 +627,17 @@ def main(argv):
         if not rest:
             print(json.dumps({"ok": False, "fehler": "Befehl fehlt"})); return 1
         return cmd_agent(rest[0], rest[1] if len(rest) > 1 else "{}")
+    if cmd in ("server", "beitreten", "koppel-anfrage"):
+        import beitritt
+        if cmd == "koppel-anfrage":
+            return beitritt.cmd_koppel_anfrage()
+        return beitritt.main(argv)
     if cmd in ("koppel-eintragen", "leuchtfeuer", "suchen", "koppeln"):
+        # Erste Fassung (Leuchtfeuer + Einmal-Passwort): vorerst abgeschaltet, nur mit CLAU_LEUCHTFEUER_ALT=1
+        if os.environ.get("CLAU_LEUCHTFEUER_ALT") != "1":
+            print("Deaktiviert: Leuchtfeuer/Suchen/Koppeln sind abgeschaltet. Neu: am Server `clau --overlord server an`, "
+                  "am Client Einstellungen → „An einem Overlord anmelden“ (oder `clau --overlord beitreten <Adresse>`).", file=sys.stderr)
+            return 1
         import kopplung
         if cmd == "koppel-eintragen":
             return kopplung.cmd_koppel_eintragen()

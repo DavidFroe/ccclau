@@ -4570,8 +4570,8 @@ Delegation / Overlord (Aufträge an andere Rechner):
   clau --delegate <start|status|result|wait|more|stop|list> ...
                                   Aufgabe delegieren & verfolgen (clau_delegate.py)
   clau --overlord <add|list|remove|test|authline|run|status-all|panel> ...
-  clau --overlord leuchtfeuer an [5m]|aus|status   Ziel: Kopplung freigeben (Standard aus, zeitbegrenzt, Einmal-Passwort)
-  clau --overlord suchen | koppeln [IP] [--name N]  Master: Leuchtfeuer finden / Schlüssel tauschen
+  clau --overlord server an [10m]|aus              Server: Tür für neue Rechner öffnen (festes Passwort, Bestätigung je Rechner)
+  clau --overlord beitreten [ADRESSE] [--name N]   Client: an einem Overlord-Server anmelden (auch: Einstellungen → o)
                                   Overlord-Zielrechner verwalten; ohne Subbefehl = Overlord-Sitzung
   clau --overlord-agent <befehl> '<json>'
                                   Gegenstelle auf dem Zielrechner (plugins/overlord/overlord.py agent)
@@ -9599,6 +9599,7 @@ choose_settings_menu() {
     echo "$(t clau.menu.settings.user "${QQ_USER}")"
     echo "$(t clau.menu.settings.gitea "$(_gitea_enabled && echo an || echo aus)")"
     echo "$(t clau.menu.settings.lang "$I18N_LANG")"
+    echo "  o) An einem Overlord anmelden   (dieser Rechner wird von einem Server aus steuerbar)"
     echo "$(t clau.menu.settings.back)"
     printf "$(t clau.menu.settings.prompt)"
     local c; read -r c
@@ -9606,6 +9607,7 @@ choose_settings_menu() {
       9) if [[ "$QQ_USER" == "master" ]]; then CLAU_QQ_USER=ccclau; else CLAU_QQ_USER=master; fi
          QQ_USER="$CLAU_QQ_USER"; save_config ;;
       g|G) choose_gitea_menu ;;
+      o|O) "$0" --overlord beitreten || true; printf "Weiter mit Enter … "; read -r _ ;;
       l|L) choose_language_menu ;;
       1) choose_backend_interactive ;;
       3) choose_bot_settings ;;
@@ -10243,7 +10245,7 @@ parse_args() {
         # Subbefehle: add|list|remove|test|authline|run|status-all|panel → overlord.py; sonst Overlord-Sitzung
         shift
         case "${1:-}" in
-          add|list|remove|test|authline|run|status-all|panel|leuchtfeuer|suchen|koppeln)
+          add|list|remove|test|authline|run|status-all|panel|server|beitreten|leuchtfeuer|suchen|koppeln)
             exec python3 "$OVERLORD_SCRIPT" "$@"
             ;;
           *)

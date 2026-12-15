@@ -47,6 +47,9 @@ TOOLS = [
      {"name": STR, "plugin": STR}, ["name", "plugin"]),
 ]
 
+if os.environ.get("CLAU_LEUCHTFEUER_ALT") != "1":     # erste Fassung (Leuchtfeuer/Einmal-Passwort) vorerst aus
+    TOOLS = [t for t in TOOLS if t[0] not in ("rechner_suchen", "rechner_koppeln")]
+
 ZEITLIMITE = {"status": 10, "sessions": 10, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
              "rechner": 15, "weiter": 30, "plugins": 20, "plugin_schalten": 20, "plugin_update": 200, "plugin_installieren": 320}
 

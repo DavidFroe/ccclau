@@ -63,13 +63,13 @@ def ist_windows():
 
 # ── Dauer ────────────────────────────────────────────────────────────────────
 
-def dauer_lesen(text):
+def dauer_lesen(text, maximum=None):
     """'5m', '300', '90s', '10m' → Sekunden (30 … 900) oder None."""
     m = re.fullmatch(r"(\d{1,4})\s*([smSM]?)", (text or "").strip())
     if not m:
         return None
     n = int(m.group(1)) * (60 if m.group(2).lower() == "m" else 1)
-    return n if MIN_DAUER <= n <= MAX_DAUER else None
+    return n if MIN_DAUER <= n <= (maximum or MAX_DAUER) else None
 
 
 def passwort_neu():

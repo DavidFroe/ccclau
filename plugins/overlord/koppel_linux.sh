@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Einrichtung des Kopplungs-Logins "ccclau" für das Leuchtfeuer (Linux). Läuft als root (sudo).
 #   koppel_linux.sh installieren
-#   koppel_linux.sh auf <benutzer> <passwortdatei> <sekunden> <python> <overlord.py> <kopplung.py>
+#   koppel_linux.sh server-auf <benutzer> <passwortdatei> <sekunden> <python> <overlord.py> <beitritt.py> server
+#   koppel_linux.sh client-sshd           OpenSSH-Server auf dem Client installieren und starten
+#   koppel_linux.sh auf <benutzer> <passwortdatei> <sekunden> <python> <overlord.py> <kopplung.py>   (erste Fassung, abgeschaltet)
 #   koppel_linux.sh ab
 # Zeitfenster: ein Wächter baut alles nach Ablauf oder nach der ersten erfolgreichen Kopplung wieder ab.
 # Test: KOPPEL_PREFIX=/wegwerf (alle Dateien dort statt in /etc, /run) und KOPPEL_TROCKEN=1 (keine Systembefehle).
@@ -34,6 +36,16 @@ installieren() {
   systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/null || true
 }
 
+client_sshd() {
+  [[ "$(id -u)" == "0" || "$TROCKEN" == "1" ]] || fehler "root nötig (sudo)"
+  if ! command -v sshd >/dev/null 2>&1 && [[ ! -x /usr/sbin/sshd ]]; then
+    [[ "$TROCKEN" == "1" ]] && { echo "[trocken] openssh-server installieren"; return 0; }
+    installieren
+  fi
+  [[ "$TROCKEN" == "1" ]] && { echo "[trocken] sshd starten"; return 0; }
+  systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/null || service ssh start 2>/dev/null || true
+}
+
 abbauen() {
   rm -f "$DROPIN" "$SUDOERS"
   rm -rf "$RUNDIR"
@@ -47,10 +59,12 @@ abbauen() {
 }
 
 auf() {
-  local real="$1" pwdatei="$2" sek="$3" py="$4" ovpy="$5" kpy="$6"
+  local real="$1" pwdatei="$2" sek="$3" py="$4" ovpy="$5" kpy="$6" modus="${7:-}"
+  local verb="annehmen" sudoverb="koppel-eintragen" maxsek=900
+  if [[ "$modus" == "server" ]]; then verb="anmelden"; sudoverb="koppel-anfrage"; maxsek=1800; fi
   [[ "$(id -u)" == "0" || "$TROCKEN" == "1" ]] || fehler "root nötig (sudo)"
   [[ "$real" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fehler "Benutzername ungültig"
-  [[ "$sek" =~ ^[0-9]{2,3}$ && "$sek" -ge 30 && "$sek" -le 900 ]] || fehler "Dauer ungültig"
+  [[ "$sek" =~ ^[0-9]{2,4}$ && "$sek" -ge 30 && "$sek" -le "$maxsek" ]] || fehler "Dauer ungültig"
   [[ -f "$pwdatei" ]] || fehler "Passwortdatei fehlt"
   # Pfade dürfen keine Zeichen enthalten, die sshd/sudoers-Zeilen verändern könnten
   for x in "$py" "$ovpy" "$kpy"; do [[ "$x" =~ ^/[A-Za-z0-9_./+-]+$ ]] || fehler "Pfad mit unerlaubten Zeichen: $x"; done
@@ -72,7 +86,7 @@ auf() {
   fi
   chmod 700 "$RUNDIR"
   # Der Login darf als der echte Benutzer genau diesen einen Befehl ausführen (Schlüssel eintragen) – nichts sonst
-  printf '%s ALL=(%s) NOPASSWD: %s %s koppel-eintragen\n' "$USERNAME" "$real" "$py" "$ovpy" > "$SUDOERS"
+  printf '%s ALL=(%s) NOPASSWD: %s %s %s\n' "$USERNAME" "$real" "$py" "$ovpy" "$sudoverb" > "$SUDOERS"
   chmod 440 "$SUDOERS"
   if [[ "$TROCKEN" != "1" ]]; then
     visudo -cf "$SUDOERS" >/dev/null || { rm -f "$SUDOERS"; fehler "sudoers-Regel ungültig"; }
@@ -90,7 +104,7 @@ Match User $USERNAME
     X11Forwarding no
     PermitTunnel no
     MaxAuthTries 3
-    ForceCommand $py $kpy annehmen $real
+    ForceCommand $py $kpy $verb $real
 EOF
   chmod 644 "$DROPIN"
   if [[ "$TROCKEN" != "1" ]]; then
@@ -98,22 +112,25 @@ EOF
     systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/null || true
     sshd_neu_laden
     # Wächter: baut nach Ablauf oder nach erfolgreicher Kopplung ab (läuft als root, losgelöst)
-    nohup setsid bash "$0" warten "$sek" >/dev/null 2>&1 &
+    nohup setsid bash "$0" warten "$sek" "$modus" >/dev/null 2>&1 &
   fi
   echo "Kopplungs-Login '$USERNAME' ist für $sek Sekunden offen."
 }
 
 warten() {
-  local ende=$(( $(date +%s) + $1 ))
-  while [[ "$(date +%s)" -lt "$ende" && ! -e "$RUNDIR/fertig" ]]; do sleep 2; done
+  local ende=$(( $(date +%s) + $1 )) modus="${2:-}"
+  # Server-Modus: mehrere Clients möglich → nur die Zeit zählt; erste Fassung: endet nach der ersten Kopplung
+  while [[ "$(date +%s)" -lt "$ende" && ( "$modus" == "server" || ! -e "$RUNDIR/fertig" ) ]]; do sleep 2; done
   sleep 1
   abbauen
 }
 
 case "${1:-}" in
   installieren) installieren ;;
+  server-auf) shift; [[ $# -eq 7 && "$7" == "server" ]] || fehler "Aufruf: server-auf <benutzer> <pwdatei> <sekunden> <python> <overlord.py> <beitritt.py> server"; auf "$@" ;;
+  client-sshd) client_sshd ;;
   auf) shift; [[ $# -eq 6 ]] || fehler "Aufruf: auf <benutzer> <pwdatei> <sekunden> <python> <overlord.py> <kopplung.py>"; auf "$@" ;;
   ab) abbauen ;;
-  warten) warten "${2:-300}" ;;
+  warten) warten "${2:-300}" "${3:-}" ;;
   *) fehler "Aufruf: installieren | auf … | ab" ;;
 esac
