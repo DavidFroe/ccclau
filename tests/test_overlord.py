@@ -30,6 +30,7 @@ spawnlog = os.path.join(T, "spawn_args.txt")
 env = dict(os.environ, HOME=home, TMUX_TMPDIR=S,
            OVERLORD_CONFIG=cfg, OVERLORD_LOG=logf, OVERLORD_SSH_DIR=os.path.join(home, ".ssh"),
            PATH=bin_ + os.pathsep + os.environ["PATH"])
+env["XDG_CONFIG_HOME"] = os.path.join(home, ".config")   # Plugin-Zustand nie im echten Benutzerordner
 env.pop("TMUX", None)
 
 # clau-Shim: --overlord-agent → echtes clau.sh (Gegenstelle), --spawn → aufzeichnen + Session-ID
@@ -137,6 +138,53 @@ try:
     pruefe("MCP initialize + tools/list", out[0].get("result", {}).get("serverInfo", {}).get("name") == "overlord", r.stdout)
     erwartet = {"rechner_liste", "rechner_status", "sitzungen", "starten", "senden", "lesen", "stoppen", "aktualisieren"}
     pruefe("MCP hat alle 8 Werkzeuge", erwartet <= tools, str(tools))
+    pruefe("MCP hat die 4 Plugin-Werkzeuge", {"plugin_liste", "plugin_schalten", "plugin_aktualisieren", "plugin_installieren"} <= tools, str(tools))
+
+    # ── Plugins der Gegenstelle (für KI-Agenten) ──────────────────────────────
+    r = ov("agent", "plugins", "{}")
+    d = json.loads(r.stdout)
+    namen = {p["name"]: p for p in d.get("plugins", [])}
+    pruefe("agent plugins: Liste mit name/an/ort + Katalog", d.get("ok") and "overlord" in namen and "an" in namen["overlord"]
+           and "kicad" in d.get("katalog", []), r.stdout[:300])
+    r = ov("agent", "plugin_schalten", json.dumps({"plugin": "brain", "an": True}))
+    pruefe("agent plugin_schalten an", json.loads(r.stdout).get("ok") is True, r.stdout)
+    d = json.loads(ov("agent", "plugins", "{}").stdout)
+    pruefe("agent plugins: brain jetzt an", {p["name"]: p for p in d["plugins"]}["brain"]["an"] is True)
+    ov("agent", "plugin_schalten", json.dumps({"plugin": "brain", "an": False}))
+    d = json.loads(ov("agent", "plugins", "{}").stdout)
+    pruefe("agent plugins: brain wieder aus", {p["name"]: p for p in d["plugins"]}["brain"]["an"] is False)
+    r = ov("agent", "plugin_schalten", json.dumps({"plugin": "gibtsnicht", "an": True}))
+    pruefe("agent plugin_schalten: unbekanntes Plugin abgelehnt", r.returncode != 0 and "nicht installiert" in r.stdout, r.stdout)
+    r = ov("agent", "plugin_schalten", json.dumps({"plugin": "../x", "an": True}))
+    pruefe("agent plugin_schalten: Pfad im Namen abgelehnt", r.returncode != 0 and "ungültig" in r.stdout, r.stdout)
+    r = ov("agent", "plugin_schalten", json.dumps({"plugin": "brain", "an": "ja"}))
+    pruefe("agent plugin_schalten: an muss boolesch sein", r.returncode != 0 and "boolesch" not in r.stdout and "true oder false" in r.stdout, r.stdout)
+    r = ov("agent", "plugin_installieren", json.dumps({"plugin": "evil"}))
+    pruefe("agent plugin_installieren: nur Katalog (keine freie Quelle)", r.returncode != 0 and "nicht im Katalog" in r.stdout, r.stdout)
+    r = ov("agent", "plugin_installieren", json.dumps({"plugin": "https://example.org/x.git"}))
+    pruefe("agent plugin_installieren: URL abgelehnt", r.returncode != 0 and "ungültig" in r.stdout, r.stdout)
+    # ── Kaskade: Overlord über Overlord (hier läuft die „mittlere“ Instanz mit derselben Konfig) ──
+    k = json.loads(run([sys.executable, "-c",
+        "import sys,json;sys.path.insert(0,%r);import overlord;print(json.dumps(overlord.run_remote('arbeitsplatz/arbeitsplatz','status')))" % os.path.dirname(PY)], env).stdout)
+    pruefe("Kaskade arbeitsplatz/arbeitsplatz: status kommt durch", k[0] is True and "revision" in k[1], str(k))
+    k = json.loads(run([sys.executable, "-c",
+        "import sys,json;sys.path.insert(0,%r);import overlord;print(json.dumps(overlord.run_remote('/'.join(['arbeitsplatz']*6),'status')))" % os.path.dirname(PY)], env).stdout)
+    pruefe("Kaskade: zu tief wird abgelehnt", k[0] is False and "zu tief" in json.dumps(k[1]), str(k))
+    k = json.loads(run([sys.executable, "-c",
+        "import sys,json;sys.path.insert(0,%r);import overlord;print(json.dumps(overlord.run_remote('arbeitsplatz/gibtsnicht','status')))" % os.path.dirname(PY)], env).stdout)
+    pruefe("Kaskade: unbekannter Rechner in der Mitte → Fehler", k[0] is False and "unbekannt" in json.dumps(k[1]), str(k))
+    r = ov("agent", "weiter", json.dumps({"rechner": "server;rm", "befehl": "status"}))
+    pruefe("weiter: ungültiger Rechnername abgelehnt", r.returncode != 0 and "ungültig" in r.stdout, r.stdout)
+    r = ov("agent", "weiter", json.dumps({"rechner": "server", "befehl": "weiter"}))
+    pruefe("weiter: kein Befehl 'weiter' verschachtelbar", r.returncode != 0 and "nicht erlaubt" in r.stdout, r.stdout)
+    d = json.loads(ov("agent", "rechner", "{}").stdout)
+    pruefe("rechner: nur Name + Beschreibung, keine SSH-Ziele", d.get("ok") and "user@example" not in json.dumps(d) and any(x["name"] == "arbeitsplatz" for x in d["rechner"]), str(d))
+    r = mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "rechner_status", "arguments": {"name": "arbeitsplatz/arbeitsplatz"}}})
+    pruefe("MCP: Kaskade über name='arbeitsplatz/arbeitsplatz'", "revision" in r.stdout and '"isError": false' in r.stdout, r.stdout[:300])
+    r = mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "plugin_liste", "arguments": {"name": "arbeitsplatz"}}})
+    pruefe("MCP plugin_liste über (Fake-)SSH", "overlord" in r.stdout and "katalog" in r.stdout, r.stdout[:300])
     r = mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
              "params": {"name": "rechner_liste", "arguments": {}}})
     pruefe("MCP rechner_liste liefert Konfig", "arbeitsplatz" in r.stdout, r.stdout)

@@ -649,6 +649,15 @@ ungültiges JSON werden abgelehnt.
 (ohne `name` = alle parallel), `sitzungen`, `starten`, `senden`, `lesen`, `stoppen`,
 `aktualisieren`.
 
+**Plugins der Gegenstelle** (für KI-Agenten, per MCP vom Master): `plugin_liste` (name, titel, ort, an, quelle+commit,
+dazu `katalog` = Kurznamen), `plugin_schalten` (an/aus, dauerhaft), `plugin_aktualisieren` (git pull mit Vertragsprüfung),
+`plugin_installieren` (**nur Kurznamen aus dem festen Katalog**, keine freien URLs). Fernbefehle: `plugins`, `plugin_schalten`,
+`plugin_update`, `plugin_installieren`. Code ändernde Aktionen vorher vom Menschen bestätigen lassen.
+
+**Kaskade** (Overlord über Overlord, bis 4 Stufen): `name` darf ein Pfad sein, z. B. `mitte/ziel`. Die mittlere Instanz reicht den Befehl
+mit `weiter` an ihren eigenen Rechner weiter; `rechner_unter` zeigt, was unter einem Rechner hängt (nur Namen, nie SSH-Ziele).
+Es gilt immer dieselbe feste Befehlsliste — die obere Instanz bekommt über die Kaskade keine zusätzlichen Rechte.
+
 **Sicherheit:** nur Schlüsselanmeldung (BatchMode, `StrictHostKeyChecking=yes`, kein Passwort in
 Befehl/Log), eigener Schlüssel je Rechner, feste Befehlsmenge auf der Gegenstelle (Allowlist
 `status`, `sessions`, `spawn`, `send`, `lesen`, `stop`, `update` — nichts anderes wird ausgeführt),

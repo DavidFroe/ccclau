@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """overlord_mcp.py — MCP-Server (stdio): clau-Systeme auf anderen Rechnern per SSH steuern.
 Dünner Aufsatz auf overlord.py (Rechnerliste, Schlüssel, SSH, Gegenstelle).
-Werkzeuge: rechner_liste, rechner_status, sitzungen, starten, senden, lesen, stoppen, aktualisieren.
+Werkzeuge: rechner_liste, rechner_status, sitzungen, starten, senden, lesen, stoppen, aktualisieren,
+plugin_liste, plugin_schalten, plugin_aktualisieren, plugin_installieren (Plugins der Gegenstelle).
+Kaskade: name darf "mitte/ziel" sein (Overlord über Overlord, bis 4 Stufen, gleiche feste Befehlsliste).
 Mehrere Rechner parallel abfragen (Zeitlimit je Rechner). Zerstörende Aktionen (stoppen,
 aktualisieren) meldet das Tool, die Bestätigung des Menschen erfolgt in der Overlord-Sitzung."""
 import json
@@ -16,6 +18,8 @@ STR = {"type": "string"}
 INT = {"type": "integer"}
 TOOLS = [
     ("rechner_liste", "Alle konfigurierten Rechner (Name, SSH-Ziel, Beschreibung).", {}, []),
+    ("rechner_unter", "Rechner, die unter einem Rechner hängen (wenn dort auch ein Overlord läuft). Kaskade: danach jedes Werkzeug mit name='mitte/ziel' (bis 4 Stufen) benutzen.",
+     {"name": STR}, ["name"]),
     ("rechner_status", "Status eines Rechners (clau-Version, Revision, tmux, Sessions). Ohne name: alle parallel (Zeitlimit je Rechner).",
      {"name": STR}, []),
     ("sitzungen", "Liste der clau-tmux-Sitzungen auf einem Rechner (Name + Ordner).", {"name": STR}, ["name"]),
@@ -29,9 +33,18 @@ TOOLS = [
      {"name": STR, "sitzung": STR}, ["name", "sitzung"]),
     ("aktualisieren", "clau auf einem Rechner aktualisieren (git pull, ZERSTÖREND — vorher bestätigen).",
      {"name": STR}, ["name"]),
+    ("plugin_liste", "Plugins auf einem Rechner: name, titel, ort (eingebaut/benutzer), an (true/false), quelle+commit bei Git-Plugins; dazu 'katalog' = Kurznamen, die plugin_installieren kennt. Erst das aufrufen, dann schalten.",
+     {"name": STR}, ["name"]),
+    ("plugin_schalten", "Plugin auf einem Rechner dauerhaft an- oder ausschalten (an=true/false). Gilt für neu gestartete clau-Sitzungen dort. Zum Prüfen danach plugin_liste.",
+     {"name": STR, "plugin": STR, "an": {"type": "boolean"}}, ["name", "plugin", "an"]),
+    ("plugin_aktualisieren", "Git-Plugins auf einem Rechner aktualisieren (git pull --ff-only mit Vertragsprüfung; bei Fehler wird zurückgesetzt). Ohne plugin: alle. ÄNDERT Code dort – vorher vom Menschen bestätigen lassen.",
+     {"name": STR, "plugin": STR}, ["name"]),
+    ("plugin_installieren", "Plugin aus dem festen Katalog (Kurzname, siehe plugin_liste → katalog) auf einem Rechner installieren. Keine freien URLs. INSTALLIERT Code dort – vorher vom Menschen bestätigen lassen.",
+     {"name": STR, "plugin": STR}, ["name", "plugin"]),
 ]
 
-ZEITLIMITE = {"status": 10, "sessions": 10, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150}
+ZEITLIMITE = {"status": 10, "sessions": 10, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
+             "rechner": 15, "weiter": 30, "plugins": 20, "plugin_schalten": 20, "plugin_update": 200, "plugin_installieren": 320}
 
 
 def _ein(name, befehl, args):
@@ -43,6 +56,8 @@ def run(name, a):
     if name == "rechner_liste":
         d = overlord.load()
         return json.dumps(d, ensure_ascii=False, indent=1), False
+    if name == "rechner_unter":
+        return _ein(a["name"], "rechner", {})
     if name == "rechner_status":
         if a.get("name"):
             return _ein(a["name"], "status", {})
@@ -61,6 +76,14 @@ def run(name, a):
         return _ein(a["name"], "stop", {"sitzung": a["sitzung"]})
     if name == "aktualisieren":
         return _ein(a["name"], "update", {})
+    if name == "plugin_liste":
+        return _ein(a["name"], "plugins", {})
+    if name == "plugin_schalten":
+        return _ein(a["name"], "plugin_schalten", {"plugin": a["plugin"], "an": a["an"]})
+    if name == "plugin_aktualisieren":
+        return _ein(a["name"], "plugin_update", {"plugin": a["plugin"]} if a.get("plugin") else {})
+    if name == "plugin_installieren":
+        return _ein(a["name"], "plugin_installieren", {"plugin": a["plugin"]})
     return f"Unbekanntes Werkzeug: {name}", True
 
 

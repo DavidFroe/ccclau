@@ -48,7 +48,8 @@ def clau_bin():
     return os.environ.get("CLAU_BIN") or os.path.join(ROOT, "clau.sh")
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
-AGENT_BEFEHLE = ("status", "sessions", "panel", "spawn", "send", "lesen", "stop", "update")
+AGENT_BEFEHLE = ("status", "sessions", "panel", "spawn", "send", "lesen", "stop", "update",
+                 "plugins", "plugin_schalten", "plugin_update", "plugin_installieren", "rechner", "weiter")
 # Zerstörende Aktionen: der Overlord verlangt vor dem Aufruf eine Bestätigung des Menschen.
 ZERSTOEREND = ("stop", "update")
 
@@ -117,9 +118,25 @@ def remote_cmd(entry, befehl, args_json):
     """Befehl für die Gegenstelle. befehl kommt aus der Allowlist, JSON wird gequotet."""
     return f"{shlex.quote(entry.get('clau') or 'clau')} --overlord-agent {befehl} {shlex.quote(args_json)}"
 
-def run_remote(name, befehl, args=None, timeout=15):
+MAX_TIEFE = 4   # höchstens so viele Overlord-Stufen hintereinander (Schutz vor Schleifen)
+
+def run_remote(name, befehl, args=None, timeout=15, _tiefe=0):
     """Führt `clau --overlord-agent <befehl>` per SSH auf dem Zielrechner aus.
+    name darf ein Pfad "mitte/ziel" sein (Kaskade): die mittlere Instanz reicht den Befehl an ihren Rechner weiter.
     Liefert (ok, obj) — obj ist das geparste JSON oder ein Fehler-Objekt."""
+    if "/" in name:
+        erst, rest = name.split("/", 1)
+        if _tiefe >= MAX_TIEFE:
+            return False, {"ok": False, "fehler": f"Kaskade zu tief (höchstens {MAX_TIEFE} Stufen)"}
+        ok, obj = run_remote(erst, "weiter", {"rechner": rest, "befehl": befehl, "args": args or {},
+                                              "tiefe": _tiefe + 1, "timeout": timeout},
+                             timeout=timeout + 10, _tiefe=_tiefe)
+        if not ok:
+            return False, obj
+        inner = obj.get("ergebnis")
+        if not isinstance(inner, dict):
+            return False, {"ok": False, "fehler": "Zwischenstufe lieferte kein Ergebnis"}
+        return inner.get("ok", True), inner
     d = load()
     if name not in d:
         return False, {"ok": False, "fehler": f"Rechner unbekannt: {name}"}
@@ -323,9 +340,99 @@ def agent_update(_a):
     return {"ok": p.returncode == 0, "exit": p.returncode,
             "out": (p.stdout or p.stderr).strip()[:400], "revision": _clau_revision()}
 
+# ── Plugins auf der Gegenstelle (für KI-Agenten: kleine, feste, JSON-Antworten) ────
+
+def _plugins_modul():
+    """plugins.py der Gegenstelle laden (liest dieselben Ordner/Einstellungen wie clau selbst)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("clau_plugins_remote", os.path.join(ROOT, "plugins.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+def _plugin_name(a, m, key="plugin", pflicht=True):
+    n = str(a.get(key) or "")
+    if not n:
+        return None, ({"ok": False, "fehler": f"{key} fehlt"} if pflicht else None)
+    if not m.NAME_RE.match(n):
+        return None, {"ok": False, "fehler": "Pluginname ungültig"}
+    return n, None
+
+def agent_plugins(_a):
+    m = _plugins_modul()
+    out = []
+    for p in m.finden():
+        e = {"name": p["name"], "titel": p.get("titel", ""), "ort": p.get("ort", ""),
+             "an": m.aktiv(p["name"]) == "1", "schalter": p.get("schalter", "")}
+        if p.get("repo"):
+            e["quelle"] = m._git_origin(p["ordner"]) or "(lokal)"
+            e["commit"] = (m._git_head(p["ordner"]) or "")[:8]
+        out.append(e)
+    return {"ok": True, "plugins": out, "katalog": sorted(m.KATALOG)}
+
+def agent_plugin_schalten(a):
+    m = _plugins_modul()
+    n, fehler = _plugin_name(a, m)
+    if fehler:
+        return fehler
+    if not any(p["name"] == n for p in m.finden()):
+        return {"ok": False, "fehler": f"Plugin nicht installiert: {n}"}
+    if not isinstance(a.get("an"), bool):
+        return {"ok": False, "fehler": "an muss true oder false sein"}
+    m.setze_aktiv(n, "1" if a["an"] else "0")
+    return {"ok": True, "plugin": n, "an": a["an"], "hinweis": "gilt für neu gestartete clau-Sitzungen"}
+
+def _plugins_py(*args, timeout=300):
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "plugins.py"), *args], capture_output=True,
+                       text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    return {"ok": p.returncode == 0, "exit": p.returncode, "out": (p.stdout + p.stderr).strip()[-600:]}
+
+def agent_plugin_update(a):
+    m = _plugins_modul()
+    n, fehler = _plugin_name(a, m, pflicht=False)
+    if fehler:
+        return fehler
+    return _plugins_py("update", *([n] if n else []))
+
+def agent_plugin_installieren(a):
+    """Nur Kurznamen aus dem festen Katalog – nie eine frei wählbare URL (kein Fremdcode aus der Ferne)."""
+    m = _plugins_modul()
+    n, fehler = _plugin_name(a, m)
+    if fehler:
+        return fehler
+    if n not in m.KATALOG:
+        return {"ok": False, "fehler": f"nicht im Katalog: {n}", "katalog": sorted(m.KATALOG)}
+    return _plugins_py("add", n, "--yes")
+
+def agent_rechner(_a):
+    """Welche Rechner stehen unter dieser Instanz? (nur Namen + Beschreibung, nie SSH-Ziele)"""
+    d = load()
+    return {"ok": True, "rechner": [{"name": n, "beschreibung": e.get("beschreibung", "")} for n, e in sorted(d.items())]}
+
+def agent_weiter(a):
+    """Kaskade: Befehl an einen Rechner (oder Pfad mitte/ziel) dieser Instanz weiterreichen. Dieselbe feste Befehlsliste."""
+    ziel = str(a.get("rechner") or "")
+    befehl = str(a.get("befehl") or "")
+    try:
+        tiefe = int(a.get("tiefe") or 0)
+        zeit = max(5, min(int(a.get("timeout") or 15), 300))
+    except (TypeError, ValueError):
+        return {"ok": False, "fehler": "tiefe/timeout ungültig"}
+    if not ziel or not all(_valid_name(t) for t in ziel.split("/")):
+        return {"ok": False, "fehler": "rechner ungültig"}
+    if befehl not in AGENT_BEFEHLE or befehl == "weiter":
+        return {"ok": False, "fehler": f"Befehl nicht erlaubt: {befehl}"}
+    if tiefe > MAX_TIEFE:
+        return {"ok": False, "fehler": f"Kaskade zu tief (höchstens {MAX_TIEFE} Stufen)"}
+    args = a.get("args") if isinstance(a.get("args"), dict) else {}
+    ok, obj = run_remote(ziel, befehl, args, timeout=zeit, _tiefe=tiefe)
+    return {"ok": True, "ergebnis": obj, "ziel_ok": bool(ok)}
+
 AGENT_DISPATCH = {
     "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "spawn": agent_spawn,
     "send": agent_send, "lesen": agent_lesen, "stop": agent_stop, "update": agent_update,
+    "plugins": agent_plugins, "plugin_schalten": agent_plugin_schalten, "plugin_update": agent_plugin_update,
+    "plugin_installieren": agent_plugin_installieren, "rechner": agent_rechner, "weiter": agent_weiter,
 }
 
 def cmd_agent(befehl, args_json):
