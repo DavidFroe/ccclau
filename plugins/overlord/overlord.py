@@ -50,7 +50,7 @@ def clau_bin():
     return os.environ.get("CLAU_BIN") or os.path.join(ROOT, "clau.sh")
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
-AGENT_BEFEHLE = ("status", "sessions", "panel", "verlauf", "beenden", "spawn", "send", "lesen", "stop", "update",
+AGENT_BEFEHLE = ("status", "sessions", "panel", "verlauf", "beenden", "verlaeufe", "presets", "endpunkte", "spawn", "send", "lesen", "stop", "update",
                  "plugins", "plugin_schalten", "plugin_update", "plugin_installieren", "rechner", "weiter")
 # Zerstörende Aktionen: der Overlord verlangt vor dem Aufruf eine Bestätigung des Menschen.
 ZERSTOEREND = ("stop", "update", "beenden")
@@ -381,8 +381,70 @@ def agent_beenden(a):
             "hinweis": "SIGTERM gesendet, Prozess lebt noch; mit hart=true erzwingen (nach Bestätigung)"}
 
 
+def agent_verlaeufe(a):
+    """Nur lesend: gespeicherte Claude-Code-Sitzungen je Projektordner, jüngste zuerst (mit Hinweis auf Weggelassenes)."""
+    sys.path.insert(0, ROOT)
+    import clau_proz
+    n = max(1, min(200, int(a.get("anzahl") or 30)))
+    wurzel = os.path.join(clau_proz.CLAUDE_DIR, "projects")
+    alle = []
+    try:
+        for proj in os.listdir(wurzel):
+            d = os.path.join(wurzel, proj)
+            if not os.path.isdir(d):
+                continue
+            for f in os.listdir(d):
+                if f.endswith(".jsonl"):
+                    try:
+                        st = os.stat(os.path.join(d, f))
+                    except OSError:
+                        continue
+                    alle.append((st.st_mtime, proj, f[:-6], st.st_size))
+    except OSError:
+        return {"ok": True, "gesamt": 0, "sitzungen": [], "projekte": {}}
+    alle.sort(reverse=True)
+    je = {}
+    for _t, proj, _i, _g in alle:
+        je[proj] = je.get(proj, 0) + 1
+    return {"ok": True, "gesamt": len(alle), "gezeigt": min(n, len(alle)), "weggelassen": max(0, len(alle) - n),
+            "projekte": je,
+            "sitzungen": [{"projekt": proj, "id": i[:8], "mb": round(g / 1048576, 1),
+                           "geaendert": datetime.fromtimestamp(t).isoformat(timespec="minutes")} for t, proj, i, g in alle[:n]]}
+
+
+def agent_presets(_a):
+    """Nur lesend: Subagenten-Presets dieses Rechners (ohne Prompt-Text)."""
+    sys.path.insert(0, ROOT)
+    import rollen
+    return {"ok": True, "presets": [{k: x.get(k, "") for k in ("name", "harness", "modell", "effort", "info")}
+                                    for x in rollen.presets()],
+            "hinweis": "starten mit preset=NAME geht nur für harness=claude (--spawn startet nur Claude Code)"}
+
+
+def agent_endpunkte(_a):
+    """Nur lesend: Endpunkte/Anbieter und ob sie eingerichtet sind (nie Schlüssel)."""
+    p = subprocess.run([sys.executable, os.path.join(ROOT, "endpunkte.py"), "liste"], capture_output=True, text=True, timeout=20)
+    out = []
+    for z in p.stdout.splitlines():
+        t = z.split("\t")
+        if len(t) >= 3:
+            out.append({"id": t[0], "name": t[1], "status": t[2], "hinweis": t[3] if len(t) > 3 else ""})
+    return {"ok": p.returncode == 0, "endpunkte": out}
+
+
 def agent_spawn(a):
     auftrag = str(a.get("auftrag") or "").strip()
+    if a.get("preset"):
+        sys.path.insert(0, ROOT)
+        import rollen
+        pr = rollen.preset(str(a["preset"]))
+        if not pr:
+            return {"ok": False, "fehler": f"Preset unbekannt: {a['preset']} (siehe presets)"}
+        if (pr.get("harness") or "claude") != "claude":
+            return {"ok": False, "fehler": f"Preset {pr['name']} nutzt harness={pr.get('harness')}; --spawn startet nur Claude Code"}
+        a = dict(a, modell=a.get("modell") or pr.get("modell"), effort=a.get("effort") or pr.get("effort"))
+        if pr.get("prompt") and auftrag:
+            auftrag = str(pr["prompt"]).strip() + "\n\n" + auftrag
     ordner = os.path.abspath(os.path.expanduser(str(a.get("ordner") or os.getcwd())))
     if not auftrag:
         return {"ok": False, "fehler": "auftrag fehlt"}
@@ -536,7 +598,7 @@ def agent_weiter(a):
     return {"ok": True, "ergebnis": obj, "ziel_ok": bool(ok)}
 
 AGENT_DISPATCH = {
-    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "verlauf": agent_verlauf, "beenden": agent_beenden, "spawn": agent_spawn,
+    "status": agent_status, "sessions": agent_sessions, "panel": agent_panel, "verlaeufe": agent_verlaeufe, "presets": agent_presets, "endpunkte": agent_endpunkte, "verlauf": agent_verlauf, "beenden": agent_beenden, "spawn": agent_spawn,
     "send": agent_send, "lesen": agent_lesen, "stop": agent_stop, "update": agent_update,
     "plugins": agent_plugins, "plugin_schalten": agent_plugin_schalten, "plugin_update": agent_plugin_update,
     "plugin_installieren": agent_plugin_installieren, "rechner": agent_rechner, "weiter": agent_weiter,
@@ -673,8 +735,12 @@ def cmd_hint():
                           (" — " + e["beschreibung"] if e.get("beschreibung") else "")))
         rechner = "\n".join(zeilen)
     return (
+        "Rolle: Du bist der MASTER eines Agenten-Frameworks. Du arbeitest nicht selbst auf den Rechnern, sondern verteilst Aufträge, "
+        "überwachst die Sitzungen und sammelst die Ergebnisse; die Arbeiter sind die clau-Sitzungen auf den angemeldeten Rechnern.\n"
+        "Reihenfolge: ZUERST die Overlord-Werkzeuge nehmen. Direktes SSH nur, wenn kein Werkzeug passt – dann vorher ankündigen, "
+        "nur lesen, und nie Schlüssel oder Zugangsdaten ausgeben.\n"
         "Du bist der Overlord (Server): du steuerst mehrere clau-Systeme auf anderen Rechnern "
-        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, verlauf, beenden_pid, sitzungen, starten, "
+        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, verlauf, verlaeufe, presets, endpunkte, beenden_pid, sitzungen, starten (auch mit preset), "
         "senden, lesen, stoppen, aktualisieren, plugin_liste, plugin_schalten, plugin_aktualisieren, "
         "plugin_installieren). Verbindung nur per SSH mit Schlüssel; ein Rechnername darf ein Pfad sein "
         "(mitte/ziel), wenn dort wieder ein Overlord läuft.\n"

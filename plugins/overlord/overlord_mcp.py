@@ -30,10 +30,14 @@ TOOLS = [
     ("panel", "Alles, was 'clau --panel' auf dem Rechner zeigt, nur lesend: clau-Sitzungen, Läufe OHNE tmux (Terminal/Headless, mit Modell und Ordner) und Systemlast. Zuerst dieses Werkzeug nehmen, wenn gefragt wird, was auf einem Rechner läuft.", {"name": STR}, []),
     ("verlauf", "Letzte Nachrichten einer clau-Sitzung OHNE tmux (Terminal/Headless) lesen; pid aus 'panel' (ohne_tmux). Nur lesend.",
      {"name": STR, "pid": INT, "zeilen": INT}, ["name", "pid"]),
+    ("verlaeufe", "Gespeicherte Claude-Code-Sitzungen eines Rechners je Projekt (jüngste zuerst; sagt, wie viele weggelassen sind). Nur lesend.",
+     {"name": STR, "anzahl": INT}, ["name"]),
+    ("presets", "Subagenten-Presets eines Rechners (Name, Harness, Modell, Effort). Nur lesend.", {"name": STR}, ["name"]),
+    ("endpunkte", "Endpunkte/Anbieter eines Rechners und ob sie eingerichtet sind (nie Schlüssel). Nur lesend.", {"name": STR}, ["name"]),
     ("beenden_pid", "Einen clau-Lauf OHNE tmux beenden (nur PIDs aus 'panel'; SIGTERM, hart=true erzwingt). ZERSTÖREND — vorher vom Menschen bestätigen; ungespeicherte Arbeit der Sitzung kann verloren gehen.",
      {"name": STR, "pid": INT, "hart": STR}, ["name", "pid"]),
     ("starten", "Neuen clau-Auftrag auf einem Rechner starten (tmux-Subagent). Gibt Session-ID zurück.",
-     {"name": STR, "auftrag": STR, "modell": STR, "effort": STR, "ordner": STR}, ["name", "auftrag"]),
+     {"name": STR, "auftrag": STR, "modell": STR, "effort": STR, "ordner": STR, "preset": STR}, ["name", "auftrag"]),
     ("senden", "Text an eine laufende Sitzung auf einem Rechner senden.",
      {"name": STR, "sitzung": STR, "text": STR}, ["name", "sitzung", "text"]),
     ("lesen", "Letzte Zeilen einer Sitzung auf einem Rechner lesen.",
@@ -55,7 +59,7 @@ TOOLS = [
 if os.environ.get("CLAU_LEUCHTFEUER_ALT") != "1":     # erste Fassung (Leuchtfeuer/Einmal-Passwort) vorerst aus
     TOOLS = [t for t in TOOLS if t[0] not in ("rechner_suchen", "rechner_koppeln")]
 
-ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "verlauf": 20, "beenden": 15, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
+ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "verlauf": 20, "verlaeufe": 20, "presets": 15, "endpunkte": 25, "beenden": 15, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
              "rechner": 15, "weiter": 30, "plugins": 20, "plugin_schalten": 20, "plugin_update": 200, "plugin_installieren": 320}
 
 
@@ -93,7 +97,7 @@ def run(name, a):
             return _ein(a["name"], "panel", {})
         return json.dumps(overlord.panel_parallel(timeout=20), ensure_ascii=False, indent=1), False
     if name == "starten":
-        args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "name") if a.get(k)}
+        args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "name", "preset") if a.get(k)}
         return _ein(a["name"], "spawn", args)
     if name == "senden":
         return _ein(a["name"], "send", {"sitzung": a["sitzung"], "text": a["text"]})
@@ -101,6 +105,12 @@ def run(name, a):
         return _ein(a["name"], "lesen", {"sitzung": a["sitzung"], "zeilen": int(a.get("zeilen") or 50)})
     if name == "verlauf":
         return _ein(a["name"], "verlauf", {"pid": int(a["pid"]), "zeilen": int(a.get("zeilen") or 12)})
+    if name == "verlaeufe":
+        return _ein(a["name"], "verlaeufe", {"anzahl": int(a.get("anzahl") or 30)})
+    if name == "presets":
+        return _ein(a["name"], "presets", {})
+    if name == "endpunkte":
+        return _ein(a["name"], "endpunkte", {})
     if name == "beenden_pid":
         return _ein(a["name"], "beenden", {"pid": int(a["pid"]), "hart": a.get("hart") or ""})
     if name == "stoppen":
