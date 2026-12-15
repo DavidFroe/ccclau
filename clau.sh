@@ -838,11 +838,28 @@ _owl_cc_context_env() {
   fi
 }
 
+# Windows-Python bringt requests nicht mit; der owl_proxy braucht es. Am Terminal anbieten, sonst nur der Hinweis.
+_requests_sicherstellen() {
+  _is_windows || return 0
+  python3 -c 'import requests' >/dev/null 2>&1 && return 0
+  local _ja="n"
+  echo "Für owl-Modelle fehlt das Python-Paket requests." >&2
+  if [[ -t 0 ]]; then
+    printf "Jetzt installieren (python3 -m pip install --user requests)? [J/n]: " >&2
+    read -r _ja || _ja="n"; _ja="${_ja:-j}"
+  fi
+  if [[ "${_ja,,}" == j* || "${_ja,,}" == y* ]]; then
+    python3 -m pip install --user requests >&2 || true
+  fi
+  if ! python3 -c 'import requests' >/dev/null 2>&1; then
+    echo "Bitte von Hand installieren:  python3 -m pip install --user requests" >&2; return 1
+  fi
+  return 0
+}
+
 _start_owl_proxy() {
   local owl_id="$1"
-  if _is_windows && ! python3 -c 'import requests' >/dev/null 2>&1; then
-    echo "Für owl-Modelle fehlt das Python-Paket requests:  python3 -m pip install --user requests" >&2; return 1
-  fi
+  _requests_sicherstellen || return 1
   local port
   port="$(_free_port)"
   mkdir -p "$OWL_PROXY_LOG_DIR" 2>/dev/null || true
