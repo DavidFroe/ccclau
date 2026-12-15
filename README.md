@@ -295,8 +295,8 @@ gemerkt: beim nächsten Mal reicht Enter, `-` startet ohne. Eine laufende tmux-S
 | 1-4 | Claude Code + Claude-Abo | haiku (4.5) / sonnet (5.5) / opus (5.5) / fable (5) |
 | 9 (Standard, Enter) | gewählte Harness + owlAPI | Universal `owl:222` (ab 96k, lädt nie um) |
 | 5 | Harness + owlAPI | Turbo 27B `owl:122` (97k) |
-| 6 | Harness + owlAPI | Flash-Next `owl:121`, 2 Sessions à 97k, MTP |
-| 7 | Harness + owlAPI | Flash-Next `owl:126`, 261k, 1 Session, ohne MTP |
+| 6 | Harness + owlAPI | Qwen4 35B-A3B `owl:129`, 3 Sessions à 97k (Standard für Subagenten) |
+| 7 | Harness + owlAPI | Qwen4 35B-A3B `owl:142`, 256k, 1 Session, MTP, keine Bilder |
 | a | Harness + owlAPI | Flash-Next `owl:139`, 97k, 1 Session, MTP |
 | b | Harness + owlAPI | Qwen3.8-35B-A3B `owl:129` (32k, 3 Slots, Tools+Vision, ~110 Tok/s) |
 | 8 | Harness + owlAPI | Coder `owl:137` (97k) |
@@ -376,7 +376,7 @@ Je weniger Tools und MCP-Server aktiv sind, desto kürzer der Prompt und desto s
 **pi als Subagent** (`CLAU_PI_SUB=1`, Standard aus; Hauptmenü `x` → MCP-Server → `6`): Claude Code und nano bekommen die Tools
 `pi_agent_starten`, `pi_agent_abwarten` und `pi_agent_status` (MCP-Server `pi_sub_mcp.py`). Der Hauptagent gibt abgegrenzte Teilaufgaben ab, jede
 läuft als eigener schlanker `pi -p`-Prozess (~1,7k statt ~36k Token Prompt) im Projektordner; mit `nur_lesen` darf der Subagent nichts ändern.
-Einstellbar: `CLAU_PI_SUB_MODEL` (Standard `owl:121`, auch `owl:d<ID>` für Direkt-Modelle; im Menü `m`) und `CLAU_PI_SUB_MAX` (gleichzeitige
+Einstellbar: `CLAU_PI_SUB_MODEL` (Standard `owl:129`, auch `owl:d<ID>` für Direkt-Modelle; im Menü `m`) und `CLAU_PI_SUB_MAX` (gleichzeitige
 Subagenten pro Hauptagent, Standard 3, `0` = keine Subagenten; im Menü `n`) – weitere Aufträge warten in der Schlange. Läuft unabhängig vom Team-Modus; braucht pi
 (`CLAU_PI_INSTALL=1 clau --install`). Berichte stehen auch unter `~/.cache/clau/pi-sub/`.
 
@@ -489,7 +489,7 @@ Ein Teamleiter (Claude Code) zerlegt Aufgaben und verteilt sie an Subagenten. Zw
 
 | Set | Teamleiter | Subagenten |
 |---|---|---|
-| `lokal` (Standard) | owl:120 (Claude Code über owl_proxy) | owl:121 als pi-Prozesse |
+| `lokal` (Standard) | owl:129 (Claude Code über owl_proxy) | owl:129 als pi-Prozesse |
 | `claude` | Opus (Claude-Abo) | Sonnet als Claude-Code-Agenten |
 
 ```bash
@@ -504,14 +504,14 @@ beim Set `lokal`; die anderen verteilen bis `CLAU_TEAM_MAX_AGENTS`.
 
 ### Set `lokal` im Detail
 
-Ein kleines Frontend-Modell (Teamleiter, Default `owl:120` = Qwen 27B) zerlegt Aufgaben
-und verteilt sie an Ausführer-Subagenten auf dem großen Modell (Default `owl:121` =
+Ein kleines Frontend-Modell (Teamleiter, Default `owl:129` = Qwen4 35B-A3B) zerlegt Aufgaben
+und verteilt sie an Ausführer-Subagenten auf dem großen Modell (Default `owl:129` =
 Qwen3.8-Flash-Next 176B). Wie viel parallel läuft, richtet sich nach den freien Slots des 176B.
 
 ```bash
 CLAU_TEAM="1"                 # in .clau.conf oder als Umgebungsvariable
-CLAU_TEAM_LEAD_MODEL="120"    # Teamleiter
-CLAU_TEAM_EXEC_MODEL="121"    # Ausführer (Agenten mit model: sonnet)
+CLAU_TEAM_LEAD_MODEL="129"    # Teamleiter
+CLAU_TEAM_EXEC_MODEL="129"    # Ausführer (Agenten mit model: sonnet)
 CLAU_TEAM_MAX_AGENTS="5"      # max. parallele Ausführer bei 3 freien Slots
 CLAU_TEAM_SLOTS_121="3"       # max. gleichzeitige Anfragen an 121, der Rest wartet im Proxy
 CLAU_TEAM_STATUS_URL="http://127.0.0.1:8293/slots"   # Slot-Status (Flash-Tor)

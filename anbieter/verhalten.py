@@ -39,7 +39,7 @@ STANDARD = {
 }
 
 # Lokale Qwen-Modelle hinter QuiteQue (bisher QWEN_LOKAL im owl_proxy)
-QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139", "141"}
+QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139", "141", "142"}
 QWEN_REGEL = {"temp_min": 0.6, "denken_aus": True}
 
 _ZAHL = {"timeout": int, "stream_idle": int, "heartbeat": float, "stream_retries": int,

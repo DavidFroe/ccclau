@@ -43,8 +43,8 @@ import time
 
 PI_BIN = os.environ.get("CLAU_PI_BIN", "pi")
 TEAM_DIR = os.environ.get("CLAU_TEAM_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "team"))
-EXEC_MODEL = os.environ.get("CLAU_TEAM_EXEC_MODEL", "121")
-LEAD_MODEL = os.environ.get("CLAU_TEAM_LEAD_MODEL", "120")
+EXEC_MODEL = os.environ.get("CLAU_TEAM_EXEC_MODEL", "129")
+LEAD_MODEL = os.environ.get("CLAU_TEAM_LEAD_MODEL", "129")
 PROVIDER = os.environ.get("CLAU_TEAM_PI_PROVIDER", "owl")  # owl
 TIMEOUT = int(os.environ.get("CLAU_TEAM_PI_TIMEOUT", "1800") or 1800)
 LOG_DIR = os.environ.get("CLAU_TEAM_LOG_DIR",

@@ -28,7 +28,7 @@ import urllib.error
 import urllib.request
 
 STATUS_URL = os.environ.get("CLAU_TEAM_STATUS_URL", "http://127.0.0.1:8293/slots")
-EXEC_MODEL = os.environ.get("CLAU_TEAM_EXEC_MODEL", "121")
+EXEC_MODEL = os.environ.get("CLAU_TEAM_EXEC_MODEL", "129")
 TIMEOUT = float(os.environ.get("CLAU_TEAM_STATUS_TIMEOUT", "3"))
 try:
     MAX_AGENTS = max(1, int(os.environ.get("CLAU_TEAM_MAX_AGENTS", "5")))

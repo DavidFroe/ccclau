@@ -66,7 +66,7 @@ def _dump_debug_payload(payload):
 # fast-greedy Dekodieren fuehrt bei Denkmodellen zu Endlosschleifen; empfohlen sind 0.6.
 # 2026-10-18 gesehen: temperature 0.1 ohne max_tokens -> 63.399 Token Schleife auf dem 27B.
 # Claude Code schickt selbst KEINE Temperatur, bisher setzte der Proxy dann 0.3.
-QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139", "141"}
+QWEN_LOKAL = {"120", "121", "122", "126", "129", "137", "139", "141", "142"}
 QWEN_TEMP_MIN = float(os.environ.get("OWL_QWEN_TEMP_MIN", "0.6"))
 
 
@@ -105,7 +105,7 @@ if os.environ.get("CLAU_GATEWAY") == "1":
     OWL_BASE = f"http://127.0.0.1:{os.environ.get('CLAU_GATEWAY_PORT', '7377')}/v1"
 else:
     OWL_BASE = os.environ.get("OWL_BASE_URL") or (clau_conf.qq_url() + "/v1")
-OWL_MODEL = os.environ.get("OWL_MODEL", "120")
+OWL_MODEL = os.environ.get("OWL_MODEL", "129")
 # Geduld bei Überlast/Serverneustart (429/503/502 "alle Kandidaten"/"Stream-Fehler"): Wartezeit 5, 10, 15 … max. 60 s je Versuch
 UEBERLAST_VERSUCHE = int(os.environ.get("OWL_UEBERLAST_RETRIES") or 10)      # ~6 min insgesamt
 STREAM_ABBRUCH_VERSUCHE = int(os.environ.get("OWL_STREAM_RETRIES") or 6)

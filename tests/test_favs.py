@@ -41,11 +41,11 @@ class Favs(unittest.TestCase):
 
     def test_menu_speichert_global(self):
         r = self.sh('load_config; _favs_menu; echo "jetzt=$CLAU_MODEL_FAVS"', "-350 351 382 399 513 120\n+282\n\n")
-        self.assertIn("jetzt=270 274 277 278 279 281 129 142 282", r.stdout)
+        self.assertIn("jetzt=270 274 277 278 279 281 141 137 129 142 282", r.stdout)
         with open(os.path.join(self.t, "config", "clau", "clau.conf")) as f:
-            self.assertIn('CLAU_MODEL_FAVS="270 274 277 278 279 281 129 142 282"', f.read())
+            self.assertIn('CLAU_MODEL_FAVS="270 274 277 278 279 281 141 137 129 142 282"', f.read())
         r = self.sh('load_config; echo "neu geladen=$CLAU_MODEL_FAVS"')     # neuer Start liest es wieder
-        self.assertIn("neu geladen=270 274 277 278 279 281 129 142 282", r.stdout)
+        self.assertIn("neu geladen=270 274 277 278 279 281 141 137 129 142 282", r.stdout)
 
     def test_alte_werkseinstellung_wird_ersetzt(self):
         with open(os.path.join(self.proj, ".clau.conf"), "w") as f:

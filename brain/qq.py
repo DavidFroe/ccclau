@@ -62,12 +62,12 @@ def chat(text, system="Du bist ein präziser Assistent.", model=None, timeout=No
          request_context="brain-compile", project="brain", user=None):
     """Eine Chat-Anfrage an QuiteQue. Liefert den Antworttext (String).
 
-    model: numerische QuiteQue-ID (z. B. "120"); Standard aus CLAU_BRAIN_MODEL.
+    model: numerische QuiteQue-ID (z. B. "129"); Standard aus CLAU_BRAIN_MODEL.
     timeout: Sekunden; Standard aus CLAU_BRAIN_TIMEOUT (300). Bei Timeout oder HTTP 5xx
     wird genau ein Wiederholungsversuch unternommen; danach klarer Fehler statt Absturz.
     """
     base = clau_conf.qq_url()
-    model = model or clau_conf.get("CLAU_BRAIN_MODEL", "120", "BRAIN_MODEL")
+    model = model or clau_conf.get("CLAU_BRAIN_MODEL", "129", "BRAIN_MODEL")
     if timeout is None:
         timeout = float(clau_conf.get("CLAU_BRAIN_TIMEOUT", "300", "BRAIN_TIMEOUT"))
     payload = {

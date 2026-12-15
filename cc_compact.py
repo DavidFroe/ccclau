@@ -3,11 +3,11 @@
 cc_compact.py — Custom Compact für ccclau.
 
 Liest die aktuelle claude-CLI Session, fasst sie chunked zusammen
-(Standard-Modell: owl:120 = PropellerA 97k), und schreibt eine neue
+(Standard-Modell: owl:129 = Qwen4 35B-A3B 97k), und schreibt eine neue
 Session-JSONL die mit `claude --resume <id>` fortgesetzt werden kann.
 
 Defaults:
-  - Summary-Modell:    owl:120 (PropellerA, lokal, schnell)
+  - Summary-Modell:    owl:129 (Qwen4 35B-A3B, lokal, schnell)
   - Chunk-Limit:       70_000 Tokens Input pro Chunk (97k - Reserve)
   - Output-Ziel:       68_000 Tokens (User-Wunsch)
   - User:              opencode (QuiteQue-User)
@@ -40,7 +40,7 @@ import clau_conf
 DEFAULTS = {
     "qq_url": clau_conf.qq_url(),
     "qq_user": "opencode",
-    "summary_model": "120",  # QuiteQue nutzt numerische IDs (nicht "owl:120")
+    "summary_model": "129",  # QuiteQue nutzt numerische IDs (nicht "owl:120")
     "chunk_input_tokens": 70_000,
     "target_output_tokens": 68_000,
     "min_chunk_tokens": 20_000,

@@ -37,10 +37,10 @@ CLAUDE_PRESETS = [
     ("4 · fable", "fable"),
 ]
 OWL_PRESETS = [
-    ("5 · owl:120 (PropellerA lokal)", "owl:120"),
-    ("6 · owl:121 (Qwen3.8-Flash 97k)", "owl:121"),
-    ("7 · owl:126 (Qwen3.8-Flash 262k)", "owl:126"),
-    ("8 · owl:129 (Qwen3.8-35B-A3B 32k)", "owl:129"),
+    ("5 · owl:137 (Kolibri Coder 97k)", "owl:137"),
+    ("c · owl:141 (Sabi Noema 27B 99k)", "owl:141"),
+    ("6 · owl:129 (Qwen4 35B-A3B 97k)", "owl:129"),
+    ("7 · owl:142 (Qwen4 35B-A3B 256k)", "owl:142"),
     ("0 · owl:free (Router gratis)", "owl:free"),
 ]
 QWEN_PRESETS = [

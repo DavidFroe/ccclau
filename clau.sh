@@ -263,7 +263,7 @@ CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS C
   CLAU_TMUX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
   CLAU_COMPACT_LLM CLAU_COMPACT_MODEL CLAU_COMPACT_MODE CLAU_PAPERLESS CLAU_TRACE CLAU_ESC CLAU_ESC_TARGET
   CLAU_MATLAB_SSH CLAU_MATLAB_PORT CLAU_MATLAB_KEY CLAU_MATLAB_LOG CLAU_MATLAB_SPICK CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
-CLAU_MODEL_FAVS_STANDARD="270 274 277 278 279 281 129 142 120 350 351 382 399 513"
+CLAU_MODEL_FAVS_STANDARD="270 274 277 278 279 281 141 137 129 142 350 351 382 399 513"
 declare -gA _GSNAP=()   # Stand der globalen Werte beim Laden: nur Geändertes wird später zurückgeschrieben
 
 # $1 = 1: was die Umgebung schon gesetzt hat, behält Vorrang (beim ersten Laden am Skriptanfang)
@@ -312,7 +312,8 @@ declare -gA OWL_CONTEXT_WINDOWS=(
   ["222"]="96000"   # Universal: irgendein geladenes Modell ab 96k, lädt nie um, Modell wechselt je nach Auslastung
   ["137"]="97000"   # Kolibri: Qwopus3.8 27B Coder-Flash, Tools+Reasoning, keine Vision (1 Session)
   ["141"]="99328"   # Sabi Noema: Qwen3.8 27B, unzensiert, Vision+Tools+Reasoning
-  ["129"]="32000"   # Qwen3.8-35B-A3B lokal (Such-Set, 3 Slots a 32k, Tools+Vision, ~110 tok/s)
+  ["129"]="97000"   # Qwen4 35B-A3B lokal (3 Slots a 97k, Tools, Text+Bild(CPU), Standard-Modell)
+  ["142"]="256000"  # Qwen4 35B-A3B 256K (1 Session, MTP, keine Bilder, Ladezeit bis 5 Min)
   ["317"]="1048000" # OpenRouter Owl Alpha (1M ctx, Agentic, FREE)
   ["350"]="1048000" # DeepSeek V4 Pro (1M ctx, Reasoning)
   ["351"]="1048000" # MiniMax M3 (1M ctx)
@@ -480,7 +481,8 @@ declare -gA TIMEOUT_PRESET_DEFAULT=(
   ["126"]="1800000"  # Flash-Next 261k (Einlesen bis ~6,5 Min) → 30 Min
   ["139"]="1800000"  # Flash-Next Q3_K_XL 97k MTP → 30 Min
   ["222"]="1800000"  # Universal (Tor wartet bis 15 Min auf freien Slot) → 30 Min
-  ["129"]="1800000"  # Qwen3.8-35B-A3B lokal (32k) → 30 Min
+  ["129"]="1800000"  # Qwen4 35B-A3B lokal (97k) → 30 Min
+  ["142"]="1800000"  # Qwen4 35B-A3B 256K → 30 Min
   ["317"]="3600000"  # OpenRouter Owl Alpha (1M ctx) → 60 Min
   ["350"]="3600000"  # DeepSeek V4 Pro (1M ctx) → 60 Min
   ["351"]="3600000"  # MiniMax M3 (1M ctx) → 60 Min
@@ -509,7 +511,8 @@ declare -gA TIMEOUT_PRESET_MAX=(
   ["126"]="3600000"
   ["139"]="3600000"
   ["222"]="3600000"
-  ["129"]="3600000"  # Qwen3.8-35B-A3B → 60 Min
+  ["129"]="3600000"  # Qwen4 35B-A3B → 60 Min
+  ["142"]="3600000"  # Qwen4 35B-A3B 256K → 60 Min
   ["317"]="10800000" # OpenRouter Owl Alpha → 180 Min
   ["350"]="10800000" # DeepSeek V4 Pro → 180 Min
   ["351"]="10800000" # MiniMax M3 → 180 Min
@@ -1850,7 +1853,7 @@ _paperless_token_file() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/clau/paperless
 # pi als Subagent (CLAU_PI_SUB=1): MCP-Server pi_sub, Modell und Parallelität aus CLAU_PI_SUB_MODEL / CLAU_PI_SUB_MAX.
 # Läuft für jede Engine mit MCP (Claude Code, nano), unabhängig vom Team-Modus.
 _pi_sub_model() {
-  local m="${CLAU_PI_SUB_MODEL:-owl:${CLAU_TEAM_EXEC_MODEL:-121}}"
+  local m="${CLAU_PI_SUB_MODEL:-owl:${CLAU_TEAM_EXEC_MODEL:-129}}"
   [[ "$m" == owl:* ]] || m="owl:$m"
   echo "$m"
 }
@@ -2101,7 +2104,7 @@ _owl_minimal_tool_args() {
 # (model: sonnet → CLAU_TEAM_EXEC_MODEL, 76B) über dasselbe owl_proxy. Der
 # Proxy routet nach dem angefragten Modellnamen "owl-<ID>".
 # Zwei Team-Sets (CLAU_TEAM_SET):
-#   lokal  : Teamleiter owl:122 (Claude Code über owl_proxy), Subagenten owl:121 als pi
+#   lokal  : Teamleiter owl:122 (Claude Code über owl_proxy), Subagenten owl:129 als pi
 #   claude : Teamleiter Opus, Subagenten Sonnet als Claude-Code-Agenten (Claude-Abo)
 # team_active = Team an UND Set lokal -- daran hängt der ganze owl-Pfad (Proxy-
 # Routing, Slot-Sperre, llm_status); die anderen Sets prüfen team_on + team_set.
@@ -2203,7 +2206,7 @@ _team_exec_slots() {
   local id; id="$(team_exec_model)"
   local var="CLAU_TEAM_SLOTS_${id//[^A-Za-z0-9_]/_}"
   local def=3
-  [[ "$id" == "126" || "$id" == "139" || "$id" == "141" ]] && def=1
+  [[ "$id" == "126" || "$id" == "139" ]] && def=1
   [[ "$id" == "121" ]] && def=2
   echo "${!var:-$def}"
 }
@@ -4066,7 +4069,8 @@ load_config() {
   # Unveränderte alte Standardlisten → neue Standardliste; selbst angepasste Listen bleiben.
   case " ${CLAU_MODEL_FAVS} " in
     " 120 350 351 41 42 46 382 399 45 513 "|" 270 274 278 120 350 351 382 399 513 "|\
-    " 270 274 278 279 120 350 351 382 399 513 "|" 270 274 277 278 279 281 120 350 351 382 399 513 ") CLAU_MODEL_FAVS="$CLAU_MODEL_FAVS_STANDARD" ;;
+    " 270 274 278 279 120 350 351 382 399 513 "|" 270 274 277 278 279 281 120 350 351 382 399 513 "|" 270 274 277 278 279 281 129 142 120 350 351 382 399 513 "|\
+    " 270 274 277 278 279 281 141 129 142 120 350 351 382 399 513 ") CLAU_MODEL_FAVS="$CLAU_MODEL_FAVS_STANDARD" ;;
   esac
   QQ_USER="$(_header_wert "$CLAU_QQ_USER")"
   : "${CLAU_SESSION_ID:=}"
@@ -4610,7 +4614,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_MATLAB="0"                    1 = MATLAB-MCP (Windows-VM, nur owl-Modelle) einschalten, siehe plugins/matlab/matlab_mcp.py
   CLAU_WEBSEARCH="1"                 Lokale QuiteQue-Websuche als MCP-Tool (Default an, ~300 Tokens)
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
-  CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:121" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
+  CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:129" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
@@ -4628,7 +4632,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_OFFLINE="0"                   1 = ohne Internet: kein Update-Check, keine Websuche, keine Netz-Installation
   CLAU_TEAM="0"                      1 = Team-Modus (Teamleiter owl-122, Ausführer-Agenten owl-121)
   CLAU_TEAM_LEAD_MODEL="122"         Teamleiter-Modell (QuiteQue-ID)
-  CLAU_TEAM_EXEC_MODEL="121"         Ausführer-Modell (Agenten mit model: sonnet)
+  CLAU_TEAM_EXEC_MODEL="129"         Ausführer-Modell (Agenten mit model: sonnet)
   CLAU_TEAM_MAX_AGENTS="5"           Max. parallele Ausführer bei freien Slots
   CLAU_TEAM_SLOTS_121="2"            Max. gleichzeitige Anfragen an 121 (Rest wartet im Proxy)
   CLAU_TEAM_STATUS_URL="http://127.0.0.1:8293/slots"  Slot-Status für das Tool llm_status
@@ -4923,7 +4927,7 @@ _modell_portfolio() {
   local rows=() line id st own ctx price name
   while IFS= read -r line; do
     IFS=$'\t' read -r id st own ctx price name <<< "$line"
-    [[ "$id" == "121" || "$id" == "122" || "$id" == "126" || "$id" == "139" || "$id" == "137" || "$id" == "141" || "$id" == "222" || "$id" == "free" ]] && continue
+    [[ "$id" == "121" || "$id" == "122" || "$id" == "126" || "$id" == "139" || "$id" == "222" || "$id" == "free" ]] && continue
     [[ "$ctx" -ge 64000 ]] || continue
     rows+=("$line")
   done < <(_owl_models_tsv 2>/dev/null)
@@ -5425,7 +5429,7 @@ choose_team_settings() {
     echo "Team-Modus: ein Teamleiter (Claude Code) verteilt Teilaufträge an Subagenten."
     echo "  1) Team-Modus             : $(team_on && echo AN || echo aus)"
     echo "  2) Set                    : $(team_set_label)"
-    echo "       lokal  = owl:122 leitet, owl:121 führt aus (pi)"
+    echo "       lokal  = owl:122 leitet, owl:129 führt aus (pi)"
     echo "       claude = Opus leitet, Sonnet führt aus (Claude-Code-Agenten, Claude-Abo)"
     echo "  3) Modelle dieses Sets    : Leitung $(team_lead_model), Ausführung $(team_exec_model)"
     echo "  4) Max. Agenten           : ${CLAU_TEAM_MAX_AGENTS:-5}   (gleichzeitig: $(_team_exec_slots))"
@@ -6974,7 +6978,7 @@ _session_menu() {
         echo "Die Session läuft in tmux — dort /compact eingeben (1 hängt sich an)."
         _session_menu "$1"; return
       fi
-      local sum_id="121"
+      local sum_id="129"
       if is_owl_model "$(effective_model)" && ! _is_provider_model "$(owl_model_id "$(effective_model)")"; then
         sum_id="$(owl_model_id "$(effective_model)")"
       fi
@@ -8838,7 +8842,7 @@ run_compact() {
     exit 1
   fi
   local mdl; mdl="$(effective_model)"
-  local sum_id="121"  # Default-Summary-Modell (PropellerA lokal)
+  local sum_id="129"  # Default-Summary-Modell (Qwen4 35B-A3B lokal)
   if is_owl_model "$mdl"; then
     sum_id="$(owl_model_id "$mdl")"
   fi

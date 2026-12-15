@@ -24,9 +24,14 @@ class T(unittest.TestCase):
         favs = m.group(1).split()
         self.assertIn("129", favs)
         self.assertIn("142", favs)
+        self.assertIn("141", favs)
+        self.assertIn("137", favs)
+        self.assertNotIn("120", favs)
         # 129 darf nicht aus der Portfolio-Liste gefiltert werden, sonst fehlt sie im Menü
         zeile = next(z for z in s.splitlines() if '"$id" == "121"' in z and "continue" in z)
         self.assertNotIn('"129"', zeile)
+        self.assertNotIn('"141"', zeile)
+        self.assertNotIn('"137"', zeile)
 
 
 if __name__ == "__main__":
