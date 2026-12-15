@@ -922,6 +922,12 @@ und scheitert eine `git@github.com:`-URL am SSH-Schlüssel, wird einmal per HTTP
 anmelden, unter Windows fragt der Git Credential Manager). Fehlt git ganz, kommt eine klare Meldung statt eines Absturzes.
 Vertrag, Aufbau und Details: `plugins/README.md`.
 
+**Propeller-Plugin** (`clau --plugin-add propeller`, eigenes Repo `propeller`): Websuche (QuiteQue 116/117/118) und
+Multimedia als MCP-Werkzeuge: `bild`, `video`, `ton`, `sprache_aus`, `sprache_ein`, `modell3d` (GLB/STL),
+`audio_analyse`, `modelle`. Es läuft nur mit erreichbarer QuiteQue, liest Dateien nur im Projektordner und legt Ergebnisse in
+`propeller-medien/` ab. Im Modellmenü (`m`) zeigt ein Hinweis, ob das Plugin fehlt, aus oder an ist (Ein/Aus im Menü `g`).
+Die Schnellstartliste enthält Qwen4 35B-A3B (`129`, 97K) und die 256K-Fassung (`142`).
+
 ## Systemstatus (`clau --systemstatus`)
 
 `systemstatus.py` misst die Spezifikation dieses Rechners (CPU-Flags, RAM, Befehle,

@@ -4923,7 +4923,7 @@ _modell_portfolio() {
   local rows=() line id st own ctx price name
   while IFS= read -r line; do
     IFS=$'\t' read -r id st own ctx price name <<< "$line"
-    [[ "$id" == "121" || "$id" == "122" || "$id" == "126" || "$id" == "139" || "$id" == "129" || "$id" == "137" || "$id" == "141" || "$id" == "222" || "$id" == "free" ]] && continue
+    [[ "$id" == "121" || "$id" == "122" || "$id" == "126" || "$id" == "139" || "$id" == "137" || "$id" == "141" || "$id" == "222" || "$id" == "free" ]] && continue
     [[ "$ctx" -ge 64000 ]] || continue
     rows+=("$line")
   done < <(_owl_models_tsv 2>/dev/null)
@@ -5049,6 +5049,18 @@ choose_model_interactive() {
         echo "  (owlAPI nicht erreichbar — Liste fehlt, Presets und 'o' gehen trotzdem)"
       fi
       echo "  m) weniger  (zurück zu den häufig genutzten)"
+    fi
+    if [[ "$owl_da" -eq 1 ]]; then
+      # Propeller-Plugin (Websuche + Bild/Video/Ton/Sprache/3D über QuiteQue): Zustand sichtbar machen
+      if _plugins_liste | cut -f1 | grep -qx propeller; then
+        if _plugin_aktiv_effektiv propeller; then
+          echo "  Propeller-Plugin: AN (Websuche + Bild/Video/Ton/Sprache/3D als Werkzeuge) · ausschalten: g"
+        else
+          echo "  Propeller-Plugin: aus (Websuche + Bild/Video/Ton/Sprache/3D) · einschalten: g"
+        fi
+      else
+        echo "  Propeller-Plugin (Websuche + Multimedia) nicht installiert: clau --plugin-add propeller"
+      fi
     fi
     echo "  o) owlAPI-ID direkt eingeben"
     fi

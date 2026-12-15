@@ -182,6 +182,7 @@ def _git_origin(ordner):
 # geht (Windows: Git Credential Manager fragt bei privaten Repos selbst nach der Anmeldung).
 KATALOG = {
     "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
+    "propeller": "https://github.com/DavidFroe/propeller.git",
 }
 
 _SCP_GITHUB = re.compile(r"^(?:ssh://)?git@github\.com[:/](.+?)(?:\.git)?/?$")
