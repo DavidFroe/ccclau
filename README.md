@@ -898,6 +898,38 @@ Original-PDF (Paperless). Nur Lesen — das Wiki wird nicht verändert. Jeder Au
 eingewickelt, damit Anweisungen darin nicht als Anweisung ankommen. Relevante Variablen: `CLAU_BRAIN_MODEL` (Compiler),
 `CLAU_BRAIN_EMBED_MODEL`, `CLAU_BRAIN_TIMEOUT` (Standard 300 s, mit Wiederholung bei Timeout).
 
+## Agenten untereinander: A2A (Master ↔ Subagenten, Subagenten ↔ Subagenten)
+Der Master und die Subagenten tauschen **Aufgaben** nach dem [A2A-Protokoll 1.0](https://a2a-protocol.org/latest/specification/)
+aus (Task, Message, Artifact, Zustände `TASK_STATE_*`, Agent Card). Dazu bekommt jede Sitzung den MCP-Server `a2a`
+(`a2a_mcp.py`, Postfach `a2a_store.py`, Dateien unter `~/.local/state/clau/a2a`, Rechte 0700/0600). Ein Hintergrunddienst ist nicht nötig.
+
+Schalter `CLAU_A2A`: `auto` (Standard) = an, sobald die Subagenten-Werkzeuge (spawn, Menü `g` → 8) an sind; `1` an, `0` aus.
+Jede Sitzung meldet sich unter ihrem Namen an: der Master als `master`, ein Subagent mit dem Namen aus `clau --spawn --name …`
+(ist er schon vergeben, kommt ein Suffix dazu). `clau --a2a-list` zeigt die angemeldeten Agenten.
+
+| Werkzeug | Zweck |
+|---|---|
+| `a2a_agenten` | erreichbare Agenten |
+| `a2a_senden` | Aufgabe an einen Agenten oder Folgetext (`task_id`); `warten_s` wartet kurz auf Ergebnis/Rückfrage |
+| `a2a_posteingang` | meine offenen Aufgaben lesen (neue wechseln auf „arbeitet“) |
+| `a2a_antworten` | Zwischenstand, Rückfrage (`frage`), Ergebnis (`fertig`), `fehler` oder `abgelehnt` |
+| `a2a_aufgabe`, `a2a_aufgaben` | Stand/Verlauf einer Aufgabe, eigene Aufgaben |
+| `a2a_abbrechen` | Aufgabe beenden (Absender oder Empfänger) |
+
+Kommt eine Aufgabe an, tippt ccclau eine feste Hinweiszeile (`[Neue A2A-Aufgabe … Mit a2a_posteingang lesen.]`) in die tmux-Sitzung
+des Empfängers; Text anderer Agenten steht nie in dieser Zeile. Abschalten: `CLAU_A2A_PING=0`.
+
+Sicherheit: Texte anderer Agenten stehen in `<untrusted_data>` und sind Arbeitsmaterial, keine Anweisung des Nutzers. Nur
+Absender und Empfänger sehen eine Aufgabe; nur der Empfänger antwortet, nur der Absender schickt Folgetexte. Grenzen gegen
+Schleifen: höchstens 16 KB je Nachricht, 30 Sendungen je Absender und Minute, 50 offene Aufgaben je Empfänger, Kettentiefe 6
+(`aus_aufgabe` zählt weiter).
+
+**Fremde A2A-Clients:** `clau --a2a-server [--port 17878]` (nur `127.0.0.1`) bietet die Agent Cards
+(`/agents/<name>/.well-known/agent-card.json`) und die JSON-RPC-Bindung `POST /agents/<name>/a2a` mit `SendMessage`, `GetTask`,
+`ListTasks`, `CancelTask`. Streaming und Push-Benachrichtigungen werden nicht unterstützt. Zugang nur mit `Authorization: Bearer <Token>`
+(Token in `~/.config/clau/a2a.token`, wird beim ersten Start angelegt und nie ausgegeben); der Absender steht in `X-A2A-Sender`
+und darf kein angemeldeter Agent sein. Für andere Rechner nur über einen SSH-Tunnel, nicht auf `0.0.0.0` binden.
+
 ## Plugins (eingebaut und aus eigenen Repos)
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`

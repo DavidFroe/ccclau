@@ -75,6 +75,7 @@ PI_SUB_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/pi_sub_mcp.py
 GITEA_MGR_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mgr.py"
 GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/plugins/gitea/gitea_mcp.py"
 SPAWN_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_spawn_mcp.py"
+A2A_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/a2a_mcp.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
 CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
 # ── Plugins: plugins/<name>/plugin.json, MCP-Server statt fest in clau.sh verdrahtet ──
@@ -2005,6 +2006,26 @@ _overlord_claude_args() {
 }
 
 # Spawn-MCP (Subagenten-Presets) als Server-JSON; leer, wenn aus. Für owl- UND Claude-Modelle.
+# A2A (Agent-zu-Agent-Aufgaben, a2a_mcp.py): CLAU_A2A=1 an, 0 aus, "auto" (Standard) = an, wenn die Subagenten-Werkzeuge (spawn) an sind.
+_a2a_aktiv() {
+  case "${CLAU_A2A:-auto}" in
+    1) return 0 ;;
+    0) return 1 ;;
+    *) [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] ;;
+  esac
+}
+# MCP-Eintrag für A2A: Sitzungsname aus CLAU_A2A_NAME (Spawn setzt ihn), sonst "master".
+_a2a_server_json() {
+  _a2a_aktiv && [[ -f "$A2A_MCP_SCRIPT" ]] || return 0
+  python3 -c '
+import json, os, sys
+env = {"PATH": os.environ.get("PATH", ""), "CLAU_A2A_NAME": os.environ.get("CLAU_A2A_NAME") or "master"}
+for k in ("CLAU_A2A_ROLLE", "CLAU_A2A_MODELL", "CLAU_A2A_BESCHREIBUNG", "CLAU_A2A_DIR", "CLAU_A2A_PING", "TMUX", "TMUX_PANE"):
+    if os.environ.get(k):
+        env[k] = os.environ[k]
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$A2A_MCP_SCRIPT"
+}
+
 _spawn_server_json() {
   local sp=""
   if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
@@ -2033,6 +2054,7 @@ _owl_mcp_config() {
   local gt; gt="$(_gitea_server_json)"
   local pl; pl="$(_plugins_alle_json)"
   local sp; sp="$(_spawn_server_json)"
+  local a2a; a2a="$(_a2a_server_json)"
   local ov=""
   python3 -c '
 import json, sys
@@ -2044,7 +2066,8 @@ if sys.argv[4]:
         srv.setdefault(n, s)
 if sys.argv[5]: srv["spawn"] = json.loads(sys.argv[5])
 if sys.argv[6]: srv["overlord"] = json.loads(sys.argv[6])
-print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov"
+if sys.argv[7]: srv["a2a"] = json.loads(sys.argv[7])
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a"
 }
 
 _owl_mcp_config_base() {
@@ -3001,7 +3024,7 @@ choose_mcp_menu() {
     echo "   5) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
     echo "   6) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-3} gleichzeitig)"
     echo "   7) [$([[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]] && echo x || echo " ")] Gitea-Tickets für dieses Projekt (Gitea selbst: Einstellungen → Gitea, jetzt $(_gitea_enabled && echo an || echo aus))"
-    echo "   8) [$([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo x || echo " ")] Subagenten (MCP spawn: Sitzungen starten/listen/stoppen, Vorlagen-Katalog)"
+    echo "   8) [$([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo x || echo " ")] Subagenten (MCP spawn: Sitzungen starten/listen/stoppen, Vorlagen-Katalog; dazu A2A-Aufgaben zwischen den Agenten)"
     local pn=9 pnum
     while IFS=$'\t' read -r pname ptitel pschalter pstandard; do
       [[ -n "$pname" ]] || continue
@@ -3380,7 +3403,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -4109,6 +4132,7 @@ load_config() {
   : "${CLAU_PI_SUB:=0}"
   : "${CLAU_GITEA_PROJECT:=1}"
   : "${CLAU_SPAWN_MCP:=0}"
+  : "${CLAU_A2A:=auto}"
   : "${CLAU_PI_SUB_MODEL:=}"
   : "${CLAU_PI_SUB_MAX:=3}"
   # Sessions je Seite in den Session-Listen
@@ -4232,6 +4256,7 @@ CLAU_WEBSEARCH="${CLAU_WEBSEARCH:-1}"
 CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_SPAWN_MCP="${CLAU_SPAWN_MCP:-0}"
+CLAU_A2A="${CLAU_A2A:-auto}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-3}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
@@ -4510,6 +4535,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
+  clau --a2a-list                 angemeldete A2A-Agenten dieses Rechners (Master, Subagenten)
+  clau --a2a-server [--port N]    A2A-HTTP-Zugang für fremde Clients (nur 127.0.0.1, Bearer-Token in ~/.config/clau/a2a.token)
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
                                   nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
@@ -4633,6 +4660,8 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:129" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
+  CLAU_A2A="auto"                    Aufgaben zwischen Master und Subagenten (A2A, a2a_mcp.py): auto = an, wenn spawn an ist; 1 an, 0 aus.
+                                     CLAU_A2A_PING=0 schaltet den Hinweis in die tmux-Sitzung des Empfängers ab
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
   CLAU_OWL_BYPASS="1"                Als root und Autonomie 0: owl-Sessions ohne Prüfung im Auto-Modus (0 = Prüfung bleibt)
   CLAU_SUDO="0"                      1 = sudo-Passwort einmal pro Session abfragen (gilt bis Session-Ende, nicht gespeichert; Qode/nano und Claude Code)
@@ -6192,14 +6221,15 @@ _anthropic_key_env() {
 # Aktive Plugins als zusätzliche MCP-Server für Claude-Modelle (Anthropic-Pfad). Der owl-Pfad
 # hängt sie in _owl_mcp_config ein. Gibt "--mcp-config<NL>JSON" aus oder nichts.
 _plugin_mcp_args() {
-  local pl sp; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"
-  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" ]] || return 0
+  local pl sp a2a; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"; a2a="$(_a2a_server_json 2>/dev/null)"
+  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" ]] || return 0
   echo "--mcp-config"
   python3 -c '
 import json, sys
 srv = json.loads(sys.argv[1] or "{}")
 if sys.argv[2]: srv["spawn"] = json.loads(sys.argv[2])     # Subagenten-Presets auch für Claude-Abo-Sessions
-print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp"
+if sys.argv[3]: srv["a2a"] = json.loads(sys.argv[3])       # Aufgaben zwischen Master und Subagenten (A2A)
+print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a"
 }
 
 # Argumentliste $@ um die Plugin-MCPs ergänzen. Ans ENDE gehängt: die variadische Option
@@ -7823,6 +7853,7 @@ _tmux_wrap() {
     [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
+    [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
     cat <<'TMUXLOOP'
@@ -7960,6 +7991,7 @@ PY
   [[ -z "$effort" ]] || EFFORT_LEVEL="$effort"
   _START_PROMPT="$prompt"
   _SPAWN_TOOLS="$tools"
+  _A2A_NAME="${name//[^A-Za-z0-9_-]/_}"; _A2A_NAME="${_A2A_NAME:0:40}"; _A2A_MODELL="${mdl:-$model}"
   CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
   _session_tmux_set "$sid" 1
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
@@ -10055,6 +10087,19 @@ parse_args() {
       --spawn-stop)
         _spawn_stop "${2:-}"
         exit $?
+        ;;
+      --a2a-list)
+        python3 -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import a2a_store as st
+for a in st.agenten():
+    print("%-24s %-12s %-22s seit %s" % (a["name"], a.get("rolle") or "-", a.get("modell") or "-", a["seit"]))' "$CLAU_DIR"
+        exit $?
+        ;;
+      --a2a-server)
+        shift
+        exec python3 "$CLAU_DIR/a2a_server.py" "$@"
         ;;
       --sitzungen)
         # clau --sitzungen [liste] → Plugin-Sitzungen des Sitzungsdienstes
