@@ -53,7 +53,7 @@ class T(unittest.TestCase):
         self.assertIn('srv["a2a"]', SRC)
         self.assertEqual(SRC.count('srv["a2a"] = json.loads('), 2)
         self.assertIn("export CLAU_A2A_NAME=%q", SRC)
-        self.assertIn("CLAU_SPAWN_MCP CLAU_A2A CLAU_LIST_MAX", SRC)   # wird in die Konfiguration gespeichert
+        self.assertIn("CLAU_SPAWN_MCP CLAU_A2A CLAU_WEBUI CLAU_WEBUI_PORT CLAU_LIST_MAX", SRC)   # wird in die Konfiguration gespeichert
 
     def test_a2a_list(self):
         with tempfile.TemporaryDirectory() as t:
