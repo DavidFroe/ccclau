@@ -183,6 +183,7 @@ def _git_origin(ordner):
 KATALOG = {
     "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
     "propeller": "https://github.com/DavidFroe/propeller.git",
+    "matlab": "https://github.com/DavidFroe/matlab_mcp.git",
 }
 
 _SCP_GITHUB = re.compile(r"^(?:ssh://)?git@github\.com[:/](.+?)(?:\.git)?/?$")

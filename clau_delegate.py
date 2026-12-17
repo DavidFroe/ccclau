@@ -115,9 +115,17 @@ def build_args(spec, jid, work):
     if lim.get("budget_usd"):
         a += ["--max-budget-usd", str(lim["budget_usd"])]
     mcp = list(spec.get("mcp_server") or [])
-    if spec.get("matlab"):  # optional: MATLAB-MCP (plugins/matlab/matlab_mcp.py); Kennung = Job-ID
-        mcp.append({"name": "matlab", "command": sys.executable,
-                    "args": [os.path.join(HERE, "plugins", "matlab", "matlab_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})
+    if spec.get("matlab"):  # optional: MATLAB-MCP aus dem Plugin (clau --plugin-add matlab); Kennung = Job-ID
+        try:
+            import plugins
+            _p = plugins._plugin("matlab")
+        except Exception:
+            _p = None
+        if _p and _p.get("mcp"):
+            mcp.append({"name": "matlab", "command": sys.executable,
+                        "args": [os.path.join(_p["ordner"], _p["mcp"])], "env": {"CLAU_CHAT_ID": jid}})
+        else:
+            sys.stderr.write("matlab: Plugin nicht installiert (clau --plugin-add matlab)\n")
     if spec.get("solidcraft"):  # optional: SolidCraft-Brücke (plugins/solidcraft/solidcraft_mcp.py)
         mcp.append({"name": "solidcraft", "command": sys.executable,
                     "args": [os.path.join(HERE, "plugins", "solidcraft", "solidcraft_mcp.py")], "env": {"CLAU_CHAT_ID": jid}})

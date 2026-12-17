@@ -34,5 +34,16 @@ class T(unittest.TestCase):
         self.assertNotIn('"137"', zeile)
 
 
+class MatlabKatalog(unittest.TestCase):
+    """MATLAB lebt im privaten Plugin-Repo; ccclau kennt nur den Kurznamen."""
+
+    def test_kurzname(self):
+        self.assertTrue(plugins.KATALOG["matlab"].startswith("https://github.com/"))
+        self.assertNotRegex(plugins.KATALOG["matlab"], r"\d+\.\d+\.\d+\.\d+")
+
+    def test_nichts_eingebautes(self):
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(plugins.__file__), "plugins", "matlab")))
+
+
 if __name__ == "__main__":
     unittest.main()

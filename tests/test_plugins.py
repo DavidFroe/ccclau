@@ -42,7 +42,6 @@ def kopf():
     return ("set -euo pipefail\nCLAU_DIR=%r\n"
             "OWL_PROXY_SCRIPT=\"$CLAU_DIR/owl_proxy.py\"\n"
             "WEBSEARCH_MCP_SCRIPT=\"$CLAU_DIR/websearch_mcp.py\"\n"
-            "MATLAB_MCP_SCRIPT=\"$CLAU_DIR/matlab_mcp.py\"\n"
             "SOLIDCRAFT_MCP_SCRIPT=\"$CLAU_DIR/solidcraft_mcp.py\"\n"
             "PICOGK_MCP_SCRIPT=\"$CLAU_DIR/picogk_mcp.py\"\n"
             "LLM_STATUS_MCP_SCRIPT=\"$CLAU_DIR/llm_status_mcp.py\"\n"
@@ -189,19 +188,6 @@ class Paperless(Basis):
         self.assertIn("paperless", d["mcpServers"])
 
 
-class Matlab(Basis):
-    """Das echte MATLAB-Plugin: alter Schalter CLAU_MATLAB=1 bindet den Server wie vorher ein."""
-
-    def test_alt_schalter_bindet_matlab_ein(self):
-        d = self.mcp("CLAU_MATLAB=1 CLAU_WEBSEARCH=0")
-        self.assertIn("matlab", d["mcpServers"])
-        self.assertTrue(d["mcpServers"]["matlab"]["args"][0].endswith("plugins/matlab/matlab_mcp.py"))
-
-    def test_aus_bindet_nichts_ein(self):
-        d = self.mcp("CLAU_MATLAB=0 CLAU_WEBSEARCH=0")
-        self.assertNotIn("matlab", d["mcpServers"])
-
-
 class Solidcraft(Basis):
     """Das echte SolidCraft-Plugin: alter Schalter CLAU_SOLIDCRAFT=1 bindet den Server wie vorher ein."""
 
@@ -233,7 +219,7 @@ class Menu(Basis):
 
     def menu_text(self, umgebung, env=None):
         skript = ("export %s\n" % umgebung +
-                  "PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)\n" +
+                  "PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)\n" +
                   "pn=8; while IFS=$'\\t' read -r pname ptitel pschalter pstandard; do "
                   "[[ -n \"$pname\" ]] || continue; pfixed=0; "
                   "for f in \"${PLUGINS_MENU_FIXED[@]}\"; do [[ \"$pschalter\" == \"$f\" ]] && pfixed=1; done; "

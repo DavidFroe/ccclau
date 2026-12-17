@@ -83,7 +83,7 @@ CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
 # Gefundene Plugins erscheinen im Menü x und werden beim Start eingehängt.
 PLUGINS_SCRIPT="$CLAU_DIR/plugins.py"
 # Schalter, die schon einen festen Menüpunkt haben: diese Plugins zeigt das Menü nicht doppelt.
-PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)
+PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)
 
 # Gefundene Plugins: je Zeile "name<TAB>titel<TAB>schalter<TAB>standard"
 _plugins_liste() { python3 "$PLUGINS_SCRIPT" list 2>/dev/null; }
@@ -263,7 +263,7 @@ CLAU_GLOBAL_KEYS=(OWL_BASE_URL CLAU_PAPERLESS_URL CLAU_QQ_USER CLAU_MODEL_FAVS C
   CLAU_API CLAU_API_BIND CLAU_API_TOKEN CLAU_OFFLINE CLAU_LIST_MAX CLAU_TEAM_STATUS_URL CLAU_TEAM_SLOTS_121
   CLAU_TMUX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN CLAU_AUTO_COMPACT_ENABLED CLAU_AUTO_COMPACT_WINDOW CLAU_AUTO_COMPACT_PCT
   CLAU_COMPACT_LLM CLAU_COMPACT_MODEL CLAU_COMPACT_MODE CLAU_PAPERLESS CLAU_TRACE CLAU_ESC CLAU_ESC_TARGET
-  CLAU_MATLAB_SSH CLAU_MATLAB_PORT CLAU_MATLAB_KEY CLAU_MATLAB_LOG CLAU_MATLAB_SPICK CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
+  CLAU_PICOGK_ROOT CLAU_LOCAL_CHAT_URL)
 CLAU_MODEL_FAVS_STANDARD="270 274 277 278 279 281 141 137 129 142 350 351 382 399 513"
 declare -gA _GSNAP=()   # Stand der globalen Werte beim Laden: nur Geändertes wird später zurückgeschrieben
 
@@ -1867,7 +1867,7 @@ CLAU_OWL_TOOLS_DEFAULT="Read,Write,Edit,Bash"
 # nicht, ein lokales Modell hätte sonst gar keinen Weg ins Netz.
 _paperless_token_file() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/clau/paperless.token"; }
 
-# Optionale MCP-Server (Default aus): CLAU_MATLAB=1 → plugins/matlab/matlab_mcp.py, CLAU_SOLIDCRAFT=1 → plugins/solidcraft/solidcraft_mcp.py, CLAU_PICOGK=1 → plugins/picogk/picogk_mcp.py
+# Optionale MCP-Server (Default aus): CLAU_SOLIDCRAFT=1 → plugins/solidcraft/solidcraft_mcp.py, CLAU_PICOGK=1 → plugins/picogk/picogk_mcp.py
 # pi als Subagent (CLAU_PI_SUB=1): MCP-Server pi_sub, Modell und Parallelität aus CLAU_PI_SUB_MODEL / CLAU_PI_SUB_MAX.
 # Läuft für jede Engine mit MCP (Claude Code, nano), unabhängig vom Team-Modus.
 _pi_sub_model() {
@@ -3049,19 +3049,18 @@ choose_mcp_menu() {
     echo "Jeder aktive Server fügt seine Tool-Schemas zu jeder Anfrage hinzu."
     echo "   1) [$([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo x || echo " ")] Websuche (QuiteQue, lokal)"
     echo "   2) [$([[ "${CLAU_PAPERLESS:-0}" == "1" ]] && echo x || echo " ")] Paperless (Dokumente suchen/lesen: ${CLAU_PAPERLESS_URL:-http://paperless.example:8010}, Token $tok)"
-    echo "   3) [$([[ "${CLAU_MATLAB:-0}" == "1" ]] && echo x || echo " ")] MATLAB (Windows-VM, nur owl-Modelle)"
-    echo "   4) [$([[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]] && echo x || echo " ")] SolidCraft-CAD (Brücke :8311, nur owl-Modelle)"
-    echo "   5) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
-    echo "   6) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-3} gleichzeitig)"
-    echo "   7) [$([[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]] && echo x || echo " ")] Gitea-Tickets für dieses Projekt (Gitea selbst: Einstellungen → Gitea, jetzt $(_gitea_enabled && echo an || echo aus))"
-    echo "   8) [$([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo x || echo " ")] Subagenten (MCP spawn: Sitzungen starten/listen/stoppen, Vorlagen-Katalog; dazu A2A-Aufgaben zwischen den Agenten)"
-    local pn=9 pnum
+    echo "   3) [$([[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]] && echo x || echo " ")] SolidCraft-CAD (Brücke :8311, nur owl-Modelle)"
+    echo "   4) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
+    echo "   5) [$([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo x || echo " ")] pi-Subagenten (Teilaufgaben an schlanke pi-Prozesse: Modell $(_pi_sub_model), max. ${CLAU_PI_SUB_MAX:-3} gleichzeitig)"
+    echo "   6) [$([[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]] && echo x || echo " ")] Gitea-Tickets für dieses Projekt (Gitea selbst: Einstellungen → Gitea, jetzt $(_gitea_enabled && echo an || echo aus))"
+    echo "   7) [$([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo x || echo " ")] Subagenten (MCP spawn: Sitzungen starten/listen/stoppen, Vorlagen-Katalog; dazu A2A-Aufgaben zwischen den Agenten)"
+    local pn=8 pnum
     while IFS=$'\t' read -r pname ptitel pschalter pstandard; do
       [[ -n "$pname" ]] || continue
       local pfixed=0
       for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$pschalter" == "$f" ]] && pfixed=1; done
       [[ "$pfixed" -eq 1 ]] && continue
-      pnum=$((pn - 8))
+      pnum=$((pn - 7))
       local _px=" "; _plugin_aktiv_effektiv "$pname" && _px="x"
       echo "   $pn) [$_px] $ptitel (Plugin)"
       pn=$((pn + 1))
@@ -3078,22 +3077,21 @@ choose_mcp_menu() {
            CLAU_PAPERLESS=1
            [[ -s "$(_paperless_token_file)" ]] || echo "Hinweis: noch kein Token — mit t setzen, sonst melden die Tools einen Fehler."
          fi; save_config ;;
-      3) if [[ "${CLAU_MATLAB:-0}" == "1" ]]; then CLAU_MATLAB=0; else CLAU_MATLAB=1; fi; save_config ;;
-      4) if [[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]]; then CLAU_SOLIDCRAFT=0; else CLAU_SOLIDCRAFT=1; fi; save_config ;;
-      5) if [[ "${CLAU_PICOGK:-0}" == "1" ]]; then CLAU_PICOGK=0; else CLAU_PICOGK=1; fi; save_config ;;
-      6) if [[ "${CLAU_PI_SUB:-0}" == "1" ]]; then CLAU_PI_SUB=0; else
+      3) if [[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]]; then CLAU_SOLIDCRAFT=0; else CLAU_SOLIDCRAFT=1; fi; save_config ;;
+      4) if [[ "${CLAU_PICOGK:-0}" == "1" ]]; then CLAU_PICOGK=0; else CLAU_PICOGK=1; fi; save_config ;;
+      5) if [[ "${CLAU_PI_SUB:-0}" == "1" ]]; then CLAU_PI_SUB=0; else
            CLAU_PI_SUB=1
            _pi_bin >/dev/null || echo "Hinweis: pi ist nicht installiert — es wird beim nächsten Start nachgefragt/ignoriert (clau --install mit CLAU_PI_INSTALL=1 holt es)."
          fi; save_config ;;
-      7) if [[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]]; then CLAU_GITEA_PROJECT=0; else CLAU_GITEA_PROJECT=1; fi; save_config ;;
-      8) if [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]]; then CLAU_SPAWN_MCP=0; else CLAU_SPAWN_MCP=1; fi; save_config; _pi_bei_bedarf ;;
-      9|1[0-9]) local _pi=0 _n _t _s _st _fx
+      6) if [[ "${CLAU_GITEA_PROJECT:-1}" == "1" ]]; then CLAU_GITEA_PROJECT=0; else CLAU_GITEA_PROJECT=1; fi; save_config ;;
+      7) if [[ "${CLAU_SPAWN_MCP:-0}" == "1" ]]; then CLAU_SPAWN_MCP=0; else CLAU_SPAWN_MCP=1; fi; save_config; _pi_bei_bedarf ;;
+      [89]|1[0-9]) local _pi=0 _n _t _s _st _fx
                    while IFS=$'\t' read -r _n _t _s _st; do
                      [[ -n "$_n" ]] || continue
                      _fx=0; for f in "${PLUGINS_MENU_FIXED[@]}"; do [[ "$_s" == "$f" ]] && _fx=1; done
                      [[ "$_fx" -eq 1 ]] && continue
                      _pi=$((_pi + 1))
-                     if [[ "$_pi" -eq $((c - 8)) ]]; then
+                     if [[ "$_pi" -eq $((c - 7)) ]]; then
                        _plugin_menu_umschalten "$_n"
                      fi
                    done < <(_plugins_liste) ;;
@@ -3433,7 +3431,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_WEBUI CLAU_WEBUI_PORT CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_WEBUI CLAU_WEBUI_PORT CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -4293,7 +4291,6 @@ CLAU_WEBUI="${CLAU_WEBUI:-0}"
 CLAU_WEBUI_PORT="${CLAU_WEBUI_PORT:-80}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-3}"
-CLAU_MATLAB="${CLAU_MATLAB:-0}"
 CLAU_SOLIDCRAFT="${CLAU_SOLIDCRAFT:-0}"
 CLAU_PICOGK="${CLAU_PICOGK:-0}"
 CLAU_TEAM="${CLAU_TEAM:-0}"
@@ -4693,7 +4690,6 @@ Token-Optimierung (in .clau.conf konfigurierbar):
                                      clau --eskalation status|an|aus|jetzt|zurueck|set k=v   (Statistik am Sessionende)
   CLAU_PICOGK="0"                    1 = PicoGK-Voxel-CAD (Docker, C#) als MCP einschalten, siehe plugins/picogk/picogk_mcp.py
   CLAU_SOLIDCRAFT="0"                1 = SolidCraft-CAD-MCP (Brücke :8311, nur owl-Modelle) einschalten, siehe plugins/solidcraft/solidcraft_mcp.py
-  CLAU_MATLAB="0"                    1 = MATLAB-MCP (Windows-VM, nur owl-Modelle) einschalten, siehe plugins/matlab/matlab_mcp.py
   CLAU_WEBSEARCH="1"                 Lokale QuiteQue-Websuche als MCP-Tool (Default an, ~300 Tokens)
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:129" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
@@ -7772,7 +7768,7 @@ sys.exit(0 if (e or {}).get("tmux") else 1)' \
 
 # ── Tools/MCP nur für EINE Session ───────────────────────────────────────────
 # Überschreibt die Verzeichnis-Einstellung (.clau.conf) für diese Session; gespeichert in .clau-session-meta.json.
-SESSION_TOOL_VARS=(CLAU_OWL_TOOLS CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK
+SESSION_TOOL_VARS=(CLAU_OWL_TOOLS CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK
   CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT
   CLAU_ROLLE_SUBAGENT_MODELL CLAU_ROLLE_SUBAGENT_EFFORT)
 SESSION_TOOLS_SCOPE=""
@@ -7984,7 +7980,6 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
         case "$(echo "$_m" | tr -d ' ')" in
           paperless)   CLAU_PAPERLESS=1 ;;
           websearch)   CLAU_WEBSEARCH=1 ;;
-          matlab)      CLAU_MATLAB=1 ;;
           solidcraft)  CLAU_SOLIDCRAFT=1 ;;
           picogk)      CLAU_PICOGK=1 ;;
           pi_sub)      CLAU_PI_SUB=1 ;;

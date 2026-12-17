@@ -858,18 +858,16 @@ eigenständig starten, planen oder verteilen.
 Instanz-Namen sind nur `[a-z0-9_-]` (1–40 Zeichen); die QuiteQue-Adresse kommt aus `OWL_BASE_URL` bzw.
 `~/.config/clau/clau.conf`, nie fest im Skript.
 
-## Optionale Werkzeuge: MATLAB, SolidCraft und PicoGK (Default aus)
+## Optionale Werkzeuge: SolidCraft und PicoGK (Default aus)
 
-Beides sind MCP-Server, die nur existieren, wenn man sie einschaltet: `CLAU_MATLAB=1` / `CLAU_SOLIDCRAFT=1` / `CLAU_PICOGK=1`
-(Umgebung oder `.clau.conf`, gilt für owl-Modelle) bzw. `"matlab": true` / `"solidcraft": true` / `"picogk": true` im
-`clau --delegate`-Spec. Arbeitsverzeichnis = cwd, Kennung aus `CLAU_CHAT_ID` (sonst Ordnername).
+Beides sind MCP-Server, die nur existieren, wenn man sie einschaltet: `CLAU_SOLIDCRAFT=1` / `CLAU_PICOGK=1`
+(Umgebung oder `.clau.conf`, gilt für owl-Modelle) bzw. `"solidcraft": true` / `"picogk": true` im
+`clau --delegate`-Spec.
 
-- **`matlab_mcp.py`**: MATLAB R2020a in der Windows-VM (SSH, startet bei Bedarf über `win10-matlab.service`).
-  Werkzeuge `matlab_status`, `matlab_run`, `matlab_files_sync`, `matlab_latex`, `matlab_spickzettel`. Neue Ergebnisdateien
-  (PNG, MP4, CSV, MAT, PDF …) landen im cwd, Zeitlimit beendet auch das matlab.exe in der VM, Läufe stehen in
-  `matlab-tuning/fehlerlog/zugriffe.jsonl`. Die Regeln (Stapelbetrieb, Figurgröße, `exportgraphics(gcf,…)`) stehen in den
-  Werkzeugbeschreibungen. Eigene Kopie der Grundfunktionen aus `matlab_kvm.py` (dort unverändert): SSH/SCP, VM-Start,
-  Datei-Spiegelung, `_matlab_beenden`, Fehlerdeutung, Protokoll.
+**MATLAB** (Windows-VM, Dauersitzung, Konsole, drei Fachrollen `matlab-vision`, `matlab-doku`, `matlab-tester`) ist ein privates
+Plugin im eigenen Repo: `clau --plugin-add matlab`, dann `clau --plugin-setup matlab` und `clau --plugin-on matlab`. Schalter bleibt
+`CLAU_MATLAB`; `"matlab": true` im Delegate-Spec nutzt das installierte Plugin. Arbeitsverzeichnis = cwd, Kennung aus `CLAU_CHAT_ID` (sonst Ordnername).
+
 - **`picogk_mcp.py`** (`CLAU_PICOGK=1` / `"picogk": true`): PicoGK-Voxel-CAD (C#) über das vorhandene Docker-Setup `3ddruck/picogk`
   (unverändert). Werkzeuge `picogk_hilfe` (geprüfte Referenz + Vorlagen, zur Laufzeit aus dem WebUI-Werkzeug gelesen),
   `picogk_modelle_auflisten`, `picogk_code_zeigen`, `picogk_code_speichern`, `picogk_bauen`, `picogk_shape`. Eigene Projekte
@@ -992,7 +990,7 @@ Dienst (z. B. IIS) darauf lauschen; sonst bricht der Start mit einem Hinweis ab 
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`
 (`name`, `titel`, `schalter` `CLAU_*`, `mcp`, `konfig`, `dienst`) und einem MCP-Skript;
-ein/aus pro Schalter, Standard aus. Eingebaut: `admin`, `brain`, `matlab`,
+ein/aus pro Schalter, Standard aus. Eingebaut: `admin`, `brain`,
 `paperless`, `picogk`, `solidcraft` (plus `gitea` ohne `plugin.json`).
 
 Seit Kurzem können Plugins auch **eigene Repos** sein und werden dann **pro Benutzer**
