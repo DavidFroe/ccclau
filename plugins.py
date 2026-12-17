@@ -300,7 +300,10 @@ def _rollen_felder(d):
         for feld in ROLLE_FELDER:
             k = rolle_schluessel(d.get("name", ""), r["name"], feld)
             keys.append(k)
-            ein.append({"key": k, "frage": texte[feld], "art": "text", "standard": ""})
+            e = {"key": k, "frage": texte[feld], "art": "text", "standard": ""}
+            if feld == "HARNESS":
+                e["werte"] = builtins.list(ROLLE_HARNESSE)       # nur claude oder pi (oder leer = automatisch)
+            ein.append(e)
     return keys, ein
 
 
@@ -713,6 +716,9 @@ def _einrichtung_pruefen(d, ordner):
             fehler.append("einrichtung[%d].art unbekannt: %r (erlaubt: %s)" % (i, art, ", ".join(ARTE)))
         if "anlegen" in e and not isinstance(e["anlegen"], bool):
             fehler.append("einrichtung[%d].anlegen muss true/false sein" % i)
+        w = e.get("werte")
+        if w is not None and not (isinstance(w, builtins.list) and w and all(isinstance(x, str) and x for x in w)):
+            fehler.append("einrichtung[%d].werte muss eine nichtleere Liste von Strings sein" % i)
     return fehler
 
 
@@ -951,6 +957,11 @@ def _wert_bitten(d, aktuell, interaktiv):
     return v, True
 
 
+def _wert_erlaubt(d, wert):
+    """Hat das Feld eine Werteliste ("werte"), ist nur ein Wert daraus (oder leer) zulässig."""
+    return not d.get("werte") or wert == "" or wert in d["werte"]
+
+
 def _ordner_sichern(name, d, wert, interaktiv):
     """ordner/datei: Pfad expandieren; muss existieren oder (anlegen) nach Rückfrage anlegen."""
     wert = os.path.expanduser(wert)
@@ -992,6 +1003,12 @@ def einrichten(name, setze, interaktiv):
         else:
             aktuell = _aktiver_wert(name, d)
             wert, _ = _wert_bitten(d, aktuell, interaktiv)
+            while interaktiv and not _wert_erlaubt(d, wert):
+                print("Ungültig: %s – erlaubt: %s (oder leer)." % (wert, ", ".join(d["werte"])), file=sys.stderr)
+                wert, _ = _wert_bitten(d, aktuell, interaktiv)
+        if not _wert_erlaubt(d, wert):
+            print("Ungültig für %s: %r – erlaubt: %s (oder leer)." % (key, wert, ", ".join(d["werte"])), file=sys.stderr)
+            return 1
         if d.get("art") in ("ordner", "datei"):
             wert, ok = _ordner_sichern(name, d, wert, interaktiv)
             if not ok:

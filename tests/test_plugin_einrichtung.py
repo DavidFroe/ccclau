@@ -120,6 +120,29 @@ class Einrichtung(unittest.TestCase):
 
     # ── Ordner-Prüfung / Anlegen ─────────────────────────────────────────────
 
+    def test_werteliste_lehnt_ungueltigen_wert_ab(self):
+        """Feld mit "werte" (z. B. Rollen-Harness): 129 statt claude|pi wird abgelehnt, nichts gespeichert."""
+        self.plugin("wl", konfig=["CLAU_WL_H"], einrichtung=[
+            {"key": "CLAU_WL_H", "frage": "Harness", "art": "text", "standard": "", "werte": ["claude", "pi"]}])
+        r = aufruf(self.env, "einrichten", "wl", "--setze", "CLAU_WL_H=129")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("erlaubt: claude, pi", r.stderr)
+        self.assertFalse(os.path.exists(self.cfg + "/clau/plugins/wl.conf"))
+        for gut in ("pi", ""):
+            r = aufruf(self.env, "einrichten", "wl", "--setze", "CLAU_WL_H=" + gut)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_rollen_harness_hat_werteliste(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("plugins_t", REPO + "/plugins.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        _, ein = m._rollen_felder({"name": "x", "rollen": [{"name": "a"}]})
+        h = [e for e in ein if e["key"].endswith("_HARNESS")][0]
+        self.assertEqual(h["werte"], ["claude", "pi"])
+        self.assertFalse(m._wert_erlaubt(h, "129"))
+        self.assertTrue(m._wert_erlaubt(h, ""))
+
     def test_ordner_anlegen_wird_geschaffen(self):
         ziel = self.t + "/neu/unter"
         self.plugin("baz",
