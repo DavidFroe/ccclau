@@ -23,9 +23,11 @@ Aufruf (von clau.sh, kein jq nötig):
                                    der Schalter nicht "1" ist oder das Skript nicht existiert.
                                    SCHL=WERT: aktuelle Werte aus clau.sh (Schalter + Konfig).
   plugins.py repo-list             Alle Plugins menschenlesbar (Ort, Schalter, an/aus, Herkunft+Commit)
-  plugins.py add QUELLE [NAME] [--yes]
+  plugins.py add QUELLE [NAME] [--befehl "…"] [--yes]
                                    Git-Repo/Pfad als Benutzer-Plugin installieren (Vertrag prüfen,
-                                   Bestätigung j/N, ohne Terminal nur mit --yes).
+                                   Bestätigung j/N, ohne Terminal nur mit --yes). Ohne plugin.json im
+                                   Repo (fremder MCP-Server): Startbefehl erkennen oder per --befehl
+                                   ("uvx --from {ordner} prog stdio"); plugin.json wird erzeugt.
   plugins.py update [NAME]         git pull --ff-only für Benutzer-Repo-Plugins (alle oder eines),
                                    Vertrag danach erneut prüfen (sonst zurück auf alten Commit).
   plugins.py remove NAME [--yes]   Benutzer-Plugin entfernen (nur Benutzer-Plugins).
@@ -184,7 +186,15 @@ KATALOG = {
     "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
     "propeller": "https://github.com/DavidFroe/propeller.git",
     "matlab": "https://github.com/DavidFroe/matlab_mcp.git",
+    "excel": "https://github.com/haris-musa/excel-mcp-server.git",
 }
+
+# Fremde MCP-Server (Repo ohne plugin.json): Startbefehl je Kurzname. {ordner} = der geklonte Repo-Ordner.
+KATALOG_BEFEHL = {
+    "excel": "uvx --from {ordner} excel-mcp-server stdio",
+}
+# Nur diese Programme darf ein fremder MCP-Server als Startbefehl nutzen.
+START_PROGRAMME = ("uvx", "uv", "npx", "node", "python3")
 
 _SCP_GITHUB = re.compile(r"^(?:ssh://)?git@github\.com[:/](.+?)(?:\.git)?/?$")
 
@@ -373,7 +383,7 @@ def finden():
                     d = json.load(f)
             except (OSError, ValueError):
                 continue
-            if not isinstance(d, dict) or not d.get("name") or not d.get("mcp"):
+            if not isinstance(d, dict) or not d.get("name") or not (d.get("mcp") or d.get("start")):
                 continue
             pname = d["name"]
             if pname in gesehen:
@@ -383,9 +393,15 @@ def finden():
             d.setdefault("standard", "0")
             d.setdefault("konfig", [])
             d["ordner"] = ordner
-            d["skript"] = os.path.join(ordner, d["mcp"])
-            if not _skript_erlaubt(d["skript"], d["ordner"]):
-                continue
+            if d.get("start"):
+                # Fremder MCP-Server: kein eigenes Skript, Startbefehl statt mcp
+                d["skript"] = ""
+                if _start_eintrag(d) is None:
+                    continue
+            else:
+                d["skript"] = os.path.join(ordner, d["mcp"])
+                if not _skript_erlaubt(d["skript"], d["ordner"]):
+                    continue
             _rollen_erweitern(d)
             d["ort"] = ort
             d["repo"] = os.path.exists(os.path.join(ordner, ".git"))
@@ -489,6 +505,27 @@ def _skript_erlaubt(skript, ordner):
     return False
 
 
+def _start_pruefen(start):
+    """Fehlerliste für das Feld 'start' ({"command": "uvx", "args": [...]})."""
+    if not isinstance(start, dict):
+        return ["start muss ein Objekt {command, args} sein"]
+    cmd, args = start.get("command"), start.get("args", [])
+    if cmd not in START_PROGRAMME:
+        return ["start.command muss eines von %s sein (ist %r)" % (", ".join(START_PROGRAMME), cmd)]
+    if not isinstance(args, builtins.list) or not all(isinstance(a, str) for a in args):
+        return ["start.args muss eine Liste von Texten sein"]
+    return []
+
+
+def _start_eintrag(p):
+    """MCP-Server-Eintrag (ohne env) für ein Plugin mit 'start'; {ordner} wird ersetzt. None wenn ungültig."""
+    s = p.get("start")
+    if _start_pruefen(s):
+        return None
+    return {"type": "stdio", "command": s["command"],
+            "args": [a.replace("{ordner}", p["ordner"]) for a in s.get("args", [])]}
+
+
 def _server_eintrag(p, w):
     """MCP-Server-JSON (dict) für ein Plugin, wenn es aktiv ist und das Skript existiert.
     Gleiche Schalter-/Konfig-Logik wie clau.sh: Schalter aus w (Umgebung/clau.conf),
@@ -504,6 +541,11 @@ def _server_eintrag(p, w):
         w[p["schalter"]] = conf["AKTIV"]
     if w.get(p["schalter"], p["standard"]) != "1":
         return None
+    if p.get("start"):
+        e = _start_eintrag(p)
+        if e:
+            e["env"] = {k: w[k] for k in p["konfig"] if w.get(k)}
+        return e
     if not os.path.isfile(p["skript"]):
         return None
     env = {k: w[k] for k in p["konfig"] if w.get(k)}
@@ -567,7 +609,9 @@ def vertrag_pruefen(ordner):
     if not isinstance(name, str) or not NAME_RE.match(name):
         fehler.append("name muss [a-z0-9_-]{1,40} sein (ist %r)" % (name,))
     mcp = d.get("mcp")
-    if not isinstance(mcp, str) or not mcp:
+    if d.get("start") and not mcp:
+        fehler.extend(_start_pruefen(d["start"]))
+    elif not isinstance(mcp, str) or not mcp:
         fehler.append("mcp fehlt")
     elif not _im_ordner(ordner, mcp):
         fehler.append("mcp muss im Plugin-Ordner liegen (kein ../, kein absoluter Pfad)")
@@ -822,8 +866,60 @@ def repo_list():
 
 # ── add ────────────────────────────────────────────────────────────────────
 
-def add(quelle, name, ja):
+def _repo_name(quelle):
+    """Plugin-Name aus der Quelle ableiten (letzter Pfadteil, ohne .git, ohne -mcp[-server]-Endung nicht gekürzt)."""
+    n = re.sub(r"\.git$", "", quelle.rstrip("/")).replace("\\", "/").split("/")[-1].split(":")[-1].lower()
+    n = re.sub(r"[^a-z0-9_-]", "-", n).strip("-")
+    return n[:40]
+
+
+def _start_erkennen(dest):
+    """Startbefehl für ein fremdes Repo ohne plugin.json erraten (nur anzeigen, nichts ausführen).
+    Python (pyproject.toml mit [project.scripts]) → uvx --from {ordner} <script> [stdio]. Sonst None."""
+    py = os.path.join(dest, "pyproject.toml")
+    if not os.path.isfile(py):
+        return None
+    try:
+        import tomllib
+        with open(py, "rb") as f:
+            skripte = (tomllib.load(f).get("project") or {}).get("scripts") or {}
+    except Exception:
+        return None
+    if not skripte:
+        return None
+    skript = sorted(skripte)[0]
+    befehl = "uvx --from {ordner} %s" % skript
+    for rd in ("README.md", "README.rst", "README"):
+        try:
+            with open(os.path.join(dest, rd), encoding="utf-8", errors="replace") as f:
+                if re.search(re.escape(skript) + r"\s+stdio\b", f.read()):
+                    return befehl + " stdio"
+        except OSError:
+            pass
+    return befehl
+
+
+def _befehl_zerlegen(befehl):
+    """'uvx --from {ordner} x stdio' → {"command": "uvx", "args": [...]} oder None (Programm nicht erlaubt)."""
+    try:
+        teile = shlex.split(befehl)
+    except ValueError:
+        return None
+    if not teile or teile[0] not in START_PROGRAMME:
+        return None
+    return {"command": teile[0], "args": teile[1:]}
+
+
+def _extern_plugin_json(name, titel, start):
+    return {"name": name, "titel": titel, "schalter": "CLAU_" + name.upper().replace("-", "_"),
+            "standard": "0", "start": start, "konfig": [], "dienst": None}
+
+
+def add(quelle, name, ja, befehl=None):
+    kurz = quelle
     quelle = _quelle_aufloesen(quelle)
+    if befehl is None and kurz in KATALOG_BEFEHL:
+        befehl = KATALOG_BEFEHL[kurz]
     # Zwischenordner neben dem Zielordner (gleiches Dateisystem → Verschieben ist atomar, auch auf Windows)
     try:
         os.makedirs(os.path.dirname(PLUGINS_USER), exist_ok=True)
@@ -839,13 +935,40 @@ def add(quelle, name, ja):
         if rc != 0:
             print("Klonen fehlgeschlagen: %s" % err, file=sys.stderr)
             return 1
-        d, fehler = vertrag_pruefen(dest)
-        if fehler:
-            print("Vertrag verletzt — nichts installiert:", file=sys.stderr)
-            for f in fehler:
-                print("  - %s" % f, file=sys.stderr)
-            return 1
+        extern = befehl is not None or not os.path.isfile(os.path.join(dest, "plugin.json"))
+        if extern:
+            # Fremder MCP-Server ohne plugin.json: plugin.json selbst erzeugen, nichts ausführen.
+            if befehl is None:
+                befehl = _start_erkennen(dest)
+                if befehl is None:
+                    print("Kein plugin.json und kein Startbefehl erkennbar — nichts installiert.\n"
+                          "Startbefehl angeben, z. B.: --befehl \"uvx --from {ordner} <programm> stdio\"", file=sys.stderr)
+                    return 1
+            start = _befehl_zerlegen(befehl)
+            if start is None:
+                print("Startbefehl ungültig oder Programm nicht erlaubt (%s): %r" % (", ".join(START_PROGRAMME), befehl), file=sys.stderr)
+                return 1
+            plugin_name = name or kurz if kurz in KATALOG else (name or _repo_name(quelle))
+            if not NAME_RE.match(plugin_name or ""):
+                print("Name ungültig: %r (muss [a-z0-9_-]{1,40} sein)" % plugin_name, file=sys.stderr)
+                return 1
+            d = _extern_plugin_json(plugin_name, "%s (fremder MCP-Server)" % plugin_name, start)
+            fehler = _start_pruefen(start)
+            if fehler:
+                print("Vertrag verletzt — nichts installiert:", file=sys.stderr)
+                for f in fehler:
+                    print("  - %s" % f, file=sys.stderr)
+                return 1
+        else:
+            d, fehler = vertrag_pruefen(dest)
+            if fehler:
+                print("Vertrag verletzt — nichts installiert:", file=sys.stderr)
+                for f in fehler:
+                    print("  - %s" % f, file=sys.stderr)
+                return 1
         plugin_name = name or d["name"]
+        if extern and kurz in KATALOG and not name:
+            plugin_name = kurz
         if not NAME_RE.match(plugin_name):
             print("Name ungültig: %r (muss [a-z0-9_-]{1,40} sein)" % plugin_name, file=sys.stderr)
             return 1
@@ -855,7 +978,11 @@ def add(quelle, name, ja):
         print("Plugin:    %s" % plugin_name)
         print("Titel:     %s" % d.get("titel", plugin_name))
         print("Schalter:  %s (Standard %s)" % (d.get("schalter", "?"), d.get("standard", "0")))
-        print("MCP:       %s" % d.get("mcp"))
+        if extern:
+            print("Start:     %s %s" % (d["start"]["command"], " ".join(d["start"]["args"])))
+            print("ACHTUNG:   Fremdcode – der Server läuft mit deinen Rechten, sobald das Plugin eingeschaltet wird.")
+        else:
+            print("MCP:       %s" % d.get("mcp"))
         print("Herkunft:  %s" % herkunft)
         print("Commit:    %s" % (commit[:12] or "?"))
         if os.path.exists(os.path.join(PLUGINS_USER, plugin_name)):
@@ -865,7 +992,17 @@ def add(quelle, name, ja):
             print("Abgebrochen — nichts installiert.")
             return 1
         os.makedirs(PLUGINS_USER, exist_ok=True)
-        shutil.move(dest, os.path.join(PLUGINS_USER, plugin_name))
+        ziel = os.path.join(PLUGINS_USER, plugin_name)
+        shutil.move(dest, ziel)
+        if extern:
+            with open(os.path.join(ziel, "plugin.json"), "w", encoding="utf-8") as f:
+                json.dump(d, f, ensure_ascii=False, indent=2)
+            # plugin.json gehört nicht ins Fremd-Repo: git pull soll nie daran scheitern
+            try:
+                with open(os.path.join(ziel, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
+                    f.write("\nplugin.json\n")
+            except OSError:
+                pass
         print("Installiert: %s" % os.path.join(PLUGINS_USER, plugin_name))
         print("Weiter: clau --plugin-setup %s   (danach ggf. clau --plugin-on %s)" % (plugin_name, plugin_name))
         return 0
@@ -875,7 +1012,7 @@ def add(quelle, name, ja):
 
 # ── update ─────────────────────────────────────────────────────────────────
 
-def update(name=None):
+def update(name=None, ja=False):
     gefunden = False
     fehlgeschlagen = 0
     for p in finden():
@@ -886,6 +1023,26 @@ def update(name=None):
         gefunden = True
         ordner = p["ordner"]
         alt = _git_head(ordner)
+        if p.get("start"):
+            # Fremdcode: neuen Stand erst holen und anzeigen, übernehmen nur nach Bestätigung
+            rc, err = _git_run(["-C", ordner, "fetch", "--depth", "1", "origin"])
+            if rc != 0:
+                print("Update %s fehlgeschlagen: %s" % (p["name"], err), file=sys.stderr)
+                fehlgeschlagen += 1
+                continue
+            neu = (_git_laufen(ordner, "rev-parse", "FETCH_HEAD") or "").strip()
+            if not neu or neu == alt:
+                print("%s: aktuell (%s)" % (p["name"], alt[:8] or "?"))
+                continue
+            print("%s: neuer Stand %s (installiert %s) – Fremdcode!" % (p["name"], neu[:8], alt[:8] or "?"))
+            if not _bestätigen("Fremden Code jetzt übernehmen?", ja):
+                print("Nicht übernommen (Update nur mit Bestätigung oder --yes).")
+                continue
+            rc, err = _git_run(["-C", ordner, "reset", "--hard", "FETCH_HEAD"])
+            print("%s: %s → %s" % (p["name"], alt[:8] or "?", _git_head(ordner)[:8] or "?") if rc == 0
+                  else "Update %s fehlgeschlagen: %s" % (p["name"], err))
+            fehlgeschlagen += 0 if rc == 0 else 1
+            continue
         rc, err = _git_run(["-C", ordner, "pull", "--ff-only"])
         if rc != 0:
             print("Update %s fehlgeschlagen: %s" % (p["name"], err), file=sys.stderr)
@@ -1107,6 +1264,11 @@ def _server_json_erzwungen(name, pairs):
     for p in finden():
         if p["name"] != name:
             continue
+        if p.get("start"):
+            e = _start_eintrag(p)
+            if e:
+                e["env"] = {k: w[k] for k in p["konfig"] if w.get(k)}
+            return e
         if not os.path.isfile(p["skript"]):
             return None
         env = {k: w[k] for k in p["konfig"] if w.get(k)}
@@ -1182,14 +1344,21 @@ def _args_agent(arg):
 
 
 def _args_add(arg):
-    """add QUELLE [NAME] [--yes] zerlegen → (quelle, name, ja)."""
+    """add QUELLE [NAME] [--befehl "…"] [--yes] zerlegen → (quelle, name, ja, befehl)."""
     ja = "--yes" in arg
-    rest = [a for a in arg if a != "--yes"]
+    befehl = None
+    rest = []
+    it = iter([a for a in arg if a != "--yes"])
+    for a in it:
+        if a == "--befehl":
+            befehl = next(it, None)
+        else:
+            rest.append(a)
     if not rest:
-        return None, None, ja
+        return None, None, ja, befehl
     quelle = rest[0]
     name = rest[1] if len(rest) > 1 else None
-    return quelle, name, ja
+    return quelle, name, ja, befehl
 
 
 if __name__ == "__main__":
@@ -1209,13 +1378,14 @@ if __name__ == "__main__":
     elif cmd == "menue-liste":
         menue_liste()
     elif cmd == "add":
-        quelle, name, ja = _args_add(args)
+        quelle, name, ja, befehl = _args_add(args)
         if not quelle:
-            print("add erwartet: <git-url oder Pfad> [name] [--yes]", file=sys.stderr)
+            print("add erwartet: <git-url oder Pfad> [name] [--befehl \"…\"] [--yes]", file=sys.stderr)
             sys.exit(1)
-        sys.exit(add(quelle, name, ja))
+        sys.exit(add(quelle, name, ja, befehl))
     elif cmd == "update":
-        sys.exit(update(args[0] if args else None))
+        _rest = [a for a in args if a != "--yes"]
+        sys.exit(update(_rest[0] if _rest else None, "--yes" in args))
     elif cmd == "remove":
         ja = "--yes" in args
         rest = [a for a in args if a != "--yes"]

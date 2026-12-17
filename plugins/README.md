@@ -106,6 +106,21 @@ Gegenstück in `plugins/` bleibt bis zur Umstellung erhalten (bei gleichem Namen
 |---|---|---|
 | `kicad` | [clau-plugin-kicad](https://github.com/DavidFroe/clau-plugin-kicad) | auf GitHub; `clau --plugin-add kicad` |
 
+## Fremde MCP-Server aus GitHub (ohne plugin.json)
+Ein fremdes MCP-Server-Repo (z. B. `haris-musa/excel-mcp-server`) lässt sich ohne Umbau einbinden:
+```
+clau --plugin-add excel                      # Kurzname aus dem Katalog (KATALOG/KATALOG_BEFEHL in plugins.py)
+clau --mcp-add https://github.com/<o>/<repo> [name] [--befehl "uvx --from {ordner} <programm> stdio"] [--yes]
+```
+- Das Repo wird flach geklont, **nichts wird ausgeführt**. Ohne `--befehl` wird bei Python-Repos der Startbefehl aus
+  `pyproject.toml` (`[project.scripts]`, ggf. `stdio` laut README) erkannt; sonst `--befehl` angeben.
+- `plugin.json` wird erzeugt: `start` = `{command, args}` statt `mcp`; `command` nur `uvx`, `uv`, `npx`, `node`, `python3`;
+  `{ordner}` = geklonter Repo-Ordner (Commit damit festgenagelt). Schalter `CLAU_<NAME>`, Standard `0`.
+- Anzeige von Lizenz, Commit und Startbefehl, dann j/N (ohne Terminal nur `--yes`).
+- `clau --plugin-update <name>` holt den neuen Stand, zeigt ihn und übernimmt ihn nur nach Bestätigung (`--yes`).
+- Ein-/Ausschalten wie gehabt: `clau --plugin-on|--plugin-off <name>`; Overlord: `plugin_installieren` (Katalog) und `plugin_schalten`.
+- Neuen Katalogeintrag: Zeile in `KATALOG` (URL) und `KATALOG_BEFEHL` (Startbefehl) in `plugins.py`.
+
 ## Projekt als Arbeitsordner (`sitzung_starten projekt=<Name>`)
 
 Hat das Plugin `agent.arbeitsordner` (Konfig-Schlüssel mit der Projektwurzel), kann eine Sitzung mit `projekt=<Name>`

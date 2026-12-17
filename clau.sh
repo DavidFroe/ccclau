@@ -4627,9 +4627,12 @@ Headless-Optionen:
                                   Wird per-Verzeichnis in .clau.conf gespeichert.
 
 Plugins (eigene Repos, siehe plugins/README.md):
-  clau --plugin-add <url|Pfad|kicad> [name] [--yes]
+  clau --plugin-add <url|Pfad|kicad|excel> [name] [--befehl "…"] [--yes]
                                   Plugin-Repo klonen, Vertrag prüfen, installieren
-                                  (Bestätigung j/N; ohne Terminal nur mit --yes)
+                                  (Bestätigung j/N; ohne Terminal nur mit --yes).
+                                  Fremde MCP-Server ohne plugin.json (z. B. excel): Startbefehl wird
+                                  erkannt oder per --befehl "uvx --from {ordner} prog stdio" gesetzt.
+                                  Alias: clau --mcp-add
   clau --plugin-list              Alle Plugins: Ort (eingebaut/benutzer), Schalter, an/aus, Herkunft+Commit
   clau --plugin-update [name]     Benutzer-Repo-Plugins per git pull --ff-only aktualisieren
   clau --plugin-setup <name>      Plugin einrichten (Ordner/Token/Modell; interaktiv oder --setze K=V)
@@ -10156,8 +10159,8 @@ for a in st.agenten():
         _sitzungen_dienst "$@"
         exit $?
         ;;
-      --plugin-add)
-        # clau --plugin-add <git-url oder Pfad> [name] [--yes] → plugins.py add
+      --plugin-add|--mcp-add)
+        # clau --plugin-add|--mcp-add <git-url oder Pfad> [name] [--befehl "…"] [--yes] → plugins.py add
         shift
         exec python3 "$PLUGINS_SCRIPT" add "$@"
         ;;
