@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """clau_fortschritt.py — Fortschritt einer Sitzung: Aufgabenliste (TodoWrite) oder Selbstmeldung des Modells.
 
-  clau_fortschritt.py set <0-100> [text]   Selbstmeldung (Sitzung aus $CLAU_SPAWN_SID)
+  clau_fortschritt.py set <0-100> [text]   Selbstmeldung (Sitzung aus $CLAU_SPAWN_SID, sonst $CLAUDE_CODE_SESSION_ID)
   clau_fortschritt.py lesen <id8|sid>      eine Zeile: "▓▓▓░░░░░ 3/8 (Text)" oder "▓▓░░░░░░ 25% (Text)" oder "-"
   clau_fortschritt.py panel <id8>          "<Modell>|<Fortschritt>" (für clau --panel)
   clau_fortschritt.py kurz <id>...         "<id>\t<▓▓░░░ 40%>" je Sitzung mit Fortschritt (Sitzungsliste)
@@ -9,7 +9,7 @@
 
 Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldung. Die Prozentzahl der Selbstmeldung ist eine Schätzung des Modells.
 """
-import glob, json, os, sys, time
+import glob, json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -121,9 +121,10 @@ def main(a):
         print("%s|%s" % (modell(a[1]), zeile(ermitteln(a[1]))))
         return 0
     if len(a) >= 2 and a[0] == "set":
-        sid = os.environ.get("CLAU_SPAWN_SID", "")
-        if not sid:
-            print("clau --fortschritt set: nur in einer mit --spawn gestarteten Sitzung (CLAU_SPAWN_SID fehlt)", file=sys.stderr)
+        # CLAU_SPAWN_SID setzt nur --spawn; nach dem Fortsetzen fehlt sie, Claude Code nennt die Sitzung dann selbst
+        sid = os.environ.get("CLAU_SPAWN_SID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", sid):
+            print("clau --fortschritt set: keine Sitzung erkannt (CLAU_SPAWN_SID und CLAUDE_CODE_SESSION_ID fehlen)", file=sys.stderr)
             return 1
         try:
             p = max(0, min(100, int(float(a[1]))))
