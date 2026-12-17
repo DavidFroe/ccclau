@@ -2063,11 +2063,16 @@ _spawn_server_json() {
 import json, os, sys
 env = {"CLAU_SPAWN_DIR": os.getcwd(), "PATH": os.environ.get("PATH", ""),
        "CLAU_PI_HOME": os.environ.get("CLAU_PI_HOME", "")}
+if sys.argv[4] == "1":      # A2A an: pi-Presets starten als ansprechbare tmux-Sitzungen
+    env["CLAU_A2A_AKTIV"] = "1"
+    for k in ("CLAU_A2A_NAME", "CLAU_A2A_DIR", "CLAU_A2A_PING", "TMUX", "TMUX_PANE"):
+        if os.environ.get(k):
+            env[k] = os.environ[k]
 if sys.argv[2] not in ("", "{}"):
     env["CLAU_SPAWN_PRESETS_JSON"] = sys.argv[2]
 if sys.argv[3]:
     env["CLAU_PI_BIN"] = sys.argv[3]
-print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp" "$pibin")"
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp" "$pibin" "$(_a2a_aktiv && echo 1 || echo 0)")"
   fi
   [[ -n "$sp" ]] && printf '%s\n' "$sp"
   return 0

@@ -135,23 +135,30 @@ def _lebt(pid):
         return False
 
 
-def anmelden(name, beschreibung="", rolle="", modell="", tmux_socket="", tmux_pane="", pid=None):
-    """Agent eintragen. Gehört der Name schon einem anderen lebenden Prozess, wird -<4 Zeichen> angehängt.
+def _aktiv(a):
+    """Lebt der Agent? Maßgeblich ist die Sitzung (pid, meist der Elternprozess des MCP-Servers) oder der MCP-Prozess (pid2)."""
+    return bool(a) and (_lebt(a.get("pid")) or _lebt(a.get("pid2")))
+
+
+def anmelden(name, beschreibung="", rolle="", modell="", tmux_socket="", tmux_pane="", pid=None, pid2=None):
+    """Agent eintragen. Gehört der Name schon einer anderen lebenden Sitzung, wird -<4 Zeichen> angehängt;
+    dieselbe Sitzung (gleiche pid) teilt sich den Namen, z. B. der A2A-MCP und der Spawn-MCP derselben Sitzung.
     Gibt den endgültigen Namen zurück."""
     _pruefe_name(name)
     d = verzeichnis()
     pid = int(pid or os.getpid())
+    pid2 = int(pid2) if pid2 else None
     with _sperre(d):
         final = name
         for versuch in range(20):
             alt = _lies(os.path.join(d, "agenten", final + ".json"))
-            if not alt or alt.get("pid") == pid or not _lebt(alt.get("pid")):
+            if not alt or alt.get("pid") == pid or not _aktiv(alt):
                 break
             final = "%s-%s" % (name[:34], uuid.uuid4().hex[:4])
         _schreib(os.path.join(d, "agenten", final + ".json"), {
             "name": final, "beschreibung": str(beschreibung)[:400], "rolle": str(rolle)[:60],
             "modell": str(modell)[:80], "tmux_socket": str(tmux_socket)[:300], "tmux_pane": str(tmux_pane)[:20],
-            "pid": pid, "seit": _jetzt(),
+            "pid": pid, "pid2": pid2, "seit": _jetzt(),
         })
     return final
 
@@ -165,7 +172,7 @@ def abmelden(name):
 def agent(name):
     d = verzeichnis()
     a = _lies(os.path.join(d, "agenten", _pruefe_name(name) + ".json"))
-    if a and not _lebt(a.get("pid")):
+    if a and not _aktiv(a):
         return None
     return a
 
@@ -181,7 +188,7 @@ def agenten():
         a = _lies(p)
         if not a:
             continue
-        if _lebt(a.get("pid")):
+        if _aktiv(a):
             aus.append(a)
         else:
             with contextlib.suppress(OSError):

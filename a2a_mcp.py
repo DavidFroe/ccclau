@@ -80,10 +80,10 @@ def _ich():
         try:
             _ICH["name"] = st.anmelden(
                 name, os.environ.get("CLAU_A2A_BESCHREIBUNG", ""), os.environ.get("CLAU_A2A_ROLLE", ""),
-                os.environ.get("CLAU_A2A_MODELL", ""), sock, pane)
+                os.environ.get("CLAU_A2A_MODELL", ""), sock, pane, pid=os.getppid(), pid2=os.getpid())
         except st.A2AFehler:
             _ICH["name"] = "agent-%d" % os.getpid()
-            st.anmelden(_ICH["name"], "", "", "", sock, pane)
+            st.anmelden(_ICH["name"], "", "", "", sock, pane, pid=os.getppid(), pid2=os.getpid())
     return _ICH["name"]
 
 

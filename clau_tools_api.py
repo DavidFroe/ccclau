@@ -134,7 +134,8 @@ def _presets():
 
 def _mcp(tool, args, presets):
     """Ein Werkzeug des Spawn-MCP als Unterprozess aufrufen. Gibt (Text, Fehlerflag) zurück."""
-    env = dict(os.environ, CLAU_SPAWN_DIR=os.environ.get("CLAU_TOOLS_ORDNER") or os.getcwd())
+    env = dict(os.environ, CLAU_SPAWN_DIR=os.environ.get("CLAU_TOOLS_ORDNER") or os.getcwd(), CLAU_A2A_NAME=_ich())
+    env.setdefault("CLAU_A2A_AKTIV", "1")          # pi-Presets als ansprechbare tmux-Sitzungen (Absender: die Brücke)
     if presets:
         env["CLAU_SPAWN_PRESETS_JSON"] = json.dumps(presets)
     p = subprocess.Popen([sys.executable, SPAWN_MCP], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

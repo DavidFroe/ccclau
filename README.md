@@ -924,6 +924,14 @@ Absender und Empfänger sehen eine Aufgabe; nur der Empfänger antwortet, nur de
 Schleifen: höchstens 16 KB je Nachricht, 30 Sendungen je Absender und Minute, 50 offene Aufgaben je Empfänger, Kettentiefe 6
 (`aus_aufgabe` zählt weiter).
 
+**pi-Agenten sind jetzt wie `--spawn`-Sitzungen:** Ist A2A an (und tmux da), startet ein pi-Preset über `spawn.starten` als benannte
+tmux-Sitzung (`clau --spawn-list`, `--spawn-stop` gelten auch dafür) und kommt sofort zurück. pi lädt dabei über seine eingebaute
+MCP-Unterstützung den A2A-Server (`-ne -e builtin:mcp`; ohne diesen Zusatz lädt `-ne` keinen MCP-Server). Der Auftrag geht als
+A2A-Aufgabe an den Agenten; Rückfragen stellt der Master mit `a2a_senden` (`task_id`), das Ergebnis kommt als `a2a_aufgabe`. Wartet der
+Agent gerade auf das Modell, wird der Anstoß eingereiht und danach bearbeitet. Den alten Einzellauf (Bericht im Werkzeugergebnis) gibt es mit
+`blockierend=true`, bei `CLAU_PI_TMUX=0`, ohne tmux oder ohne A2A. Getestet mit pi 1.8.0 (Attrappe als Modell, eigener tmux-Socket);
+mit einem echten Modell noch nicht. Der Team-Modus (`pi_team_mcp`) und `pi_sub` bleiben Einzelläufe.
+
 **Fremde A2A-Clients:** `clau --a2a-server [--port 17878]` (nur `127.0.0.1`) bietet die Agent Cards
 (`/agents/<name>/.well-known/agent-card.json`) und die JSON-RPC-Bindung `POST /agents/<name>/a2a` mit `SendMessage`, `GetTask`,
 `ListTasks`, `CancelTask`. Streaming und Push-Benachrichtigungen werden nicht unterstützt. Zugang nur mit `Authorization: Bearer <Token>`
