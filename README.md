@@ -930,6 +930,29 @@ Schleifen: höchstens 16 KB je Nachricht, 30 Sendungen je Absender und Minute, 5
 (Token in `~/.config/clau/a2a.token`, wird beim ersten Start angelegt und nie ausgegeben); der Absender steht in `X-A2A-Sender`
 und darf kein angemeldeter Agent sein. Für andere Rechner nur über einen SSH-Tunnel, nicht auf `0.0.0.0` binden.
 
+## Open WebUI & Co.: Agenten aus einer Weboberfläche steuern (`clau --tools-api`)
+`clau_tools_api.py` ist ein kleiner Werkzeug-Server mit OpenAPI-Beschreibung. Open WebUI (oder jede Oberfläche, die OpenAPI-Werkzeuge
+einbinden kann) bekommt damit Werkzeuge, um ccclau-Agenten zu **starten, anzusehen, anzusprechen und zu beenden**.
+Er nutzt den Spawn-MCP (gleiche Preset-Regeln) und das A2A-Postfach; Nur Python-Standardbibliothek.
+
+Start: `clau --tools-api` (Standard `127.0.0.1:17879`). Beim ersten Start entsteht das Token `~/.config/clau/tools-api.token` (0600, wird
+nie ausgegeben). In Open WebUI als **globalen Werkzeug-Server** eintragen (Admin-Einstellungen → Externe Werkzeuge; die Menünamen unterscheiden sich
+je Version): URL `http://127.0.0.1:17879`, Beschreibung `/openapi.json`, Anmeldung „Bearer“ mit dem Token. Läuft Open WebUI in Docker oder in einer
+VM, muss der Server die Brückenadresse des Rechners hören (`clau --tools-api --host <Brücken-IP>`; die Adresse steht dann auch als erlaubter Host);
+weitere Namen mit `CLAU_TOOLS_HOSTS=name1,name2`.
+
+| Werkzeug | Zweck |
+|---|---|
+| `agenten_liste`, `agent_status`, `agent_bildschirm` | laufende Sitzungen, Stand, letzte Terminal-Zeilen (untrusted) |
+| `agent_starten` | neuer Agent; Modell/Rechte nur aus den Presets, ohne Presets fest `owl:141` mit Effort low |
+| `agent_stoppen` | Agent sofort beenden (wenn er außer Kontrolle gerät) |
+| `a2a_agenten`, `a2a_senden`, `a2a_aufgaben`, `a2a_aufgabe`, `a2a_abbrechen` | Aufgaben an Agenten (A2A), Ergebnisse abholen |
+| `system_info` | Last, freier Speicher, Zahl der Sitzungen |
+
+Schutz: Token ist Pflicht, die Host-Kopfzeile wird geprüft, Arbeitsordner nur unterhalb von `CLAU_TOOLS_ORDNER` (Standard `~/ccclau-agenten`).
+Beenden und Bildschirm gehen nur bei Sitzungen, die über die Brücke gestartet wurden oder als A2A-Agent angemeldet sind; deine eigenen Sitzungen
+(z. B. der Master) bleiben unberührt. `CLAU_TOOLS_ALLE_STOPPEN=1` hebt das auf.
+
 ## Plugins (eingebaut und aus eigenen Repos)
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`

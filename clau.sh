@@ -4537,6 +4537,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
   clau --a2a-list                 angemeldete A2A-Agenten dieses Rechners (Master, Subagenten)
   clau --a2a-server [--port N]    A2A-HTTP-Zugang für fremde Clients (nur 127.0.0.1, Bearer-Token in ~/.config/clau/a2a.token)
+  clau --tools-api [--port N]     Werkzeug-Server (OpenAPI) für Open WebUI: Agenten starten/ansehen/ansprechen/beenden
+                                  (nur 127.0.0.1, Bearer-Token in ~/.config/clau/tools-api.token)
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
                                   nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
@@ -10100,6 +10102,10 @@ for a in st.agenten():
       --a2a-server)
         shift
         exec python3 "$CLAU_DIR/a2a_server.py" "$@"
+        ;;
+      --tools-api)
+        shift
+        exec python3 "$CLAU_DIR/clau_tools_api.py" "$@"
         ;;
       --sitzungen)
         # clau --sitzungen [liste] → Plugin-Sitzungen des Sitzungsdienstes
