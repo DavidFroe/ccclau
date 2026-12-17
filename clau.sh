@@ -2006,6 +2006,31 @@ _overlord_claude_args() {
 }
 
 # Spawn-MCP (Subagenten-Presets) als Server-JSON; leer, wenn aus. Für owl- UND Claude-Modelle.
+# ccclauwebui: on|off schaltet die Erlaubnis (Standard aus), start|stop|status steuert den Webserver (Port CLAU_WEBUI_PORT, Standard 80).
+_webui_cmd() {
+  local sub="${1:-status}" py="${CLAU_PYTHON_EXE:-python3}"
+  [[ $# -eq 0 ]] || shift
+  local port="${CLAU_WEBUI_PORT:-80}" host="" a
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --port) port="${2:-}"; shift 2 || break ;;
+      --host) host="${2:-}"; shift 2 || break ;;
+      *) echo "--webui: unbekannte Option: $1" >&2; return 1 ;;
+    esac
+  done
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || { echo "--webui: --port erwartet eine Zahl" >&2; return 1; }
+  case "$sub" in
+    on)  CLAU_WEBUI=1; CLAU_WEBUI_PORT="$port"; save_config; echo "ccclauwebui erlaubt (Port $port). Starten: clau --webui start" ;;
+    off) "$py" "$CLAU_DIR/clau_webui.py" stop || true; CLAU_WEBUI=0; save_config; echo "ccclauwebui ausgeschaltet." ;;
+    start)
+      [[ "${CLAU_WEBUI:-0}" == "1" ]] || { echo "ccclauwebui ist ausgeschaltet (Standard). Einschalten: clau --webui on [--port N]" >&2; return 1; }
+      local args=(start --port "$port"); [[ -z "$host" ]] || args+=(--host "$host")
+      "$py" "$CLAU_DIR/clau_webui.py" "${args[@]}" ;;
+    stop|status) "$py" "$CLAU_DIR/clau_webui.py" "$sub" ;;
+    *) echo "Aufruf: clau --webui on|off|start|stop|status [--port N] [--host ADRESSE]" >&2; return 1 ;;
+  esac
+}
+
 # A2A (Agent-zu-Agent-Aufgaben, a2a_mcp.py): CLAU_A2A=1 an, 0 aus, "auto" (Standard) = an, wenn die Subagenten-Werkzeuge (spawn) an sind.
 _a2a_aktiv() {
   case "${CLAU_A2A:-auto}" in
@@ -3403,7 +3428,7 @@ _conf_fallback_file() {
 # Update-Check/Websuche).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
+  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_MATLAB CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_WEBUI CLAU_WEBUI_PORT CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -4133,6 +4158,8 @@ load_config() {
   : "${CLAU_GITEA_PROJECT:=1}"
   : "${CLAU_SPAWN_MCP:=0}"
   : "${CLAU_A2A:=auto}"
+  : "${CLAU_WEBUI:=0}"
+  : "${CLAU_WEBUI_PORT:=80}"
   : "${CLAU_PI_SUB_MODEL:=}"
   : "${CLAU_PI_SUB_MAX:=3}"
   # Sessions je Seite in den Session-Listen
@@ -4257,6 +4284,8 @@ CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_SPAWN_MCP="${CLAU_SPAWN_MCP:-0}"
 CLAU_A2A="${CLAU_A2A:-auto}"
+CLAU_WEBUI="${CLAU_WEBUI:-0}"
+CLAU_WEBUI_PORT="${CLAU_WEBUI_PORT:-80}"
 CLAU_PI_SUB_MODEL="${CLAU_PI_SUB_MODEL:-}"
 CLAU_PI_SUB_MAX="${CLAU_PI_SUB_MAX:-3}"
 CLAU_MATLAB="${CLAU_MATLAB:-0}"
@@ -4537,6 +4566,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
   clau --a2a-list                 angemeldete A2A-Agenten dieses Rechners (Master, Subagenten)
   clau --a2a-server [--port N]    A2A-HTTP-Zugang für fremde Clients (nur 127.0.0.1, Bearer-Token in ~/.config/clau/a2a.token)
+  clau --webui on|off|start|stop|status [--port N]   ccclauwebui: Rahmen aus Chat (Open WebUI), Git (Gitea) und Wiki, Standardport 80
+                                  (Standard: aus; Windows und Linux; nur 127.0.0.1, andere Adressen nur mit Passwort)
   clau --tools-api [--port N]     Werkzeug-Server (OpenAPI) für Open WebUI: Agenten starten/ansehen/ansprechen/beenden
                                   (nur 127.0.0.1, Bearer-Token in ~/.config/clau/tools-api.token)
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
@@ -4662,6 +4693,8 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:129" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
+  CLAU_WEBUI="0"                     1 = ccclauwebui erlaubt (clau --webui start), CLAU_WEBUI_PORT="80" Port (z. B. 81 wenn 80 belegt ist);
+                                     CLAU_WEBUI_CHAT_URL (Open WebUI), CLAU_WEBUI_GIT_URL, CLAU_WEBUI_PASSWORT (nötig außerhalb von 127.0.0.1)
   CLAU_A2A="auto"                    Aufgaben zwischen Master und Subagenten (A2A, a2a_mcp.py): auto = an, wenn spawn an ist; 1 an, 0 aus.
                                      CLAU_A2A_PING=0 schaltet den Hinweis in die tmux-Sitzung des Empfängers ab
   CLAU_LIST_MAX="50"                 Sessions je Seite in den Session-Listen (Menü m)
@@ -10106,6 +10139,11 @@ for a in st.agenten():
       --tools-api)
         shift
         exec python3 "$CLAU_DIR/clau_tools_api.py" "$@"
+        ;;
+      --webui)
+        shift
+        _webui_cmd "$@"
+        exit $?
         ;;
       --sitzungen)
         # clau --sitzungen [liste] → Plugin-Sitzungen des Sitzungsdienstes

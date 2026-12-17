@@ -953,6 +953,33 @@ Schutz: Token ist Pflicht, die Host-Kopfzeile wird geprüft, Arbeitsordner nur u
 Beenden und Bildschirm gehen nur bei Sitzungen, die über die Brücke gestartet wurden oder als A2A-Agent angemeldet sind; deine eigenen Sitzungen
 (z. B. der Master) bleiben unberührt. `CLAU_TOOLS_ALLE_STOPPEN=1` hebt das auf.
 
+## ccclauwebui: Rahmen für Chat, Git und Wiki (`clau --webui`)
+Ein eigener kleiner Webserver (`clau_webui.py`, nur Python-Standardbibliothek, **Linux und Windows**) mit einer Seite und drei Reitern:
+**Chat** (Open WebUI), **Git** (die eigene Gitea-Instanz von ccclau) und **Wiki** (das Wiki des Second Brain, `brain/wiki`, nur Lesen,
+mit Suche und Seitenansicht). Die Programme werden nicht verändert oder nachgebaut, nur eingebettet; Updates von Open WebUI und Gitea
+brauchen daher keine Anpassung hier.
+
+**Standard: aus.** Einschalten und starten:
+```
+clau --webui on            # erlaubt den Rahmen (Standardport 80); eigener Port: clau --webui on --port 81
+clau --webui start         # startet im Hintergrund;  stop | status | off
+```
+Dann `http://127.0.0.1/` (bzw. der gewählte Port). Port 80 braucht unter Linux root oder eine Freigabe, unter Windows darf kein anderer
+Dienst (z. B. IIS) darauf lauschen; sonst bricht der Start mit einem Hinweis ab und du nimmst `--port 81`.
+
+- **Chat:** `CLAU_WEBUI_CHAT_URL=http://127.0.0.1:3001` (Adresse deines Open WebUI). Ohne Eintrag zeigt der Reiter eine Anleitung.
+  Agenten aus Open WebUI steuern: `clau --tools-api` (siehe oben).
+- **Git:** die eigene Gitea-Instanz (Einstellungen → Gitea einschalten und installieren); der Rahmen hält sie am Leben. Eine andere Gitea:
+  `CLAU_WEBUI_GIT_URL=…`.
+- **Wiki:** liest `CLAU_BRAIN_DIR/wiki` (sonst `brain/wiki`); alles wird maskiert, Links nur `http`/`https`/`mailto`; die Suche nutzt den
+  vorhandenen Index von `brain/suche.py`.
+- **Sicherheit:** bindet nur `127.0.0.1`. Jede andere Adresse (`--host`) verlangt `CLAU_WEBUI_PASSWORT` (HTTP-Basic, Benutzer `clau`);
+  ohne Passwort bricht der Start ab. Die Host-Kopfzeile wird geprüft (weitere Namen: `CLAU_WEBUI_HOSTS`). `stop` beendet nur einen
+  Prozess, der auf seinem Port wirklich ccclauwebui meldet.
+- **Einbetten:** Chat und Git erscheinen als Rahmen (iframe). Sendet das Programm eine Sperre gegen Einbetten (`X-Frame-Options`), bleibt der
+  Rahmen leer — dann „in eigenem Fenster ↗“ oben rechts nutzen oder die Sperre beim Programm bzw. im vorgeschalteten Webserver
+  (Open WebUI hinter nginx: den Header entfernen) lockern. Das Wiki ist immer eingebettet.
+
 ## Plugins (eingebaut und aus eigenen Repos)
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`

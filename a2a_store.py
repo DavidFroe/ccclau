@@ -125,14 +125,13 @@ def _schreib(pfad, daten):
 # ── Agenten ─────────────────────────────────────────────────────────────────
 
 def _lebt(pid):
+    """Läuft der Prozess? Über clau_plattform (unter Windows darf man dafür nicht os.kill(pid, 0) nehmen)."""
     if not pid:
         return False
     try:
-        os.kill(int(pid), 0)
-        return True
-    except PermissionError:
-        return True
-    except (OSError, ValueError):
+        from clau_plattform import pid_alive
+        return pid_alive(int(pid))
+    except (OSError, ValueError, ImportError):
         return False
 
 
