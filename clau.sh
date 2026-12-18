@@ -8205,7 +8205,7 @@ choose_panel() {
       mdl="${row%%|*}"; row="${row#*|}"; ph="${row%%|*}"; fort="${row#*|}"
       # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
-      local _sh; _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"; [[ -z "$_sh" ]] || fort="$_sh  $fort"
+      local _sh; _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"; if [[ -n "$_sh" ]]; then [[ "$fort" == "-" ]] && fort="$_sh" || fort="$_sh  $fort"; fi
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
       [[ "${tiefe[$tn]:-0}" -eq 0 ]] || nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$nm")"
@@ -8311,7 +8311,9 @@ _spawn_list() {
     local _sh _nm; _nm="$(_tmux_display_name "$tn")"
     [[ "${tiefe[$tn]:-0}" -eq 0 ]] || _nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$_nm")"
     _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"
-    printf '%-14s %-10s %-26s %s%s\n' "$tn" "${state[$tn]:-?}" "$_nm" "${_sh:+$_sh · }" "$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
+    local _f; _f="$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
+    if [[ -n "$_sh" ]]; then [[ "$_f" == "-" ]] && _f="$_sh" || _f="$_sh · $_f"; fi
+    printf '%-14s %-10s %-26s %s\n' "$tn" "${state[$tn]:-?}" "$_nm" "$_f"
   done
   # Plugin-Sitzungen des Sitzungsdienstes mit Kennzeichen [<plugin>]
   python3 "$CLAU_DIR/clau_sitzungen.py" liste 2>/dev/null \

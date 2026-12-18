@@ -270,6 +270,20 @@ class Starten(Basis):
         self.assertEqual(stufen.laden(job)["zustand"], "abgebrochen")
 
 
+class Gesamt(Basis):
+    def test_gesamtfortschritt_und_todo_pflicht(self):
+        job = self.neu()
+        stufen.aendern(job, lambda x: x.update(tn="clau-33333333"))
+        self.assertEqual(stufen.gesamt_prozent(stufen.laden(job)), 0)
+        self.assertIn("0%", stufen.hinweis("clau-33333333"))
+        stufen.aendern(job, lambda x: x["stufen"]["A"].update(zustand="wartet", t=time.time()))
+        self.assertEqual(stufen.gesamt_prozent(stufen.laden(job)), 33)          # Stufe A von 3 fertig gemeldet
+        stufen.aendern(job, lambda x: x.update(aktuell=2))
+        stufen.aendern(job, lambda x: x["stufen"]["C"].update(zustand="wartet", t=time.time()))
+        self.assertEqual(stufen.gesamt_prozent(stufen.laden(job)), 100)
+        self.assertIn("TodoWrite", stufen.stufen_prompt(stufen.laden(job)))
+
+
 class Mcp(Basis):
     def rufe(self, job, zeilen):
         env = dict(os.environ, CLAU_STUFEN_JOB=job) if job else {k: v for k, v in os.environ.items() if k != "CLAU_STUFEN_JOB"}

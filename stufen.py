@@ -207,6 +207,7 @@ def stufen_prompt(s, neustart=""):
     if st["pruefung"]:
         p.append("Prüftor dieser Stufe (läuft automatisch in stufe_fertig, Exit 0 = grün): %s" % st["pruefung"])
     p += ["", "## Regeln",
+          "- Lege als Allererstes mit TodoWrite eine kurze Aufgabenliste für diese Stufe an und hake Punkte ab – das Panel zeigt daraus deinen Fortschritt.",
           "- Erledige nur diese Stufe. Den Plan kannst du nicht ändern.",
           "- Am Ende rufe das Werkzeug stufe_fertig(stufe=\"%s\", zusammenfassung=<eine bis zwei Zeilen>, dateien=[geänderte Dateien]) auf." % st["id"],
           "- Ist die Prüfung rot, behebe den Fehler und rufe stufe_fertig erneut auf. Kommt \"korrigiere: …\", arbeite das in dieser Stufe ab.",
@@ -371,13 +372,35 @@ def auto_setzen(name, aus):
     return s["job"]
 
 
+def gesamt_prozent(s):
+    """Fortschritt des GANZEN Plans in %: erledigte Stufen + Anteil der laufenden (eigene Aufgabenliste des Subs, sonst 0; wartend = voll)."""
+    n = len(s["plan"]["stufen"])
+    i = min(s["aktuell"], n)
+    z = s["stufen"][s["plan"]["stufen"][min(i, n - 1)]["id"]]["zustand"]
+    innen = 100 if z in ("wartet", "freigegeben") else 0
+    if not innen and s.get("tn"):
+        try:
+            import clau_fortschritt
+            r = clau_fortschritt.ermitteln(s["tn"])
+            innen = int((r or {}).get("prozent") or 0)
+        except Exception:
+            innen = 0
+    return max(0, min(100, round(100 * (i + innen / 100) / n)))
+
+
 def hinweis(tn):
     """Kurztext für --spawn-list und Panel zur tmux-Sitzung tn, sonst ''."""
     for s in alle_jobs():
         if s.get("tn") != tn or s.get("zustand") != "laeuft":
             continue
         e = status(s["job"])
-        i = "Stufe %s/%d" % (e["stufe"], e["von"])
+        try:
+            import clau_fortschritt
+            p = gesamt_prozent(s)
+            gesamt = " %s %d%%" % (clau_fortschritt.balken(p), p)
+        except Exception:
+            gesamt = ""
+        i = "Stufe %s/%d%s" % (e["stufe"], e["von"], gesamt)
         if e["zustand"] == "wartet auf Freigabe":
             st = s["stufen"][e["stufe"]]
             w = int(_jetzt() - st.get("t", _jetzt()))
