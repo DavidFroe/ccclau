@@ -369,7 +369,7 @@ class Verdrahtung(unittest.TestCase):
     def test_clau_sh(self):
         src = open(REPO + "/clau.sh", encoding="utf-8").read()
         for s in ("--stufen) stufen_plan=", "--eltern) eltern=", "_stufen_server_json()", 'srv["stufen"]', "└ Sub: ",
-                  'stufen.py" hinweis', "CLAU_STUFEN_JOB"):
+                  'stufen.py" zeilen', "CLAU_STUFEN_JOB"):
             self.assertIn(s, src)
         subprocess.run(["bash", "-n", REPO + "/clau.sh"], check=True)
 
