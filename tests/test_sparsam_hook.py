@@ -118,7 +118,7 @@ class T(unittest.TestCase):
         r = subprocess.run([sys.executable, HOOK, "settings"], env=self.env, capture_output=True, text=True)
         d = json.load(open(r.stdout.strip()))
         self.assertIn("sparsam_hook.py", d["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
-        self.assertEqual(d["hooks"]["PreToolUse"][0]["matcher"], "Read|Bash")
+        self.assertEqual(d["hooks"]["PreToolUse"][0]["matcher"], "*")
         self.assertTrue(d["hooks"]["PostToolUse"][0]["hooks"][0]["command"].endswith(" post"))
 
 

@@ -124,6 +124,17 @@ def baum(namen):
         tief(n, 0)
     return aus
 
+def schleife_info(tn):
+    """{"n","name","beispiel"} wenn die Sitzung gerade in einer Schleife steckt (ab Panel-Schwelle), sonst None."""
+    try:
+        import schleife
+        pfad = finde(tn)[1]
+        r = schleife.erkennen(pfad) if pfad else None
+        return r if r and r["n"] >= schleife.SCHWELLEN["panel"] else None
+    except Exception:
+        return None
+
+
 def stufen_hinweis(tn):
     """Stufenarbeit (stufen.py): 'Stufe B/3 (auto)', 'wartet auf Freigabe 3:12' … oder ''. Fehler → ''."""
     try:
@@ -239,6 +250,10 @@ def main(a):
         for n, t in baum(a[1:]):
             print("%s\t%d" % (n, t))
         return 0
+    if len(a) == 2 and a[0] == "schleife":
+        r = schleife_info(a[1])
+        print("↻ Schleife %d× (%s)" % (r["n"], r["name"]) if r else "")
+        return 0
     if len(a) == 2 and a[0] == "titel":
         print(titel(a[1]))
         return 0
@@ -257,6 +272,9 @@ def main(a):
             if sid not in ph:                  # Sitzung ohne Verlaufsdatei: volle ID über den Proxy-Status suchen
                 sid = next((x for x in ph if x.startswith(k.replace("clau-", ""))), sid)
             p = (txt(*ph[sid]) + tempo(st.get(sid, {}))) if sid in ph else "-"
+            sl = schleife_info(k)
+            if sl:
+                p = "↻ Schleife %d×" % sl["n"]
             print("%s\t%s|%s|%s%s" % (k, modell(k), p, zeile(ermitteln(k)), still_satz(k)))
         return 0
     if len(a) >= 2 and a[0] == "kurz":           # "<id>\t<kurz>" je Sitzung mit Fortschritt (für die Sitzungsliste)
@@ -306,7 +324,7 @@ def main(a):
             aus.append({"tmux": t[0], "zustand": t[1] if len(t) > 1 else "", "name": t[2] if len(t) > 2 else "",
                         "fortschritt": r, "still_min": still_min(t[0]),
                         "still_grund": "anfrage" if anfrage_still(t[0]) is not None else "werkzeug",
-                        "eltern": eltern(t[0]) or None, "subagent": bool(eltern(t[0])), "stufe": stufen_hinweis(t[0]) or None})
+                        "schleife": (schleife_info(t[0]) or {}).get("n"), "eltern": eltern(t[0]) or None, "subagent": bool(eltern(t[0])), "stufe": stufen_hinweis(t[0]) or None})
         print(json.dumps(aus, ensure_ascii=False))
         return 0
     print(__doc__)

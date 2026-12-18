@@ -1000,6 +1000,12 @@ Für QuiteQue-Modelle gibt es zusätzlich die Preset-Felder `kompakt=ja` (claw-c
 (`weiter`, `korrigiere`, `stopp` jederzeit). Standard aus. Plan, Ablauf und Grenzen: `docs/STUFEN.md`. Im Panel und in `clau --spawn-list` stehen
 Subagenten eingerückt unter ihrer Master-Sitzung (`└ Sub:`) mit dem Stufenstand; Panel-Taste `x<Nr>` beendet eine Sitzung.
 
+### Schleifen-Erkennung
+
+Steckt ein Agent in einer Schleife (derselbe Aufruf mit gleichem Ergebnis, 5× oder mehr), erkennt ccclau das aus dem Verlauf: Hinweis an den
+Sub (ab 5×) und Sperre des identischen Aufrufs (ab 8×) mit den Sparsam-Hooks, Markierung `↻ Schleife N×` im Panel (ab 8×), im Stufenlauf Neustart
+mit Übergabe (ab 15×). Wechselnde Ergebnisse, Änderungen dazwischen und Warte-Befehle zählen nicht. Einzelheiten: `docs/SCHLEIFE.md`.
+
 ## Plugins (eingebaut und aus eigenen Repos)
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`

@@ -20,7 +20,8 @@ import shlex
 import sys
 import time
 
-STANDARD = {"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "anfrage_still_min": 20, "warnungen": [60, 80], "fenster": 97000}
+STANDARD = {"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "anfrage_still_min": 20, "warnungen": [60, 80], "fenster": 97000,
+            "schleife_hinweis": 5, "schleife_sperre": 8}
 SCAN_BYTES = 4 * 1024 * 1024
 LESEBEFEHLE = {"cat", "sed", "grep", "egrep", "fgrep", "head", "tail", "less", "more", "awk", "nl", "tac", "rg", "sort", "uniq"}
 KUERZER = re.compile(r"(?:^|[\s|;&])(?:cut\s+-[cb]|fold\b|head\s+-c|tail\s+-c|wc\b|awk\s+.*substr)")
@@ -115,10 +116,28 @@ def bash_pruefen(befehl, cwd, k):
     return None
 
 
+def schleife_grund(d, k):
+    """Gesperrt, wenn derselbe Aufruf schon so oft in Folge mit gleichem Ergebnis lief (Stufe 2 der Schleifen-Eskalation)."""
+    tr, ab = d.get("transcript_path") or "", k.get("schleife_sperre", 0)
+    if not tr or ab <= 0:
+        return None
+    try:
+        import schleife
+        if schleife.sperre_noetig(tr, d.get("tool_name") or "", d.get("tool_input") or {}, ab):
+            return ("Gesperrt: genau dieser Aufruf lief schon %d× hintereinander mit identischem Ergebnis – ein weiterer bringt nichts Neues. "
+                    "Ändere das Vorgehen: prüfe, ob Name, Pfad oder Annahme stimmen (z. B. nur nach dem Präfix suchen, andere Datei, andere Schreibweise), "
+                    "oder melde per a2a_antworten, dass du feststeckst." % ab)
+    except Exception:
+        return None
+    return None
+
+
 def pre(d, k):
     name = d.get("tool_name") or ""
     ti = d.get("tool_input") or {}
-    grund = None
+    grund = schleife_grund(d, k)
+    if grund:
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": grund}}
     if name == "Read":
         if not ti.get("limit"):
             p = ti.get("file_path") or ""
@@ -204,6 +223,25 @@ def post(d, k):
             if hoechste >= 80:
                 text += " Der Kontext ist fast voll – nichts Großes mehr lesen, nur lese/suche/test_kurz benutzen."
             ausgabe = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}
+    # Schleifen-Erkennung (Stufe 1: Hinweis, einmal je Wiederholungsfolge und noch einmal bei 12)
+    try:
+        import schleife
+        r = schleife.erkennen(tr) if tr else None
+        if not r:
+            st.pop("schleife_gewarnt", None)
+        elif r["n"] >= k.get("schleife_hinweis", 5):
+            gew = st.setdefault("schleife_gewarnt", {})
+            key = "%s:%s" % (r["name"], r["h"])
+            stufe = 2 if r["n"] >= 12 else 1
+            if gew.get(key, 0) < stufe:
+                gew[key] = stufe
+                t = ("Du wiederholst denselben Aufruf (%s, %d× in Folge, gleiches Ergebnis). Das bringt nichts Neues – wähle einen anderen Ansatz: "
+                     "prüfe deine Annahme (Name/Pfad/Datei), suche breiter oder anders, oder melde per a2a_antworten, dass du feststeckst." % (r["name"], r["n"]))
+                if ausgabe:
+                    t = ausgabe["hookSpecificOutput"]["additionalContext"] + " " + t
+                ausgabe = {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": t}}
+    except Exception:
+        pass
     try:
         stempel_schreiben(sid, st)
     except OSError:
@@ -215,7 +253,7 @@ def settings_schreiben():
     skript = os.path.abspath(__file__)
     basis = "%s %s" % (shlex.quote(sys.executable), shlex.quote(skript))
     s = {"hooks": {
-        "PreToolUse": [{"matcher": "Read|Bash", "hooks": [{"type": "command", "command": basis + " pre", "timeout": 10}]}],
+        "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": basis + " pre", "timeout": 10}]}],
         "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": basis + " post", "timeout": 10}]}],
     }}
     os.makedirs(cache_ordner(), mode=0o700, exist_ok=True)

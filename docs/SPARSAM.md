@@ -76,3 +76,5 @@ Fehlende Werte gelten als Standard. Weitere Umgebung: `CLAU_SPARSAM_MAX_ZEILEN` 
 - Die Hooks sind mit Hook-Eingaben getestet, nicht mit einer echten Claude-Code-Sitzung. Hat die Fernsteuerung schon eine eigene
   `--settings`-Datei (`CLAU_API_HOOK_SETTINGS`), werden die Sparsam-Hooks nicht zusätzlich eingehängt (Claude Code nimmt nur eine).
 - Beispiel: auf einer Datei mit 31 000 Zeilen (96 MB, Zeilen über 3100 Zeichen) liefert `lese` 6120 Zeichen in 0,1 s; `cat datei` lehnt der Hook ab.
+
+Schleifen (derselbe Aufruf, gleiches Ergebnis): Hinweis und Sperre über diese Hooks, siehe `docs/SCHLEIFE.md`.

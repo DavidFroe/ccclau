@@ -458,6 +458,16 @@ def _still_standard(tn):
         return None
 
 
+def _schleife_standard(tn):
+    try:
+        import clau_fortschritt
+        import schleife
+        pfad = clau_fortschritt.finde(tn)[1]
+        return schleife.erkennen(pfad) if pfad else None
+    except Exception:
+        return None
+
+
 def _sitzung_lebt(tn):
     return subprocess.run(["tmux", "has-session", "-t", "=" + tn], capture_output=True).returncode == 0
 
@@ -491,9 +501,12 @@ def _starten(s, prompt):
 class Lauf:
     """Aufsicht über einen Auftrag. tick() = ein Durchlauf (testbar); lauf() wiederholt ihn bis zum Ende."""
 
-    def __init__(self, job, jetzt=_jetzt, still=_still_standard, lebt=_sitzung_lebt, beenden=_sitzung_beenden, starten=_starten, melden=a2a_melden):
+    def __init__(self, job, jetzt=_jetzt, still=_still_standard, lebt=_sitzung_lebt, beenden=_sitzung_beenden, starten=_starten, melden=a2a_melden,
+                 schleife=_schleife_standard):
         self.job, self.jetzt, self.still, self.lebt, self.beenden, self.starten, self.melden = job, jetzt, still, lebt, beenden, starten, melden
+        self.schleife = schleife
         self.hang_min = 20.0
+        self.schleife_n = 15            # Aufrufe in Folge mit gleichem Ergebnis (schleife.SCHWELLEN["neustart"])
 
     def _ende(self, zustand, text):
         s = laden(self.job)
@@ -536,6 +549,12 @@ class Lauf:
                 if m is not None and m >= self.hang_min:
                     self.beenden(s["tn"])
                     neustart = "Die vorige Sitzung hing %d min ohne Token und wurde neu gestartet; prüfe zuerst, was schon geändert ist." % m
+                else:
+                    sl = self.schleife(s["tn"])
+                    if sl and sl["n"] >= self.schleife_n:
+                        self.beenden(s["tn"])
+                        neustart = ("Die vorige Sitzung steckte in einer Schleife (%d× derselbe Aufruf %s mit gleichem Ergebnis) und wurde neu gestartet. "
+                                    "Wiederhole das nicht: prüfe deine Annahme und wähle einen anderen Ansatz." % (sl["n"], sl["name"]))
             if not neustart:
                 return True
             if s["neustarts"] >= plan["max_neustarts"]:

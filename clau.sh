@@ -8317,6 +8317,7 @@ _spawn_list() {
     local _sz=(); mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"
     local _f; _f="$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
     [[ -z "$_sh" ]] || _f="$_sh"
+    local _sl; _sl="$(python3 "$CLAU_DIR/clau_fortschritt.py" schleife "$tn" 2>/dev/null || true)"; [[ -z "$_sl" ]] || _f="$_sl · $_f"
     printf '%-14s %-10s %-26s %s\n' "$tn" "${state[$tn]:-?}" "$_nm" "$_f"
     local _zi; for (( _zi=1; _zi<${#_sz[@]}; _zi++ )); do printf '%-14s %-10s %s\n' "" "" "   ${_sz[$_zi]}"; done
   done
