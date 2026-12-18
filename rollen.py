@@ -14,7 +14,7 @@ Aufruf:
   rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
   rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
-  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein] [pruefung=Befehl]
+  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein] [pruefung=Befehl] [sparsam=auto|ja|nein]
                                            Preset anlegen/ändern (effort wirkt nur bei harness=claude)
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-umbenennen <alt> <neu>  Preset umbenennen (Felder/Platz bleiben, Plugin-Zuordnung zieht mit)
@@ -176,8 +176,13 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung"):
-            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen oder pruefung sein, nicht %r" % feld)
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam"):
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung oder sparsam sein, nicht %r" % feld)
+        if feld == "sparsam" and v not in ("", "auto", "ja", "nein"):
+            raise ValueError("sparsam muss auto, ja oder nein sein, nicht %r" % v)
+        if feld == "sparsam" and v in ("", "auto"):
+            neu.pop("sparsam", None)
+            continue
         if feld not in ("info", "prompt", "pruefung") and any(c in v for c in " \t\n\"'`$;|&<>\\"):
             raise ValueError("ungültiger Wert: %r" % v)
         if feld == "harness" and v not in PRESET_HARNESSE:
@@ -344,6 +349,8 @@ def plugin_rollen_importieren(plugin):
             paare.append(("prompt", text))
         if r.get("effort"):
             paare.append(("effort", r["effort"]))
+        if r.get("sparsam") in ("ja", "nein"):
+            paare.append(("sparsam", r["sparsam"]))
         if r.get("nur_lesen") and harness == "pi":
             paare.append(("nur_lesen", "ja"))
         try:
@@ -506,7 +513,7 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung") if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam") if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
     if argv[0] == "preset-json" and len(argv) == 2:

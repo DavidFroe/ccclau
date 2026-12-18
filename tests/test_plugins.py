@@ -23,7 +23,7 @@ STUBS = """
 team_active() { [[ "${_TEAM:-0}" == "1" ]]; }; team_pi_active() { false; }
 _owl_activity_env() { :; }; effective_backend() { echo claude; }
 _gitea_enabled() { false; }; _pi_sub_server_json() { :; }; _gitea_server_json() { :; }
-_pi_team_server_json() { echo "{}"; }; team_exec_model() { echo 121; }; _spawn_server_json() { :; }; _a2a_server_json() { :; }
+_pi_team_server_json() { echo "{}"; }; team_exec_model() { echo 121; }; _spawn_server_json() { :; }; _a2a_server_json() { :; }; _sparsam_server_json() { :; }
 """
 
 

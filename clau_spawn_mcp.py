@@ -25,8 +25,8 @@ except ValueError:
 _CTX_FEST = {"haiku": 200000, "sonnet": 1000000, "opus": 1000000, "owl:141": 97000}
 
 
-def _ctx_text(modell):
-    """Kontextfenster als '1M'/'128k' – aus den eingerichteten Anbietern oder bekannten Claude-Werten; sonst leer."""
+def _ctx_zahl(modell):
+    """Kontextfenster in Token (feste Werte, eingerichtete Anbieter, zuletzt die zwischengespeicherte QuiteQue-Modellliste) oder 0."""
     n = _CTX_FEST.get(modell, 0)
     if not n and modell.startswith("owl:"):
         try:
@@ -35,6 +35,35 @@ def _ctx_text(modell):
             n = int((providers.entries().get(modell[4:]) or {}).get("ctx") or 0)
         except Exception:
             n = 0
+        if not n:
+            try:
+                kennung = modell[4:].lstrip("d")
+                cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "owl_models.json")
+                for m in json.load(open(cache)).get("data", []):
+                    if kennung in (str(m.get("id")), str(m.get("numerical_id"))):
+                        n = int(m.get("context_window") or 0)
+                        break
+            except Exception:
+                n = 0
+    return n
+
+
+def _sparsam_fenster(p, modell):
+    """Sparsame Werkzeuge und Hooks für diese Sitzung? Preset-Feld sparsam=ja|nein|auto (auto: Kontext höchstens ~100K),
+    $CLAU_SPARSAM=0/1 gilt für alles. Liefert das Kontextfenster (>0 = an) oder 0."""
+    g = os.environ.get("CLAU_SPARSAM")
+    w = (p or {}).get("sparsam") or "auto"
+    if g == "0" or w == "nein":
+        return 0
+    n = _ctx_zahl(modell or "")
+    if w == "ja" or g == "1":
+        return n or 97000
+    return n if 0 < n <= 100000 else 0
+
+
+def _ctx_text(modell):
+    """Kontextfenster als '1M'/'128k' oder leer."""
+    n = _ctx_zahl(modell)
     if not n:
         return ""
     return ("%dM" % (n // 1000000) if n >= 1000000 and n % 1000000 == 0 else "%dk" % (n // 1000)) + " Kontext"
@@ -258,6 +287,12 @@ def _pi_in_tmux(preset, p, a, bin_pi, marg, tools, sys_add):
             mcp_env[k] = os.environ[k]
     mcp = {"mcpServers": {"a2a": {"command": sys.executable, "args": [os.path.join(HIER, "a2a_mcp.py")], "env": mcp_env,
                                    "exposure": "direct", "description": "Aufgaben zwischen Agenten (A2A)"}}}
+    if _sparsam_fenster(p, p.get("modell")):          # kleiner Kontext: sparsame Werkzeuge + Stufenmeldung
+        mcp["mcpServers"]["sparsam"] = {"command": sys.executable, "args": [os.path.join(HIER, "sparsam_mcp.py")],
+                                        "env": {"CLAU_SPARSAM": "1", "PATH": os.environ.get("PATH", "")}, "exposure": "direct",
+                                        "description": "Sparsame Werkzeuge: lese, suche, test_kurz"}
+        import sparsam_mcp
+        sys_add += "\n\n" + sparsam_mcp.STUFEN_TEXT
     fd = os.open(os.path.join(adir, "mcp.json"), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(mcp, f)
@@ -424,6 +459,9 @@ def run(name, a):
             cmd += ["-p", a["auftrag"]]
         if a.get("modell"):
             cmd += ["-m", a["modell"]]
+        sp = _sparsam_fenster(PRESETS.get(a.get("preset") or "", {}) if PRESETS else {}, a.get("modell"))
+        if sp:
+            cmd += ["--sparsam", str(sp)]
         if a.get("effort"):
             cmd += ["--effort", a["effort"]]
         if a.get("ordner"):

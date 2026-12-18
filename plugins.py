@@ -364,6 +364,8 @@ def _rollen_pruefen(d, ordner):
                 fehler.append("rollen[%d].%s muss ein String sein" % (i, feld))
         if "nur_lesen" in e and not isinstance(e["nur_lesen"], bool):
             fehler.append("rollen[%d].nur_lesen muss true/false sein" % i)
+        if e.get("sparsam") not in (None, "", "auto", "ja", "nein"):
+            fehler.append("rollen[%d].sparsam muss auto, ja oder nein sein" % i)
     return fehler
 
 

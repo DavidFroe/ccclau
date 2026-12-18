@@ -76,6 +76,8 @@ GITEA_MGR_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mgr.py"
 GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/plugins/gitea/gitea_mcp.py"
 SPAWN_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_spawn_mcp.py"
 A2A_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/a2a_mcp.py"
+SPARSAM_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/sparsam_mcp.py"
+SPARSAM_HOOK_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/sparsam_hook.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
 CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
 # ── Plugins: plugins/<name>/plugin.json, MCP-Server statt fest in clau.sh verdrahtet ──
@@ -2051,6 +2053,26 @@ for k in ("CLAU_A2A_ROLLE", "CLAU_A2A_MODELL", "CLAU_A2A_BESCHREIBUNG", "CLAU_A2
 print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$A2A_MCP_SCRIPT"
 }
 
+# Sparsame Werkzeuge (lese/suche/test_kurz) nur für Subagenten-Sitzungen mit CLAU_SPARSAM=1 (docs/SPARSAM.md).
+_sparsam_server_json() {
+  [[ "${CLAU_SPARSAM:-0}" == "1" && -f "$SPARSAM_MCP_SCRIPT" ]] || return 0
+  python3 -c '
+import json, os, sys
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]],
+                  "env": {"PATH": os.environ.get("PATH", ""), "CLAU_SPARSAM": "1"}}))' "$SPARSAM_MCP_SCRIPT"
+}
+
+# Hooks der Sparsam-Sitzung (PreToolUse: große Dateien ablehnen; PostToolUse: Stillstand + Kontextwarnung) per --settings.
+# Nicht, wenn die Fernsteuerung schon eigene Hook-Settings mitgibt (Claude Code nimmt nur eine --settings-Datei).
+_sparsam_claude_args() {
+  [[ "${CLAU_SPARSAM:-0}" == "1" && -f "$SPARSAM_HOOK_SCRIPT" ]] || return 0
+  [[ -z "${CLAU_API_HOOK_SETTINGS:-}" ]] || return 0
+  local f; f="$(python3 "$SPARSAM_HOOK_SCRIPT" settings 2>/dev/null)" || return 0
+  [[ -n "$f" ]] || return 0
+  echo "--settings"
+  echo "$f"
+}
+
 _spawn_server_json() {
   local sp=""
   if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
@@ -2085,6 +2107,7 @@ _owl_mcp_config() {
   local pl; pl="$(_plugins_alle_json)"
   local sp; sp="$(_spawn_server_json)"
   local a2a; a2a="$(_a2a_server_json)"
+  local spars; spars="$(_sparsam_server_json)"
   local ov=""
   python3 -c '
 import json, sys
@@ -2097,7 +2120,8 @@ if sys.argv[4]:
 if sys.argv[5]: srv["spawn"] = json.loads(sys.argv[5])
 if sys.argv[6]: srv["overlord"] = json.loads(sys.argv[6])
 if sys.argv[7]: srv["a2a"] = json.loads(sys.argv[7])
-print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a"
+if sys.argv[8]: srv["sparsam"] = json.loads(sys.argv[8])
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a" "$spars"
 }
 
 _owl_mcp_config_base() {
@@ -2692,7 +2716,7 @@ run_owl_via_claude() {
   done
   local tool_args=()
   while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args; _overlord_claude_args)
-  while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args interactive)
+  while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args interactive; _sparsam_claude_args)
   _api_prompt_args
   _start_prompt_args
   team_active && team_export_env
@@ -3370,7 +3394,7 @@ run_owl_headless_via_claude() {
 
   local tool_args=()
   while IFS= read -r line; do tool_args+=("$line"); done < <(_owl_minimal_tool_args; _team_claude_args; _overlord_claude_args)
-  while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args headless)
+  while IFS= read -r line; do tool_args+=("$line"); done < <(_api_claude_args headless; _sparsam_claude_args)
   [[ "${HEADLESS_WEITER:-0}" == "1" ]] && tool_args+=(--continue)
   # Zusatzargumente je Aufruf (clau_delegate.py): NUL-getrennte Datei
   if [[ -n "${CLAU_HEADLESS_ARGS_FILE:-}" && -r "$CLAU_HEADLESS_ARGS_FILE" ]]; then
@@ -4565,7 +4589,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --anbieter <befehl>            Anbieter verwalten: anmelden|abmelden|testen|entfernen|liste|katalog [text]
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
-  clau --spawn-list | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen / eine beenden
+  clau --spawn-list [--json] | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen (mit „steht seit N min“) / eine beenden
+  clau --spawn … --sparsam [Fenster]   Subagent mit sparsamen Werkzeugen und Hooks für kleinen Kontext (docs/SPARSAM.md)
   clau --a2a-list                 angemeldete A2A-Agenten dieses Rechners (Master, Subagenten)
   clau --a2a-server [--port N]    A2A-HTTP-Zugang für fremde Clients (nur 127.0.0.1, Bearer-Token in ~/.config/clau/a2a.token)
   clau --webui on|off|start|stop|status [--port N]   ccclauwebui: Rahmen aus Chat (Open WebUI), Git (Gitea) und Wiki, Standardport 80
@@ -6260,15 +6285,17 @@ _anthropic_key_env() {
 # Aktive Plugins als zusätzliche MCP-Server für Claude-Modelle (Anthropic-Pfad). Der owl-Pfad
 # hängt sie in _owl_mcp_config ein. Gibt "--mcp-config<NL>JSON" aus oder nichts.
 _plugin_mcp_args() {
-  local pl sp a2a; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"; a2a="$(_a2a_server_json 2>/dev/null)"
-  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" ]] || return 0
+  local pl sp a2a spars; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"; a2a="$(_a2a_server_json 2>/dev/null)"
+  spars="$(_sparsam_server_json 2>/dev/null)"
+  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" || -n "$spars" ]] || return 0
   echo "--mcp-config"
   python3 -c '
 import json, sys
 srv = json.loads(sys.argv[1] or "{}")
 if sys.argv[2]: srv["spawn"] = json.loads(sys.argv[2])     # Subagenten-Presets auch für Claude-Abo-Sessions
 if sys.argv[3]: srv["a2a"] = json.loads(sys.argv[3])       # Aufgaben zwischen Master und Subagenten (A2A)
-print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a"
+if sys.argv[4]: srv["sparsam"] = json.loads(sys.argv[4])   # sparsame Werkzeuge für kleine Kontexte (CLAU_SPARSAM=1)
+print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a" "$spars"
 }
 
 # Argumentliste $@ um die Plugin-MCPs ergänzen. Ans ENDE gehängt: die variadische Option
@@ -7893,6 +7920,7 @@ _tmux_wrap() {
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
+    [[ "${_SPARSAM:-0}" != "1" ]] || printf 'export CLAU_SPARSAM=1 CLAU_SPARSAM_FENSTER=%q\n' "${_SPARSAM_FENSTER:-97000}"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
     cat <<'TMUXLOOP'
@@ -7925,9 +7953,10 @@ TMUXLOOP
 #   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
-  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools=""
+  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --sparsam) sparsam=1; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then sparsam_fenster="$2"; shift; fi; shift ;;
       --name) name="${2:-}"; shift 2 ;;
       --tools) tools="${2:-}"; shift 2 ;;
       -m|--mdl|--model) model="${2:-}"; shift 2 ;;
@@ -7994,6 +8023,7 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   fi
   [[ -n "$name" ]] || name="spawn"
   [[ -n "$prompt" ]] || { echo "--spawn: Auftrag fehlt (-p, --prompt-file oder --agent)" >&2; return 1; }
+  [[ "$sparsam" != "1" ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
   # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
   local self; self="$(readlink -f "${BASH_SOURCE[0]}")"
   prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
@@ -8030,6 +8060,7 @@ PY
   _START_PROMPT="$prompt"
   _SPAWN_TOOLS="$tools"
   _A2A_NAME="${name//[^A-Za-z0-9_-]/_}"; _A2A_NAME="${_A2A_NAME:0:40}"; _A2A_MODELL="${mdl:-$model}"
+  _SPARSAM="$sparsam"; _SPARSAM_FENSTER="${sparsam_fenster:-97000}"
   CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
   _session_tmux_set "$sid" 1
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
@@ -8175,11 +8206,17 @@ choose_panel() {
 }
 
 _spawn_list() {
+  local json=0; [[ "${1:-}" == "--json" ]] && json=1
   local -a sess=()
   mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
   local line tn st
   declare -A state=()
   while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
+  if [[ "$json" -eq 1 ]]; then      # clau --spawn-list --json: tmux, zustand, name, fortschritt, still_min (für Planer-Skripte)
+    for tn in "${sess[@]}"; do printf '%s\t%s\t%s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")"; done \
+      | python3 "$CLAU_DIR/clau_fortschritt.py" spawnjson 2>/dev/null || echo '[]'
+    return 0
+  fi
   for tn in "${sess[@]}"; do
     printf '%-14s %-10s %-22s %s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")" "$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
   done
@@ -8833,7 +8870,7 @@ run_new_session() {
   apply_tg_hooks
   local extra; extra="$(_interaction_args)"
   local api_args=()
-  while IFS= read -r line; do api_args+=("$line"); done < <(_api_claude_args interactive)
+  while IFS= read -r line; do api_args+=("$line"); done < <(_api_claude_args interactive; _sparsam_claude_args)
   _api_prompt_args
   _team_cc_args_fill
   # shellcheck disable=SC2086
@@ -8911,7 +8948,7 @@ run_resume_id() {
   apply_tg_hooks
   local extra; extra="$(_interaction_args)"
   local api_args=()
-  while IFS= read -r line; do api_args+=("$line"); done < <(_api_claude_args interactive)
+  while IFS= read -r line; do api_args+=("$line"); done < <(_api_claude_args interactive; _sparsam_claude_args)
   _api_prompt_args
   _team_cc_args_fill
   # shellcheck disable=SC2086
@@ -10119,7 +10156,7 @@ parse_args() {
         cd "$CLAU_DIR" && exec python3 -m anbieter "$@"
         ;;
       --spawn-list)
-        _spawn_list
+        _spawn_list "${2:-}"
         exit 0
         ;;
       --spawn-stop)

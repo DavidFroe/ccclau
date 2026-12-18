@@ -108,6 +108,26 @@ class T(unittest.TestCase):
         self.assertFalse(bad, b)
         self.assertIn("doppelt-", b)
 
+    def test_sparsam_im_pi_agenten(self):
+        """Preset sparsam=ja: pi bekommt den sparsam-MCP (lese/suche/test_kurz) und die Stufenmeldung im Systemprompt; nein: nichts davon."""
+        txt, bad = NS["_pi_starten"]("pi-x", {"modell": "owl:141", "harness": "pi", "sparsam": "ja"},
+                                     {"name": "spar", "auftrag": "x", "ordner": TMP})
+        self.assertFalse(bad, txt)
+        tn = [n for n in tmux("list-sessions", "-F", "#{session_name}").stdout.split()
+              if open(os.path.join(TMP, "cache", "clau", "tmux", n + ".name")).read().strip() == "spar"][0]
+        cfg = json.load(open(os.path.join(TMP, "cache", "clau", "pi-agenten", tn, "agent", "mcp.json")))["mcpServers"]
+        self.assertEqual(cfg["sparsam"]["env"]["CLAU_SPARSAM"], "1")
+        self.assertTrue(cfg["sparsam"]["args"][0].endswith("sparsam_mcp.py"))
+        skript = open(os.path.join(TMP, "cache", "clau", "tmux", tn + ".sh")).read()          # Startzeile mit dem Systemprompt
+        self.assertIn("STUFE X FERTIG", skript)
+        txt, bad = NS["_pi_starten"]("pi-x", {"modell": "owl:141", "harness": "pi", "sparsam": "nein"},
+                                     {"name": "kein", "auftrag": "x", "ordner": TMP})
+        tn2 = [n for n in tmux("list-sessions", "-F", "#{session_name}").stdout.split()
+               if open(os.path.join(TMP, "cache", "clau", "tmux", n + ".name")).read().strip() == "kein"][0]
+        cfg2 = json.load(open(os.path.join(TMP, "cache", "clau", "pi-agenten", tn2, "agent", "mcp.json")))["mcpServers"]
+        self.assertNotIn("sparsam", cfg2)
+        self.assertNotIn("STUFE X FERTIG", open(os.path.join(TMP, "cache", "clau", "tmux", tn2 + ".sh")).read())
+
     def test_rueckfall_ohne_a2a(self):
         os.environ["CLAU_A2A_AKTIV"] = "0"
         try:

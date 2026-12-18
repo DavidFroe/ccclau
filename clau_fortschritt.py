@@ -6,6 +6,8 @@
   clau_fortschritt.py panel <id8>          "<Modell>|<Fortschritt>" (für clau --panel)
   clau_fortschritt.py kurz <id>...         "<id>\t<▓▓░░░ 40%>" je Sitzung mit Fortschritt (Sitzungsliste)
   clau_fortschritt.py json <id8|sid>       {"erledigt":3,"gesamt":8,"prozent":38,"text":"...","quelle":"todo|meldung"}
+  clau_fortschritt.py still <id8|tmux>     Minuten seit der letzten Aktivität (Werkzeugstempel, Verlauf, sonst tmux) oder leer
+  clau_fortschritt.py spawnjson            stdin: "<tmux>\t<zustand>\t<name>" je Zeile → JSON-Liste mit fortschritt und still_min
 
 Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldung. Die Prozentzahl der Selbstmeldung ist eine Schätzung des Modells.
 """
@@ -86,6 +88,50 @@ def modell(kennung):
                 return str(e["model"])
     return "?"
 
+def _still_schwelle():
+    try:
+        import sparsam_hook
+        return int(sparsam_hook.konfig()["still_min"])
+    except Exception:
+        return 30
+
+def still_min(kennung):
+    """Minuten seit der letzten Aktivität einer Sitzung: jüngster von Werkzeugstempel (PostToolUse-Hook, sparsam)
+    und Verlauf; Sitzungen ohne beides (pi in tmux) über die tmux-Aktivität. None = unbekannt."""
+    k = kennung.replace("clau-", "")
+    zeiten = []
+    sid, pfad = finde(k)
+    if pfad:
+        try:
+            zeiten.append(os.path.getmtime(pfad))
+        except OSError:
+            pass
+    try:
+        import sparsam_hook
+        for f in glob.glob(os.path.join(sparsam_hook.cache_ordner(), k + "*.json")):
+            if os.path.basename(f) != "settings.json":
+                zeiten.append(float(json.load(open(f)).get("t") or 0))
+    except Exception:
+        pass
+    if not zeiten:
+        try:
+            import subprocess
+            r = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name} #{session_activity}"],
+                               capture_output=True, text=True, timeout=5)
+            for z in r.stdout.splitlines():
+                n, _, t = z.partition(" ")
+                if n == "clau-" + k or n == kennung:
+                    zeiten.append(float(t))
+        except Exception:
+            pass
+    if not zeiten:
+        return None
+    return max(0, int((time.time() - max(zeiten)) // 60))
+
+def still_satz(kennung):
+    m = still_min(kennung)
+    return " ⏸ steht seit %d min" % m if m is not None and m >= _still_schwelle() else ""
+
 def zeile(r):
     if not r:
         return "-"
@@ -109,7 +155,7 @@ def main(a):
         for k in a[1:]:
             sid, _ = finde(k)
             p = txt(*ph[sid]) if sid in ph else "-"
-            print("%s\t%s|%s|%s" % (k, modell(k), p, zeile(ermitteln(k))))
+            print("%s\t%s|%s|%s%s" % (k, modell(k), p, zeile(ermitteln(k)), still_satz(k)))
         return 0
     if len(a) >= 2 and a[0] == "kurz":           # "<id>\t<kurz>" je Sitzung mit Fortschritt (für die Sitzungsliste)
         for k in a[1:]:
@@ -142,7 +188,22 @@ def main(a):
         if a[0] == "json":
             print(json.dumps(r, ensure_ascii=False) if r else "null")
         else:
-            print(zeile(r))
+            print(zeile(r) + still_satz(a[1]))
+        return 0
+    if len(a) == 2 and a[0] == "still":
+        m = still_min(a[1])
+        print("" if m is None else m)
+        return 0
+    if a and a[0] == "spawnjson":
+        aus = []
+        for z in sys.stdin.read().splitlines():
+            t = z.split("\t")
+            if not t[0]:
+                continue
+            r = ermitteln(t[0])
+            aus.append({"tmux": t[0], "zustand": t[1] if len(t) > 1 else "", "name": t[2] if len(t) > 2 else "",
+                        "fortschritt": r, "still_min": still_min(t[0])})
+        print(json.dumps(aus, ensure_ascii=False))
         return 0
     print(__doc__)
     return 2
