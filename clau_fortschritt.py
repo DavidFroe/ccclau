@@ -88,17 +88,36 @@ def modell(kennung):
                 return str(e["model"])
     return "?"
 
-def _still_schwelle():
+def _still_schwelle(anfrage=False):
     try:
         import sparsam_hook
-        return int(sparsam_hook.konfig()["still_min"])
+        return int(sparsam_hook.konfig()["anfrage_still_min" if anfrage else "still_min"])
     except Exception:
-        return 30
+        return 20 if anfrage else 30
+
+_IN_ARBEIT = ("queue", "modell", "rechnet", "denkt", "streamt", "prefill")
+
+def anfrage_still(kennung):
+    """Läuft gerade eine Modellanfrage (Proxy-Status der Sitzung), ohne dass seit Minuten ein Token kam? → Minuten, sonst None.
+    Eine einzelne Anfrage kann Stunden dauern, ohne dass der Verlauf oder ein Werkzeugstempel sich ändert."""
+    k = kennung.replace("clau-", "")
+    try:
+        import clau_phase
+        for sid, st in clau_phase.alle_status().items():
+            if sid.startswith(k) and st.get("zustand") in _IN_ARBEIT:
+                t = max(float(st.get("token") or 0), float(st.get("seit") or 0))
+                return max(0, int((time.time() - t) // 60)) if t else None
+    except Exception:
+        return None
+    return None
 
 def still_min(kennung):
     """Minuten seit der letzten Aktivität einer Sitzung: jüngster von Werkzeugstempel (PostToolUse-Hook, sparsam)
     und Verlauf; Sitzungen ohne beides (pi in tmux) über die tmux-Aktivität. None = unbekannt."""
     k = kennung.replace("clau-", "")
+    laufend = anfrage_still(k)
+    if laufend is not None:                # laufende Anfrage: zählt die Zeit seit dem letzten Token, nicht seit der letzten Werkzeugnutzung
+        return laufend
     zeiten = []
     sid, pfad = finde(k)
     if pfad:
@@ -130,7 +149,11 @@ def still_min(kennung):
 
 def still_satz(kennung):
     m = still_min(kennung)
-    return " ⏸ steht seit %d min" % m if m is not None and m >= _still_schwelle() else ""
+    if m is None:
+        return ""
+    if anfrage_still(kennung) is not None:
+        return " ⏸ steht seit %d min (Anfrage ohne Token)" % m if m >= _still_schwelle(True) else ""
+    return " ⏸ steht seit %d min" % m if m >= _still_schwelle() else ""
 
 def zeile(r):
     if not r:
@@ -145,16 +168,20 @@ def kurz(r):
 
 def main(a):
     if len(a) >= 2 and a[0] == "panels":          # "<id>\t<modell>|<fortschritt>" je Sitzung, ein Prozess für alle (Panel)
-        ph, txt = {}, (lambda *_: "-")
+        ph, txt, tempo, st = {}, (lambda *_: "-"), (lambda *_: ""), {}
         try:
             import clau_phase
-            ph = clau_phase.phasen(clau_phase.alle_status(), clau_phase.queue_info())
+            st = clau_phase.alle_status()
+            ph = clau_phase.phasen(st, clau_phase.queue_info())
             txt = clau_phase.text
+            tempo = lambda d: clau_phase.tempo_text(*clau_phase.tempo(d))   # noqa: E731
         except Exception:
             pass
         for k in a[1:]:
             sid, _ = finde(k)
-            p = txt(*ph[sid]) if sid in ph else "-"
+            if sid not in ph:                  # Sitzung ohne Verlaufsdatei: volle ID über den Proxy-Status suchen
+                sid = next((x for x in ph if x.startswith(k.replace("clau-", ""))), sid)
+            p = (txt(*ph[sid]) + tempo(st.get(sid, {}))) if sid in ph else "-"
             print("%s\t%s|%s|%s%s" % (k, modell(k), p, zeile(ermitteln(k)), still_satz(k)))
         return 0
     if len(a) >= 2 and a[0] == "kurz":           # "<id>\t<kurz>" je Sitzung mit Fortschritt (für die Sitzungsliste)
@@ -202,7 +229,8 @@ def main(a):
                 continue
             r = ermitteln(t[0])
             aus.append({"tmux": t[0], "zustand": t[1] if len(t) > 1 else "", "name": t[2] if len(t) > 2 else "",
-                        "fortschritt": r, "still_min": still_min(t[0])})
+                        "fortschritt": r, "still_min": still_min(t[0]),
+                        "still_grund": "anfrage" if anfrage_still(t[0]) is not None else "werkzeug"})
         print(json.dumps(aus, ensure_ascii=False))
         return 0
     print(__doc__)

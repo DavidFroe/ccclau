@@ -116,6 +116,28 @@ def text(phase, sek):
     return "%s %ds" % (phase, sek) if phase in ("wartet", "queue", "prefill") else phase
 
 
+def tempo(d, jetzt=None):
+    """(Token, Token/s) der laufenden Anfrage aus dem Proxy-Status, sonst (0, 0.0). Token ≈ gestreamte Stücke."""
+    try:
+        n = int(d.get("tokens") or 0)
+        t0, t1 = float(d.get("t0") or 0), float(d.get("token") or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0, 0.0
+    if d.get("zustand") not in ("denkt", "streamt") or n <= 0:
+        return 0, 0.0
+    ende = max(t1, t0)
+    dauer = max(0.0, ende - t0)
+    return n, (n / dauer if dauer >= 2 else 0.0)
+
+
+def tempo_text(n, rate):
+    """" 340T 18/s" (leer, wenn keine Token fließen)."""
+    if n <= 0:
+        return ""
+    z = "%.1fk" % (n / 1000) if n >= 1000 else str(n)
+    return " %sT%s" % (z, " %d/s" % round(rate) if rate >= 1 else "")
+
+
 def main(a):
     if len(a) >= 1 and a[0] == "liste":          # clau_phase.py liste [sid...] → "sid<TAB>phase"
         st = alle_status()

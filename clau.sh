@@ -8137,7 +8137,7 @@ choose_panel() {
     sys="$(python3 "$CLAU_DIR/clau_proz.py" zeile 2>/dev/null || true)"
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
     [[ -n "$sys" ]] && frame+="  ${sys}${el}${nl}"
-    frame+="$(printf '  %-3s %-9s %-12s %-20s %-18s %-6s %-7s %-26s %s' Nr Status Phase Name Modell RAM Zeit Ordner "$(t clau.panel.progress)")${el}${nl}"
+    frame+="$(printf '  %-3s %-9s %-22s %-20s %-18s %-6s %-7s %-26s %s' Nr Status Phase Name Modell RAM Zeit Ordner "$(t clau.panel.progress)")${el}${nl}"
     i=0; local _sum=0 _sek _zeit
     for tn in "${sess[@]}"; do
       i=$((i+1))
@@ -8153,7 +8153,7 @@ choose_panel() {
         (( _sek < 0 )) && _sek=0
         _sum=$(( _sum + _sek )); _zeit="$(_panel_dauer "$_sek")"
       fi
-      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
+      frame+="$(printf '  %-3s %-9s %-22.22s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
     done
     # Claude-Prozesse ohne clau-tmux-Sitzung: Headless-Läufe, Plugin-Agenten, normale Terminals (nur Anzeige)
     local o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir o_n=0
@@ -8163,7 +8163,7 @@ choose_panel() {
       o_n=$((o_n+1))
       o_dir="${o_dir/#$HOME/~}"; [[ "${#o_dir}" -le 26 ]] || o_dir="…${o_dir: -25}"
       [[ "$o_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + o_sek )); o_sek="$(_panel_dauer "$o_sek")"; }
-      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$o_st" "$o_art" "$o_name" "$o_mdl" "$o_ram" "$o_sek" "$o_dir" "pid $o_pid")${el}${nl}"
+      frame+="$(printf '  %-3s %-9s %-22.22s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$o_st" "$o_art" "$o_name" "$o_mdl" "$o_ram" "$o_sek" "$o_dir" "pid $o_pid")${el}${nl}"
     done < <(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)
     # pi-Subagenten-Aufträge (pi_sub_mcp / spawn.starten mit pi-Preset): laufen als Prozesse, nicht als tmux-Sitzung
     local pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir pj_n=0
@@ -8173,7 +8173,7 @@ choose_panel() {
       pj_n=$((pj_n+1))
       pj_dir="${pj_dir/#$HOME/~}"; [[ "${#pj_dir}" -le 26 ]] || pj_dir="…${pj_dir: -25}"
       [[ "$pj_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + pj_sek )); pj_sek="$(_panel_dauer "$pj_sek")"; }
-      frame+="$(printf '  %-3s %-9s %-12.12s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$pj_st" "pi" "$pj_auf" "$pj_mdl" "$pj_ram" "$pj_sek" "$pj_dir" "$pj_id")${el}${nl}"
+      frame+="$(printf '  %-3s %-9s %-22.22s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$pj_st" "pi" "$pj_auf" "$pj_mdl" "$pj_ram" "$pj_sek" "$pj_dir" "$pj_id")${el}${nl}"
     done < <(python3 "$CLAU_DIR/clau_proz.py" pi-jobs 2>/dev/null || true)
     [[ "$i" -gt 0 || "$o_n" -gt 0 || "$pj_n" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
     [[ "$i" -gt 0 || "$o_n" -gt 0 || "$pj_n" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"

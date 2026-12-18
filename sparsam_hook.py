@@ -11,7 +11,7 @@ Die Hook-Eingabe (JSON auf stdin) kommt von Claude Code. Der Hook lehnt höchste
 jeder interne Fehler endet mit Exit-Code 0 und ohne Ausgabe.
 
 Schwellen (sparsam.json, Pfad $CLAU_SPARSAM_CONF, sonst ~/.config/clau/sparsam.json; fehlende Werte = Standard):
-  datei_kb 200 · zeile_max 1000 · still_min 30 · warnungen [60, 80] · fenster 97000 (auch $CLAU_SPARSAM_FENSTER)
+  datei_kb 200 · zeile_max 1000 · still_min 30 · anfrage_still_min 20 · warnungen [60, 80] · fenster 97000 (auch $CLAU_SPARSAM_FENSTER)
 """
 import json
 import os
@@ -20,7 +20,7 @@ import shlex
 import sys
 import time
 
-STANDARD = {"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "warnungen": [60, 80], "fenster": 97000}
+STANDARD = {"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "anfrage_still_min": 20, "warnungen": [60, 80], "fenster": 97000}
 SCAN_BYTES = 4 * 1024 * 1024
 LESEBEFEHLE = {"cat", "sed", "grep", "egrep", "fgrep", "head", "tail", "less", "more", "awk", "nl", "tac", "rg", "sort", "uniq"}
 KUERZER = re.compile(r"(?:^|[\s|;&])(?:cut\s+-[cb]|fold\b|head\s+-c|tail\s+-c|wc\b|awk\s+.*substr)")

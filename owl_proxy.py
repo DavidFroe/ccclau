@@ -121,15 +121,22 @@ CLIENT_WEG = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 _STATUS_LOCK = threading.Lock()
 
 
-def melde_status(zustand, info="", modell=""):
+def melde_status(zustand, info="", modell="", token=None, tokens=0, t0=0):
+    """Zustand der laufenden Anfrage für Panel und Sitzungsliste. token = Zeit des letzten Tokens (Stillstands-Erkennung)."""
     if not STATUS_FILE:
         return
     try:
         with _STATUS_LOCK:
             tmp = "%s.%d.tmp" % (STATUS_FILE, os.getpid())
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"zustand": zustand, "seit": round(time.time(), 1), "pid": os.getpid(),
-                           "modell": str(modell), "info": clau_header.anzeigename(info)}, f)
+                d = {"zustand": zustand, "seit": round(time.time(), 1), "pid": os.getpid(),
+                     "modell": str(modell), "info": clau_header.anzeigename(info)}
+                if token:
+                    d["token"] = round(token, 1)
+                if tokens:                       # Zahl der bisher gestreamten Stücke dieser Anfrage (≈ Token) und Zeit des ersten
+                    d["tokens"] = int(tokens)
+                    d["t0"] = round(t0 or token or time.time(), 1)
+                json.dump(d, f)
             os.replace(tmp, STATUS_FILE)
     except Exception as e:
         log(f"  Status-Datei fehlgeschlagen: {e!r}")
@@ -1285,9 +1292,14 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self._stream_abort(tr, f"[owlAPI Fehler: {err_msg}]", write_lock)
                 return False
             ph = clau_phase.phase_aus(payload)      # denkt (reasoning) / streamt (Antwort, Tool-Aufruf) für Panel und Sitzungsliste
-            if ph and ph != getattr(tr, "status_phase", ""):
+            if ph:
+                tr.status_tokens = getattr(tr, "status_tokens", 0) + 1
+                if not getattr(tr, "status_t0", 0):
+                    tr.status_t0 = time.time()
+            if ph and (ph != getattr(tr, "status_phase", "") or time.time() - getattr(tr, "status_token_t", 0) >= 2):
                 tr.status_phase = ph
-                melde_status(ph, modell=tr.target)
+                tr.status_token_t = time.time()           # höchstens alle 2 s schreiben: "es kommen noch Token" + Zähler fürs Panel
+                melde_status(ph, modell=tr.target, token=tr.status_token_t, tokens=tr.status_tokens, t0=tr.status_t0)
             try:
                 out = tr.chunk(payload)
                 if getattr(tr, "guthaben_leer", False):

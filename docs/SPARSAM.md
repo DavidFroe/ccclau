@@ -36,6 +36,15 @@ Anbieter-Daten oder der zwischengespeicherten QuiteQue-Modellliste; ist es unbek
    `a2a_antworten` mit `STUFE X FERTIG: <eine Zeile>`.
 
 ## Stillstand
+**Laufende Anfrage ohne Token:** Eine einzelne Modellanfrage kann Stunden dauern, ohne dass Verlauf oder Werkzeugstempel sich ändern. Der Proxy
+schreibt deshalb alle 2 s die Zeit des letzten Tokens und einen Zähler in seine Statusdatei. Läuft gerade eine Anfrage (queue, rechnet, denkt,
+streamt) und kam seit `anfrage_still_min` (Standard **20**) Minuten kein Token, zeigt die Liste `⏸ steht seit N min (Anfrage ohne Token)`;
+`--spawn-list --json` nennt den Grund in `still_grund` (`anfrage` oder `werkzeug`). Ohne laufende Anfrage gilt wie unten die Zeit seit der
+letzten Werkzeugnutzung (`still_min`, Standard 30).
+
+**Panel:** Die Phasenspalte zeigt, was gerade fließt, z. B. `streamt 340T 17/s` oder `denkt 1.5kT 25/s` (Token ≈ gestreamte Stücke der laufenden
+Anfrage, Tempo ab 2 s Laufzeit).
+
 `clau --spawn-list` und `clau --panel` hängen `⏸ steht seit N min` an, sobald eine Sitzung länger als `still_min` (Standard 30) nichts getan
 hat: jüngster Werkzeugstempel oder Schreibzeit des Verlaufs, bei pi-Sitzungen die tmux-Aktivität. Auch eine hängende Anfrage fällt so auf.
 `clau --spawn-list --json` liefert eine Liste mit `tmux`, `zustand`, `name`, `fortschritt` und `still_min` für Planer-Skripte.
@@ -56,7 +65,7 @@ Zwei Eigenschaften von QuiteQue selbst, pro Request zuschaltbar, im Preset getre
 
 ## Schwellen (`~/.config/clau/sparsam.json`, Pfad auch `$CLAU_SPARSAM_CONF`)
 ```json
-{"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "warnungen": [60, 80], "fenster": 97000}
+{"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "anfrage_still_min": 20, "warnungen": [60, 80], "fenster": 97000}
 ```
 Fehlende Werte gelten als Standard. Weitere Umgebung: `CLAU_SPARSAM_MAX_ZEILEN` (120), `CLAU_SPARSAM_TEST_ZEIT` (300).
 
