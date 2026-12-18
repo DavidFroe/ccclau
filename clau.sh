@@ -8205,7 +8205,7 @@ choose_panel() {
       mdl="${row%%|*}"; row="${row#*|}"; ph="${row%%|*}"; fort="${row#*|}"
       # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
-      local _sh _sz=() _szl; mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"; if [[ -n "$_sh" ]]; then [[ "$fort" == "-" ]] && fort="$_sh" || fort="$_sh  $fort"; fi
+      local _sh _sz=() _szl; mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"; [[ -z "$_sh" ]] || fort="$_sh"   # Stufenlauf: oben nur der Gesamtbalken, der eigene Stand steht in der Stufenzeile darunter
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
       [[ "${tiefe[$tn]:-0}" -eq 0 ]] || nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$nm")"
@@ -8316,7 +8316,7 @@ _spawn_list() {
     [[ "${tiefe[$tn]:-0}" -eq 0 ]] || _nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$_nm")"
     local _sz=(); mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"
     local _f; _f="$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
-    if [[ -n "$_sh" ]]; then [[ "$_f" == "-" ]] && _f="$_sh" || _f="$_sh · $_f"; fi
+    [[ -z "$_sh" ]] || _f="$_sh"
     printf '%-14s %-10s %-26s %s\n' "$tn" "${state[$tn]:-?}" "$_nm" "$_f"
     local _zi; for (( _zi=1; _zi<${#_sz[@]}; _zi++ )); do printf '%-14s %-10s %s\n' "" "" "   ${_sz[$_zi]}"; done
   done
