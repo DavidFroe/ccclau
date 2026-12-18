@@ -366,6 +366,9 @@ def _rollen_pruefen(d, ordner):
             fehler.append("rollen[%d].nur_lesen muss true/false sein" % i)
         if e.get("sparsam") not in (None, "", "auto", "ja", "nein"):
             fehler.append("rollen[%d].sparsam muss auto, ja oder nein sein" % i)
+        for feld in ("kompakt", "forge"):
+            if e.get(feld) not in (None, "", "ja", "nein"):
+                fehler.append("rollen[%d].%s muss ja oder nein sein" % (i, feld))
     return fehler
 
 

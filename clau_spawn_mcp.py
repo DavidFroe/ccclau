@@ -61,6 +61,13 @@ def _sparsam_fenster(p, modell):
     return n if 0 < n <= 100000 else 0
 
 
+def _qq_flags(p, modell):
+    """QuiteQue-Schalter des Presets: (kompakt, forge) – nur für QuiteQue-Modelle (owl:<Zahl>), sonst beide False.
+    Direkt-/Cloud-Anbieter (owl:d…, owl:qp-…) kennen :cc und :forge nicht."""
+    ok = isinstance(modell, str) and re.match(r"^owl:[0-9]+$", modell) is not None
+    return (ok and (p or {}).get("kompakt") == "ja", ok and (p or {}).get("forge") == "ja")
+
+
 def _ctx_text(modell):
     """Kontextfenster als '1M'/'128k' oder leer."""
     n = _ctx_zahl(modell)
@@ -273,7 +280,27 @@ def _pi_in_tmux(preset, p, a, bin_pi, marg, tools, sys_add):
     os.makedirs(tdir, exist_ok=True)
     os.makedirs(adir, mode=0o700, exist_ok=True)
     haupt = os.environ["PI_CODING_AGENT_DIR"]
+    kp, fg = _qq_flags(p, p.get("modell"))
+    eigene = ()
+    if (kp or fg) and marg.startswith("owl/"):
+        # QuiteQue-Suffix (:forge:cc) als eigener Modelleintrag im models.json dieses Agenten; das gemeinsame bleibt unberührt
+        suffix = (":forge" if fg else "") + (":cc" if kp else "")
+        try:
+            d = json.load(open(os.path.join(haupt, "models.json"), encoding="utf-8"))
+            ms = d["providers"]["owl"]["models"]
+            alt = next(m for m in ms if str(m.get("id")) == marg[4:])
+            neu = dict(alt, id=alt["id"] + suffix, name=(alt.get("name") or alt["id"]) + suffix)
+            d["providers"]["owl"]["models"] = ms + [neu]
+            fdm = os.open(os.path.join(adir, "models.json"), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+            with os.fdopen(fdm, "w") as fm:
+                json.dump(d, fm)
+            marg = marg + suffix
+            eigene = ("models.json",)
+        except (OSError, ValueError, KeyError, StopIteration):
+            pass                       # kein Eintrag gefunden: ohne Suffix weiter (die Schalter sind nur Zusatz)
     for f in ("models.json", "auth.json", "settings.json"):       # gemeinsame Anbieter/Modelle, eigenes mcp.json je Agent
+        if f in eigene:
+            continue
         quelle = os.path.join(haupt, f)
         if os.path.exists(quelle):
             try:
@@ -459,6 +486,11 @@ def run(name, a):
             cmd += ["-p", a["auftrag"]]
         if a.get("modell"):
             cmd += ["-m", a["modell"]]
+        kp, fg = _qq_flags(PRESETS.get(a.get("preset") or "", {}) if PRESETS else {}, a.get("modell"))
+        if kp:
+            cmd += ["--kompakt"]
+        if fg:
+            cmd += ["--forge"]
         sp = _sparsam_fenster(PRESETS.get(a.get("preset") or "", {}) if PRESETS else {}, a.get("modell"))
         if sp:
             cmd += ["--sparsam", str(sp)]

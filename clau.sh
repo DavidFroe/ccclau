@@ -890,7 +890,8 @@ _start_owl_proxy() {
   OWL_ESC_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.esc.jsonl" OWL_REG_CWD="$PWD" \
   OWL_TRACE="${CLAU_TRACE:-0}" OWL_TRACE_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.trace.jsonl" \
   OWL_PROXY_THREADED="$threaded" OWL_SLOT_LIMITS="$slot_limits" OWL_ROUTES="${CLAU_OWL_ROUTES:-}" \
-  OWL_CLAW_COMPACT="$([[ "${CLAU_COMPACT_MODE:-harness}" == "harness" ]] && echo 0 || echo 1)" \
+  OWL_CLAW_COMPACT="$([[ "${CLAU_COMPACT_MODE:-harness}" == "harness" && "${CLAU_KOMPAKT:-0}" != "1" ]] && echo 0 || echo 1)" \
+  OWL_FORGE="$([[ "${CLAU_FORGE:-0}" == "1" ]] && echo 1 || echo 0)" \
   OWL_USAGE_FILE="${CLAU_USAGE_FILE:-}" OWL_STATUS_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.status.json" \
   OWL_PROXY_PORT="$port" OWL_MODEL="$owl_id" OWL_BASE_URL="${OWL_BASE_URL}/v1" OWL_PROXY_USER="$QQ_USER" \
     OWL_PROXY_TIMEOUT="${CLAU_OWL_TIMEOUT:-1800}" OWL_MAX_WAIT="${CLAU_OWL_MAX_WAIT:-}" OWL_CTX_LIMIT="$(owl_context_window "$owl_id")" \
@@ -4591,6 +4592,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
   clau --spawn-list [--json] | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen (mit „steht seit N min“) / eine beenden
   clau --spawn … --sparsam [Fenster]   Subagent mit sparsamen Werkzeugen und Hooks für kleinen Kontext (docs/SPARSAM.md)
+  clau --spawn … --kompakt | --forge   QuiteQue-claw-compactor (:cc) bzw. Forge (Tool-Call-Absicherung) für diesen owl-Subagenten
   clau --a2a-list                 angemeldete A2A-Agenten dieses Rechners (Master, Subagenten)
   clau --a2a-server [--port N]    A2A-HTTP-Zugang für fremde Clients (nur 127.0.0.1, Bearer-Token in ~/.config/clau/a2a.token)
   clau --webui on|off|start|stop|status [--port N]   ccclauwebui: Rahmen aus Chat (Open WebUI), Git (Gitea) und Wiki, Standardport 80
@@ -7920,6 +7922,8 @@ _tmux_wrap() {
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
+    [[ "${_KOMPAKT:-0}" != "1" ]] || printf 'export CLAU_KOMPAKT=1\n'
+    [[ "${_FORGE:-0}" != "1" ]] || printf 'export CLAU_FORGE=1\n'
     [[ "${_SPARSAM:-0}" != "1" ]] || printf 'export CLAU_SPARSAM=1 CLAU_SPARSAM_FENSTER=%q\n' "${_SPARSAM_FENSTER:-97000}"
     printf 'action=%q; sid=%q; name=%q; self=%q
 ' "$action" "$sid" "$name" "$self"
@@ -7953,9 +7957,11 @@ TMUXLOOP
 #   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
-  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster=""
+  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --kompakt) kompakt=1; shift ;;
+      --forge) forge=1; shift ;;
       --sparsam) sparsam=1; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then sparsam_fenster="$2"; shift; fi; shift ;;
       --name) name="${2:-}"; shift 2 ;;
       --tools) tools="${2:-}"; shift 2 ;;
@@ -8061,6 +8067,9 @@ PY
   _SPAWN_TOOLS="$tools"
   _A2A_NAME="${name//[^A-Za-z0-9_-]/_}"; _A2A_NAME="${_A2A_NAME:0:40}"; _A2A_MODELL="${mdl:-$model}"
   _SPARSAM="$sparsam"; _SPARSAM_FENSTER="${sparsam_fenster:-97000}"
+  # QuiteQue-Schalter (:cc / :forge) gelten nur für owl-Modelle, bei allen anderen Modellen wirkungslos
+  _KOMPAKT=0; _FORGE=0
+  if [[ "${mdl:-$model}" == owl:* ]]; then _KOMPAKT="$kompakt"; _FORGE="$forge"; fi
   CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
   _session_tmux_set "$sid" 1
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"

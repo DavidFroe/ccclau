@@ -109,6 +109,7 @@ OWL_MODEL = os.environ.get("OWL_MODEL", "129")
 # Geduld bei Überlast/Serverneustart (429/503/502 "alle Kandidaten"/"Stream-Fehler"): Wartezeit 5, 10, 15 … max. 60 s je Versuch
 UEBERLAST_VERSUCHE = int(os.environ.get("OWL_UEBERLAST_RETRIES") or 10)      # ~6 min insgesamt
 STREAM_ABBRUCH_VERSUCHE = int(os.environ.get("OWL_STREAM_RETRIES") or 6)
+FORGE = os.environ.get("OWL_FORGE") == "1"            # QuiteQue-Forge: Tool-Call-Rettung + Nachstoß (nur gegen QuiteQue selbst)
 CLAW_COMPACT = os.environ.get("OWL_CLAW_COMPACT") == "1"   # zur Laufzeit per Steuerport (POST /claw) schaltbar
 OWL_USER = clau_header.header_wert(os.environ.get("OWL_PROXY_USER"), "ccclau")
 
@@ -967,6 +968,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
         # Schlägt er fehl, geht die Anfrage unverändert weiter. Aktiv mit OWL_CLAW_COMPACT=1 (clau → Auto-Compact).
         if CLAW_COMPACT:
             oai_payload["compact"] = True
+        # QuiteQue-Forge (Zuverlässigkeit für Tool-Calls): nur wenn die Anfrage an QuiteQue geht, nie an Direkt-/Cloud-Backends
+        if FORGE and base == OWL_BASE:
+            oai_payload["forge"] = True
         tools = tools_ant_to_oai(req.get("tools"))
         if tools:
             oai_payload["tools"] = tools

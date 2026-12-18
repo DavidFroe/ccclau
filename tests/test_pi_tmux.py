@@ -128,6 +128,35 @@ class T(unittest.TestCase):
         self.assertNotIn("sparsam", cfg2)
         self.assertNotIn("STUFE X FERTIG", open(os.path.join(TMP, "cache", "clau", "tmux", tn2 + ".sh")).read())
 
+    def test_quiteque_suffix_fuer_pi(self):
+        """kompakt/forge: eigener models.json-Eintrag 141:forge:cc im Agentenordner, --model zeigt darauf; das gemeinsame bleibt unberührt."""
+        am = sys.modules["atomic_setup"]
+        gemeinsam = os.path.join(AGENT, "models.json")
+        alt = open(gemeinsam).read()
+        json.dump({"providers": {"owl": {"baseUrl": "http://x/v1", "models": [{"id": "141", "name": "Test"}]}}}, open(gemeinsam, "w"))
+        am.model_arg = lambda m: "owl/141"
+        try:
+            txt, bad = NS["_pi_starten"]("pi-x", {"modell": "owl:141", "harness": "pi", "kompakt": "ja", "forge": "ja"},
+                                         {"name": "qqs", "auftrag": "x", "ordner": TMP})
+            self.assertFalse(bad, txt)
+            tn = [n for n in tmux("list-sessions", "-F", "#{session_name}").stdout.split()
+                  if open(os.path.join(TMP, "cache", "clau", "tmux", n + ".name")).read().strip() == "qqs"][0]
+            adir = os.path.join(TMP, "cache", "clau", "pi-agenten", tn, "agent")
+            ids = [m["id"] for m in json.load(open(os.path.join(adir, "models.json")))["providers"]["owl"]["models"]]
+            self.assertEqual(ids, ["141", "141:forge:cc"])
+            self.assertFalse(os.path.islink(os.path.join(adir, "models.json")))
+            self.assertIn("owl/141:forge:cc", open(os.path.join(TMP, "cache", "clau", "tmux", tn + ".sh")).read())
+            self.assertEqual([m["id"] for m in json.load(open(gemeinsam))["providers"]["owl"]["models"]], ["141"])
+            # ohne Schalter: Symlink wie bisher, Modell unverändert
+            txt, bad = NS["_pi_starten"]("pi-x", {"modell": "owl:141", "harness": "pi"}, {"name": "qqn", "auftrag": "x", "ordner": TMP})
+            tn2 = [n for n in tmux("list-sessions", "-F", "#{session_name}").stdout.split()
+                   if open(os.path.join(TMP, "cache", "clau", "tmux", n + ".name")).read().strip() == "qqn"][0]
+            self.assertTrue(os.path.islink(os.path.join(TMP, "cache", "clau", "pi-agenten", tn2, "agent", "models.json")))
+            self.assertNotIn(":cc", open(os.path.join(TMP, "cache", "clau", "tmux", tn2 + ".sh")).read())
+        finally:
+            am.model_arg = lambda m: "fake/m"
+            open(gemeinsam, "w").write(alt)
+
     def test_rueckfall_ohne_a2a(self):
         os.environ["CLAU_A2A_AKTIV"] = "0"
         try:

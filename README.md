@@ -991,7 +991,7 @@ Dienst (z. B. IIS) darauf lauschen; sonst bricht der Start mit einem Hinweis ab 
 Subagenten auf Modellen mit höchstens ~100K Kontext (z. B. `owl:129`) bekommen automatisch `lese`/`suche`/`test_kurz`, Hooks gegen das
 Lesen großer oder breiter Dateien, Kontext-Warnungen bei 60 % und 80 % und eine Stufenmeldung. `clau --spawn-list` zeigt `steht seit N min`
 (`--json` für Skripte). Schalter: Preset-Feld `sparsam=auto|ja|nein`, `CLAU_SPARSAM`, `--spawn … --sparsam`. Normale Sitzungen sind nie betroffen.
-Einzelheiten und Grenzen: `docs/SPARSAM.md`.
+Für QuiteQue-Modelle gibt es zusätzlich die Preset-Felder `kompakt=ja` (claw-compactor, `:cc`) und `forge=ja` (Tool-Call-Absicherung, `:forge`), Standard aus. Einzelheiten und Grenzen: `docs/SPARSAM.md`.
 
 ## Plugins (eingebaut und aus eigenen Repos)
 

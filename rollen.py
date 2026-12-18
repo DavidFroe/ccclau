@@ -14,7 +14,7 @@ Aufruf:
   rollen.py wert <rolle> <feld>            ein Wert (leer, wenn nicht gesetzt)
   rollen.py setze <rolle> feld=wert ...    setzen (wert leer = Standard)
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
-  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein] [pruefung=Befehl] [sparsam=auto|ja|nein]
+  rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein] [pruefung=Befehl] [sparsam=auto|ja|nein] [kompakt=ja|nein] [forge=ja|nein]
                                            Preset anlegen/ändern (effort wirkt nur bei harness=claude)
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-umbenennen <alt> <neu>  Preset umbenennen (Felder/Platz bleiben, Plugin-Zuordnung zieht mit)
@@ -176,10 +176,18 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam"):
-            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung oder sparsam sein, nicht %r" % feld)
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge"):
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt oder forge sein, nicht %r" % feld)
         if feld == "sparsam" and v not in ("", "auto", "ja", "nein"):
             raise ValueError("sparsam muss auto, ja oder nein sein, nicht %r" % v)
+        if feld in ("kompakt", "forge"):
+            if v not in ("", "ja", "nein"):
+                raise ValueError("%s muss ja oder nein sein, nicht %r" % (feld, v))
+            if v == "ja":
+                neu[feld] = "ja"
+            else:
+                neu.pop(feld, None)
+            continue
         if feld == "sparsam" and v in ("", "auto"):
             neu.pop("sparsam", None)
             continue
@@ -351,6 +359,9 @@ def plugin_rollen_importieren(plugin):
             paare.append(("effort", r["effort"]))
         if r.get("sparsam") in ("ja", "nein"):
             paare.append(("sparsam", r["sparsam"]))
+        for _f in ("kompakt", "forge"):
+            if r.get(_f) == "ja":
+                paare.append((_f, "ja"))
         if r.get("nur_lesen") and harness == "pi":
             paare.append(("nur_lesen", "ja"))
         try:
@@ -513,7 +524,7 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam") if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge") if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
     if argv[0] == "preset-json" and len(argv) == 2:

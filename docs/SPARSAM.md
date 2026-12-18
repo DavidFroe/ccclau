@@ -40,6 +40,20 @@ Anbieter-Daten oder der zwischengespeicherten QuiteQue-Modellliste; ist es unbek
 hat: jüngster Werkzeugstempel oder Schreibzeit des Verlaufs, bei pi-Sitzungen die tmux-Aktivität. Auch eine hängende Anfrage fällt so auf.
 `clau --spawn-list --json` liefert eine Liste mit `tmux`, `zustand`, `name`, `fortschritt` und `still_min` für Planer-Skripte.
 
+## QuiteQue-Schalter: kompakt und forge (nur `owl:<Zahl>`)
+Zwei Eigenschaften von QuiteQue selbst, pro Request zuschaltbar, im Preset getrennt von `sparsam` (Standard jeweils **aus**):
+
+| Preset-Feld | QuiteQue | Wirkung |
+|---|---|---|
+| `kompakt=ja` | `:cc` / `"compact": true` (claw-compactor) | verkleinert den Prompt vor dem Modell, spart Kontext und Prefill |
+| `forge=ja` | `:forge` / `"forge": true` | rettet Tool-Calls aus dem Text und stößt unvollständige Antworten bis zu `max_retries` Mal neu an; läuft langsamer |
+
+- Gelten nur für QuiteQue-Modelle (`owl:129`, `owl:141` …). Direkt- und Cloud-Anbieter (`owl:d…`, `owl:qp-…`) und Claude-Modelle ignorieren sie.
+- Claude-Code-Sitzungen: `clau --spawn … --kompakt --forge` setzt `CLAU_KOMPAKT=1` / `CLAU_FORGE=1`; der Proxy schickt dann `compact`/`forge` im Body, `forge` nur gegen QuiteQue selbst.
+- pi-Sitzungen: der Agent bekommt einen eigenen `models.json`-Eintrag mit Suffix (`141:forge:cc`), `--model owl/141:forge:cc`; das gemeinsame `models.json` bleibt unberührt.
+- Setzen: `clau --rollen preset <name> kompakt=ja forge=ja`; Plugin-Rollen: `"kompakt": "ja"`, `"forge": "ja"` in `plugin.json`.
+- Ob die Hilfe die Subagenten wirklich schneller zum Ziel bringt, ist nicht gemessen; deshalb steht nichts davon standardmäßig an.
+
 ## Schwellen (`~/.config/clau/sparsam.json`, Pfad auch `$CLAU_SPARSAM_CONF`)
 ```json
 {"datei_kb": 200, "zeile_max": 1000, "still_min": 30, "warnungen": [60, 80], "fenster": 97000}
