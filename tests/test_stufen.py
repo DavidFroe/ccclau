@@ -284,6 +284,26 @@ class Gesamt(Basis):
         self.assertIn("TodoWrite", stufen.stufen_prompt(stufen.laden(job)))
 
 
+class Zeilen(Basis):
+    def test_stufen_als_einzelzeilen(self):
+        job = self.neu()
+        self.assertEqual(stufen.zeilen("clau-44444444"), [])                  # gehört zu keinem Auftrag
+        stufen.aendern(job, lambda x: x.update(tn="clau-44444444"))
+        z = stufen.zeilen("clau-44444444")
+        self.assertEqual(len(z), 4)                                           # Kopf + A, B, C
+        self.assertTrue(z[1].startswith("▶ A Erste"))
+        self.assertTrue(z[2].startswith("○ B") and z[3].startswith("○ C"))
+        stufen.aendern(job, lambda x: (x["stufen"]["A"].update(zustand="freigegeben", zusammenfassung="A gebaut\nzweite Zeile"),
+                                       x.update(aktuell=1)))
+        stufen.aendern(job, lambda x: x["stufen"]["B"].update(zustand="wartet", t=time.time(), auto=True))
+        z = stufen.zeilen("clau-44444444")
+        self.assertIn("✓ A Erste – fertig: A gebaut", z[1])
+        self.assertNotIn("zweite Zeile", z[1])
+        self.assertIn("⏸ B", z[2])
+        self.assertIn("auto-weiter", z[2])
+        self.assertTrue(z[0].startswith("Stufe B/3"))
+
+
 class Mcp(Basis):
     def rufe(self, job, zeilen):
         env = dict(os.environ, CLAU_STUFEN_JOB=job) if job else {k: v for k, v in os.environ.items() if k != "CLAU_STUFEN_JOB"}

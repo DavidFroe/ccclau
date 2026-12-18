@@ -411,6 +411,44 @@ def hinweis(tn):
     return ""
 
 
+def zeilen(tn):
+    """Anzeige für Panel und --spawn-list zur tmux-Sitzung tn: erste Zeile = hinweis(tn) (Gesamtbalken), danach je Stufe eine Zeile
+    (✓ fertig · ▶ arbeitet mit eigenem Balken · ⏸ wartet · ✗ rot · ○ offen). Leer, wenn tn zu keinem laufenden Stufen-Auftrag gehört."""
+    kopf = hinweis(tn)
+    if not kopf:
+        return []
+    s = next((x for x in alle_jobs() if x.get("tn") == tn and x.get("zustand") == "laeuft"), None)
+    if not s:
+        return [kopf]
+    try:
+        import clau_fortschritt
+        r = clau_fortschritt.ermitteln(tn) or {}
+        bal = clau_fortschritt.balken
+    except Exception:
+        r, bal = {}, (lambda p, b=8: "")
+    stufen_ = s["plan"]["stufen"]
+    aus = [kopf]
+    for k, st in enumerate(stufen_):
+        e = s["stufen"][st["id"]]
+        z = e["zustand"]
+        aktuell = k == s["aktuell"]
+        if z == "freigegeben" or k < s["aktuell"]:
+            sym, text = "✓", "fertig" + (": " + e["zusammenfassung"].splitlines()[0][:50] if e.get("zusammenfassung") else "")
+        elif z == "wartet":
+            sym, text = "⏸", "wartet auf Freigabe" + (" (auto-weiter)" if e.get("auto") else "")
+        elif z == "rot":
+            sym, text = "✗", "Prüfung rot"
+        elif z == "angehalten":
+            sym, text = "■", "angehalten"
+        elif aktuell:
+            p = int(r.get("prozent") or 0)
+            sym, text = "▶", "arbeitet %s %d%%%s" % (bal(p), p, " (%s)" % str(r["text"])[:40] if r.get("text") else "")
+        else:
+            sym, text = "○", "offen"
+        aus.append("%s %s %s – %s" % (sym, st["id"], st["titel"][:24], text))
+    return aus
+
+
 # ── Aufsicht: startet je Stufe eine frische Sitzung ─────────────────────────
 def _still_standard(tn):
     try:
@@ -577,6 +615,9 @@ def main(a):
             return 0
         if a[0] == "signal" and len(a) >= 3:
             print("✓ Signal %s an Auftrag %s" % (a[2], signal(a[1], a[2], " ".join(a[3:]))))
+            return 0
+        if a[0] == "zeilen" and len(a) == 2:
+            print("\n".join(zeilen(a[1])))
             return 0
         if a[0] == "hinweis" and len(a) == 2:
             print(hinweis(a[1]))

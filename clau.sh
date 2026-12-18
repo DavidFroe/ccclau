@@ -8205,7 +8205,7 @@ choose_panel() {
       mdl="${row%%|*}"; row="${row#*|}"; ph="${row%%|*}"; fort="${row#*|}"
       # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
-      local _sh; _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"; if [[ -n "$_sh" ]]; then [[ "$fort" == "-" ]] && fort="$_sh" || fort="$_sh  $fort"; fi
+      local _sh _sz=() _szl; mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"; if [[ -n "$_sh" ]]; then [[ "$fort" == "-" ]] && fort="$_sh" || fort="$_sh  $fort"; fi
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
       [[ "${tiefe[$tn]:-0}" -eq 0 ]] || nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$nm")"
@@ -8216,6 +8216,10 @@ choose_panel() {
         _sum=$(( _sum + _sek )); _zeit="$(_panel_dauer "$_sek")"
       fi
       frame+="$(printf '  %-3s %-9s %-22.22s %-20.20s %-18.18s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
+      # Stufenarbeit: jede Stufe als eigene Zeile unter der Sitzung (Gesamtbalken steht oben in der Sitzungszeile)
+      local _zi; for (( _zi=1; _zi<${#_sz[@]}; _zi++ )); do
+        frame+="      $([[ "$_zi" -eq $(( ${#_sz[@]} - 1 )) ]] && echo "└─" || echo "├─") ${_sz[$_zi]:0:150}${el}${nl}"
+      done
     done
     # Claude-Prozesse ohne clau-tmux-Sitzung: Headless-Läufe, Plugin-Agenten, normale Terminals (nur Anzeige)
     local o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir o_n=0
@@ -8310,10 +8314,11 @@ _spawn_list() {
   for tn in "${sess[@]}"; do
     local _sh _nm; _nm="$(_tmux_display_name "$tn")"
     [[ "${tiefe[$tn]:-0}" -eq 0 ]] || _nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$_nm")"
-    _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"
+    local _sz=(); mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"
     local _f; _f="$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
     if [[ -n "$_sh" ]]; then [[ "$_f" == "-" ]] && _f="$_sh" || _f="$_sh · $_f"; fi
     printf '%-14s %-10s %-26s %s\n' "$tn" "${state[$tn]:-?}" "$_nm" "$_f"
+    local _zi; for (( _zi=1; _zi<${#_sz[@]}; _zi++ )); do printf '%-14s %-10s %s\n' "" "" "   ${_sz[$_zi]}"; done
   done
   # Plugin-Sitzungen des Sitzungsdienstes mit Kennzeichen [<plugin>]
   python3 "$CLAU_DIR/clau_sitzungen.py" liste 2>/dev/null \
