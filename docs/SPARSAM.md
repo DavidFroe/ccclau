@@ -42,7 +42,7 @@ streamt) und kam seit `anfrage_still_min` (Standard **20**) Minuten kein Token, 
 `--spawn-list --json` nennt den Grund in `still_grund` (`anfrage` oder `werkzeug`). Ohne laufende Anfrage gilt wie unten die Zeit seit der
 letzten Werkzeugnutzung (`still_min`, Standard 30).
 
-**Panel:** Die Phasenspalte zeigt, was gerade fließt, z. B. `streamt 340T 17/s` oder `denkt 1.5kT 25/s` (Token ≈ gestreamte Stücke der laufenden
+**Panel:** Mit `x` und der Zeilennummer (z. B. `x5`) beendest du eine Sitzung (nach Rückfrage `j`; nie die, in der das Panel selbst läuft; Nummern 1-9, nur tmux-Sitzungen). Die Phasenspalte zeigt, was gerade fließt, z. B. `streamt 340T 17/s` oder `denkt 1.5kT 25/s` (Token ≈ gestreamte Stücke der laufenden
 Anfrage, Tempo ab 2 s Laufzeit).
 
 `clau --spawn-list` und `clau --panel` hängen `⏸ steht seit N min` an, sobald eine Sitzung länger als `still_min` (Standard 30) nichts getan

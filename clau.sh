@@ -8106,6 +8106,18 @@ _panel_dauer() {
 
 # Panel: laufende clau-Sitzungen (alle Ordner) mit Status, Modell, Ordner und Fortschritt, alle 3 s neu.
 # 1-9 = Sitzung öffnen (in tmux: umschalten, sonst anhängen; Loslösen Strg-b d), r = neu laden, q = zurück.
+# Panel-Taste x<Nr>: beendet genau diese tmux-Sitzung (wie --spawn-stop) – nie die, in der das Panel selbst läuft.
+_panel_kick() {
+  local tn="${1:-}" eigene=""
+  [[ "$tn" =~ ^clau-[A-Za-z0-9_-]+$ ]] || { echo "keine clau-Sitzung: $tn"; return 1; }
+  [[ -z "${TMUX:-}" ]] || eigene="$(tmux display-message -p '#S' 2>/dev/null)"
+  if [[ -n "$eigene" && "$tn" == "$eigene" ]]; then
+    echo "$tn ist die Sitzung, in der dieses Panel läuft – nicht beendet."
+    return 1
+  fi
+  if tmux kill-session -t "=$tn" 2>/dev/null; then echo "✓ beendet: $tn"; else echo "konnte $tn nicht beenden"; return 1; fi
+}
+
 choose_panel() {
   # ohne tmux zeigt das Panel nur die Läufe ohne tmux (Headless, Plugin-Agenten, Terminal)
   local mit_tmux=1; _have tmux || mit_tmux=0
@@ -8115,7 +8127,7 @@ choose_panel() {
   local on=$'\033[?1049h\033[?25l' off=$'\033[?25h\033[?1049l'
   printf '%s' "$on"
   trap 'printf "%s" "$off"; trap - INT; return 0' INT
-  local t0 wait
+  local t0 wait panel_msg="" panel_msg_bis=0
   while true; do
     t0="${EPOCHREALTIME//[.,]/}"   # deutsches Gebietsschema: Komma statt Punkt
     sess=()
@@ -8197,7 +8209,8 @@ choose_panel() {
         frame+="  …${el}${nl}"
       fi
     fi
-    frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}"
+    frame+="${el}${nl}$(t clau.panel.keys)${el}${nl}$(t clau.panel.kick)${el}${nl}"
+    [[ -z "$panel_msg" || "${EPOCHSECONDS:-$(date +%s)}" -ge "$panel_msg_bis" ]] || frame+="  ${panel_msg}${el}${nl}"
     printf '\033[H%s\033[J' "$frame"            # Cursor oben links, Bild zeichnen, Rest darunter löschen
     # Takt: 1 s ab Beginn des Bildes (Rechenzeit abziehen), mindestens 0,1 s auf eine Taste warten
     wait=$(( 1000000 - (${EPOCHREALTIME//[.,]/} - t0) )); (( wait < 100000 )) && wait=100000
@@ -8209,6 +8222,18 @@ choose_panel() {
                if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=${sess[$((k-1))]}"; trap - INT; return 0
                else tmux attach -t "=${sess[$((k-1))]}"; printf '%s' "$on"; fi
              fi ;;
+      x|X) local _n=""
+           read -r -s -n1 -t 5 _n || true
+           if [[ "$_n" =~ ^[1-9]$ && -n "${sess[$((_n-1))]:-}" ]]; then
+             local _kn="${sess[$((_n-1))]}" _a=""
+             printf '\033[?25h  %s (%s) beenden? [j/N] ' "$_kn" "$(_tmux_display_name "$_kn")"
+             read -r -s -n1 -t 10 _a || true
+             printf '\033[?25l'
+             case "$_a" in j|J|y|Y) panel_msg="$(_panel_kick "$_kn")" ;; *) panel_msg="nicht beendet: $_kn" ;; esac
+           else
+             panel_msg="x<Nr>: keine Sitzung mit dieser Nummer (1-9)"
+           fi
+           panel_msg_bis=$(( ${EPOCHSECONDS:-$(date +%s)} + 6 )) ;;
       q|Q|0) printf '%s' "$off"; trap - INT; return 0 ;;
     esac
   done
