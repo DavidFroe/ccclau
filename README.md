@@ -993,6 +993,13 @@ Lesen großer oder breiter Dateien, Kontext-Warnungen bei 60 % und 80 % und eine
 (`--json` für Skripte). Schalter: Preset-Feld `sparsam=auto|ja|nein`, `CLAU_SPARSAM`, `--spawn … --sparsam`. Normale Sitzungen sind nie betroffen.
 Für QuiteQue-Modelle gibt es zusätzlich die Preset-Felder `kompakt=ja` (claw-compactor, `:cc`) und `forge=ja` (Tool-Call-Absicherung, `:forge`), Standard aus. Einzelheiten und Grenzen: `docs/SPARSAM.md`.
 
+### Stufenarbeit (`--stufen`) und Baumanzeige
+
+`clau --spawn --stufen plan.json …` zerlegt einen Auftrag in Stufen A/B/C: jede Stufe läuft in einer frischen Sitzung mit Übergabedatei, meldet
+„STUFE X FERTIG“ an den Master und geht bei grünem Prüftor nach der Frist (Standard 5 min) von selbst weiter, wenn der Master nichts sagt
+(`weiter`, `korrigiere`, `stopp` jederzeit). Standard aus. Plan, Ablauf und Grenzen: `docs/STUFEN.md`. Im Panel und in `clau --spawn-list` stehen
+Subagenten eingerückt unter ihrer Master-Sitzung (`└ Sub:`) mit dem Stufenstand; Panel-Taste `x<Nr>` beendet eine Sitzung.
+
 ## Plugins (eingebaut und aus eigenen Repos)
 
 Jedes Plugin ist ein in sich geschlossener Ordner `plugins/<name>/` mit `plugin.json`

@@ -7,11 +7,14 @@
   clau_fortschritt.py kurz <id>...         "<id>\t<▓▓░░░ 40%>" je Sitzung mit Fortschritt (Sitzungsliste)
   clau_fortschritt.py json <id8|sid>       {"erledigt":3,"gesamt":8,"prozent":38,"text":"...","quelle":"todo|meldung"}
   clau_fortschritt.py still <id8|tmux>     Minuten seit der letzten Aktivität (Werkzeugstempel, Verlauf, sonst tmux) oder leer
+  clau_fortschritt.py baum <tmux>…         Baumreihenfolge "<tmux>\t<Tiefe>" (Subagenten unter ihrer Master-Sitzung)
+  clau_fortschritt.py titel <tmux>         in Claude Code vergebener Sitzungsname (customTitle), sonst leer
   clau_fortschritt.py spawnjson            stdin: "<tmux>\t<zustand>\t<name>" je Zeile → JSON-Liste mit fortschritt und still_min
 
 Vorrang: Aufgabenliste (gezählt, nicht geschätzt); ohne Liste die Selbstmeldung. Die Prozentzahl der Selbstmeldung ist eine Schätzung des Modells.
 """
-import glob, json, os, re, sys, time
+import glob
+import re, json, os, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -63,6 +66,71 @@ def finde(kennung):
     for pfad in glob.glob(os.path.join(CACHE, k + "*.json")):
         return os.path.basename(pfad)[:-5], ""
     return k, ""
+
+def titel(kennung, tail=262144):
+    """Name, den du der Sitzung in Claude Code gegeben hast (/rename → customTitle im Verlauf), sonst ''.
+    Liest nur das Ende der Verlaufsdatei; der Titel wird bei jedem Fortsetzen neu geschrieben, der letzte gilt."""
+    pfad = finde(kennung)[1]
+    if not pfad:
+        return ""
+    try:
+        with open(pfad, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - tail))
+            roh = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    t = re.findall(r'"customTitle"\s*:\s*"((?:[^"\\]|\\.)*)"', roh)
+    if not t:
+        return ""
+    try:
+        return json.loads('"%s"' % t[-1])[:60]
+    except ValueError:
+        return ""
+
+TMUXDIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "tmux")
+
+def eltern(tn):
+    """tmux-Name der Master-Sitzung, die diese gestartet hat (Datei <tn>.eltern, von clau --spawn geschrieben), sonst ''."""
+    try:
+        with open(os.path.join(TMUXDIR, tn + ".eltern"), encoding="utf-8") as f:
+            e = f.readline().strip()
+        return e if re.fullmatch(r"clau-[A-Za-z0-9_-]+", e) and e != tn else ""
+    except OSError:
+        return ""
+
+def baum(namen):
+    """[(tmux-Name, Tiefe)] – Master zuerst, darunter ihre Subagenten (rekursiv, gegen Schleifen gesichert).
+    Sitzungen ohne (sichtbare) Master bleiben oben auf Tiefe 0, ihre bisherige Reihenfolge bleibt erhalten."""
+    vorhanden = set(namen)
+    kinder, wurzeln = {}, []
+    for n in namen:
+        e = eltern(n)
+        if e and e in vorhanden:
+            kinder.setdefault(e, []).append(n)
+        else:
+            wurzeln.append(n)
+    aus, gesehen = [], set()
+    def tief(n, t):
+        if n in gesehen:
+            return
+        gesehen.add(n)
+        aus.append((n, t))
+        for k in kinder.get(n, []):
+            tief(k, t + 1)
+    for w in wurzeln:
+        tief(w, 0)
+    for n in namen:                       # Reste einer Schleife (A→B→A) nicht verlieren
+        tief(n, 0)
+    return aus
+
+def stufen_hinweis(tn):
+    """Stufenarbeit (stufen.py): 'Stufe B/3 (auto)', 'wartet auf Freigabe 3:12' … oder ''. Fehler → ''."""
+    try:
+        import stufen
+        return stufen.hinweis(tn)
+    except Exception:
+        return ""
 
 def ermitteln(kennung):
     sid, pfad = finde(kennung)
@@ -167,6 +235,13 @@ def kurz(r):
     return "%s %s" % (balken(r["prozent"], 5), zahl)
 
 def main(a):
+    if len(a) >= 2 and a[0] == "baum":                # "<tmux-Name>\t<Tiefe>" je Sitzung in Baumreihenfolge
+        for n, t in baum(a[1:]):
+            print("%s\t%d" % (n, t))
+        return 0
+    if len(a) == 2 and a[0] == "titel":
+        print(titel(a[1]))
+        return 0
     if len(a) >= 2 and a[0] == "panels":          # "<id>\t<modell>|<fortschritt>" je Sitzung, ein Prozess für alle (Panel)
         ph, txt, tempo, st = {}, (lambda *_: "-"), (lambda *_: ""), {}
         try:
@@ -230,7 +305,8 @@ def main(a):
             r = ermitteln(t[0])
             aus.append({"tmux": t[0], "zustand": t[1] if len(t) > 1 else "", "name": t[2] if len(t) > 2 else "",
                         "fortschritt": r, "still_min": still_min(t[0]),
-                        "still_grund": "anfrage" if anfrage_still(t[0]) is not None else "werkzeug"})
+                        "still_grund": "anfrage" if anfrage_still(t[0]) is not None else "werkzeug",
+                        "eltern": eltern(t[0]) or None, "subagent": bool(eltern(t[0])), "stufe": stufen_hinweis(t[0]) or None})
         print(json.dumps(aus, ensure_ascii=False))
         return 0
     print(__doc__)

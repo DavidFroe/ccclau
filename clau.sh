@@ -76,6 +76,7 @@ GITEA_MGR_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/gitea_mgr.py"
 GITEA_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/plugins/gitea/gitea_mcp.py"
 SPAWN_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_spawn_mcp.py"
 A2A_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/a2a_mcp.py"
+STUFEN_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/stufen_mcp.py"
 SPARSAM_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/sparsam_mcp.py"
 SPARSAM_HOOK_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/sparsam_hook.py"
 CLAU_API_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_api.py"
@@ -2063,6 +2064,16 @@ print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") 
                   "env": {"PATH": os.environ.get("PATH", ""), "CLAU_SPARSAM": "1"}}))' "$SPARSAM_MCP_SCRIPT"
 }
 
+# Sub-Werkzeug stufe_fertig (Stufenarbeit): nur in Sitzungen, die stufen.py gestartet hat (CLAU_STUFEN_JOB)
+_stufen_server_json() {
+  [[ -n "${CLAU_STUFEN_JOB:-}" && -f "$STUFEN_MCP_SCRIPT" ]] || return 0
+  python3 -c '
+import json, os, sys
+env = {k: os.environ[k] for k in ("PATH", "HOME", "XDG_CACHE_HOME", "CLAU_STUFEN_DIR", "CLAU_STUFEN_TAKT", "CLAU_A2A_DIR") if k in os.environ}
+env["CLAU_STUFEN_JOB"] = os.environ["CLAU_STUFEN_JOB"]
+print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$STUFEN_MCP_SCRIPT"
+}
+
 # Hooks der Sparsam-Sitzung (PreToolUse: große Dateien ablehnen; PostToolUse: Stillstand + Kontextwarnung) per --settings.
 # Nicht, wenn die Fernsteuerung schon eigene Hook-Settings mitgibt (Claude Code nimmt nur eine --settings-Datei).
 _sparsam_claude_args() {
@@ -2109,6 +2120,7 @@ _owl_mcp_config() {
   local sp; sp="$(_spawn_server_json)"
   local a2a; a2a="$(_a2a_server_json)"
   local spars; spars="$(_sparsam_server_json)"
+  local stuf; stuf="$(_stufen_server_json)"
   local ov=""
   python3 -c '
 import json, sys
@@ -2122,7 +2134,8 @@ if sys.argv[5]: srv["spawn"] = json.loads(sys.argv[5])
 if sys.argv[6]: srv["overlord"] = json.loads(sys.argv[6])
 if sys.argv[7]: srv["a2a"] = json.loads(sys.argv[7])
 if sys.argv[8]: srv["sparsam"] = json.loads(sys.argv[8])
-print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a" "$spars"
+if sys.argv[9]: srv["stufen"] = json.loads(sys.argv[9])
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a" "$spars" "$stuf"
 }
 
 _owl_mcp_config_base() {
@@ -6287,9 +6300,9 @@ _anthropic_key_env() {
 # Aktive Plugins als zusätzliche MCP-Server für Claude-Modelle (Anthropic-Pfad). Der owl-Pfad
 # hängt sie in _owl_mcp_config ein. Gibt "--mcp-config<NL>JSON" aus oder nichts.
 _plugin_mcp_args() {
-  local pl sp a2a spars; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"; a2a="$(_a2a_server_json 2>/dev/null)"
+  local pl sp a2a spars stuf; stuf="$(_stufen_server_json 2>/dev/null)"; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"; a2a="$(_a2a_server_json 2>/dev/null)"
   spars="$(_sparsam_server_json 2>/dev/null)"
-  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" || -n "$spars" ]] || return 0
+  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" || -n "$spars" || -n "$stuf" ]] || return 0
   echo "--mcp-config"
   python3 -c '
 import json, sys
@@ -6297,7 +6310,8 @@ srv = json.loads(sys.argv[1] or "{}")
 if sys.argv[2]: srv["spawn"] = json.loads(sys.argv[2])     # Subagenten-Presets auch für Claude-Abo-Sessions
 if sys.argv[3]: srv["a2a"] = json.loads(sys.argv[3])       # Aufgaben zwischen Master und Subagenten (A2A)
 if sys.argv[4]: srv["sparsam"] = json.loads(sys.argv[4])   # sparsame Werkzeuge für kleine Kontexte (CLAU_SPARSAM=1)
-print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a" "$spars"
+if sys.argv[5]: srv["stufen"] = json.loads(sys.argv[5])    # stufe_fertig (nur Stufenarbeit)
+print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a" "$spars" "$stuf"
 }
 
 # Argumentliste $@ um die Plugin-MCPs ergänzen. Ans ENDE gehängt: die variadische Option
@@ -7893,6 +7907,8 @@ PY
 _tmux_display_name() {
   local f="${XDG_CACHE_HOME:-$HOME/.cache}/clau/tmux/$1.name" n=""
   [[ -r "$f" ]] && IFS= read -r n < "$f"
+  # Ohne eigenen Namen: den Titel nehmen, den du in Claude Code vergeben hast (/rename)
+  [[ -n "$n" ]] || n="$(python3 "$CLAU_DIR/clau_fortschritt.py" titel "$1" 2>/dev/null || true)"
   [[ -z "$n" ]] || _name_sauber "$n"
 }
 _tmux_wrap() {
@@ -7922,6 +7938,7 @@ _tmux_wrap() {
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
+    [[ -z "${_STUFEN_JOB:-}" ]] || printf 'export CLAU_STUFEN_JOB=%q\n' "$_STUFEN_JOB"
     [[ "${_KOMPAKT:-0}" != "1" ]] || printf 'export CLAU_KOMPAKT=1\n'
     [[ "${_FORGE:-0}" != "1" ]] || printf 'export CLAU_FORGE=1\n'
     [[ "${_SPARSAM:-0}" != "1" ]] || printf 'export CLAU_SPARSAM=1 CLAU_SPARSAM_FENSTER=%q\n' "${_SPARSAM_FENSTER:-97000}"
@@ -7957,9 +7974,14 @@ TMUXLOOP
 #   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
-  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0
+  local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --eltern) eltern="${2:-}"; shift 2 ;;
+      --stufen) stufen_plan="${2:-}"; shift 2 ;;
+      --stufen-job) stufen_job="${2:-}"; shift 2 ;;
+      --stufen-stufe) stufen_stufe="${2:-}"; shift 2 ;;
+      --stufen-master) stufen_master="${2:-}"; shift 2 ;;
       --kompakt) kompakt=1; shift ;;
       --forge) forge=1; shift ;;
       --sparsam) sparsam=1; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then sparsam_fenster="$2"; shift; fi; shift ;;
@@ -7974,6 +7996,17 @@ _spawn_cmd() {
       *) echo "--spawn: unbekannte Option: $1" >&2; return 1 ;;
     esac
   done
+  if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
+    [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
+    local -a _sx=(start "$stufen_plan" --name "${name:-stufen}" -f "$dir")
+    [[ -z "$model" ]] || _sx+=(-m "$model"); [[ -z "$effort" ]] || _sx+=(--effort "$effort")
+    local -a _ex=(); [[ "$sparsam" != "1" ]] || _ex+=(--sparsam ${sparsam_fenster:+"$sparsam_fenster"})
+    [[ "$kompakt" != "1" ]] || _ex+=(--kompakt); [[ "$forge" != "1" ]] || _ex+=(--forge)
+    [[ -z "$tools" ]] || _ex+=(--tools "$tools")
+    [[ "${#_ex[@]}" -eq 0 ]] || _sx+=(--extra "${_ex[@]}")
+    CLAU_STUFEN_CLAU="bash $(printf %q "$(readlink -f "${BASH_SOURCE[0]}")")" python3 "$CLAU_DIR/stufen.py" "${_sx[@]}"
+    return $?
+  fi
   [[ "$tools" =~ ^[A-Za-z0-9_,:.*-]*$ ]] || { echo "--spawn: --tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep)" >&2; return 1; }
   [[ -d "$dir" ]] || { echo "--spawn: Ordner fehlt: $dir" >&2; return 1; }
   dir="$(cd "$dir" && pwd)"
@@ -8066,12 +8099,19 @@ PY
   _START_PROMPT="$prompt"
   _SPAWN_TOOLS="$tools"
   _A2A_NAME="${name//[^A-Za-z0-9_-]/_}"; _A2A_NAME="${_A2A_NAME:0:40}"; _A2A_MODELL="${mdl:-$model}"
+  _STUFEN_JOB="$stufen_job"
   _SPARSAM="$sparsam"; _SPARSAM_FENSTER="${sparsam_fenster:-97000}"
   # QuiteQue-Schalter (:cc / :forge) gelten nur für owl-Modelle, bei allen anderen Modellen wirkungslos
   _KOMPAKT=0; _FORGE=0
   if [[ "${mdl:-$model}" == owl:* ]]; then _KOMPAKT="$kompakt"; _FORGE="$forge"; fi
   CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
   _session_tmux_set "$sid" 1
+  # Wer hat diesen Subagenten gestartet? → tmux-Sitzung des Aufrufers (für die Baumanzeige im Panel)
+  local _tn _el="$eltern" _edir="${XDG_CACHE_HOME:-$HOME/.cache}/clau/tmux"
+  _tn="$(_tmux_name "$sid")"
+  if [[ -z "$_el" && -n "${TMUX_PANE:-}" ]]; then _el="$(tmux display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)"; fi
+  if [[ -z "$_el" ]]; then _el="${CLAU_ELTERN:-}"; fi
+  if [[ "$_el" =~ ^clau-[A-Za-z0-9_-]+$ && "$_el" != "$_tn" ]]; then printf '%s\n' "$_el" > "$_edir/$_tn.eltern"; fi
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
   python3 - "$bdir/.clau-session-meta.json" "$sid" "$mdl" <<'PY' 2>/dev/null || true
 import fcntl, json, sys, time
@@ -8132,7 +8172,15 @@ choose_panel() {
     t0="${EPOCHREALTIME//[.,]/}"   # deutsches Gebietsschema: Komma statt Punkt
     sess=()
     [[ "$mit_tmux" -eq 1 ]] && mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
-    local -A state=() dirs=() prow=()
+    # Baumreihenfolge: Subagenten stehen unter der Master-Sitzung, die sie gestartet hat
+    local -A tiefe=() prow=()
+    if [[ "${#sess[@]}" -gt 1 ]]; then
+      local _bn _bt; sess=()
+      while IFS=$'\t' read -r _bn _bt; do [[ -n "$_bn" ]] && { sess+=("$_bn"); tiefe[$_bn]="$_bt"; }; done \
+        < <(python3 "$CLAU_DIR/clau_fortschritt.py" baum $(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort) 2>/dev/null || true)
+      [[ "${#sess[@]}" -gt 0 ]] || mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
+    fi
+    local -A state=() dirs=()
     while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
     # Modell + Fortschritt aller Sitzungen in EINEM Python-Aufruf (statt einer je Zeile) → schnell genug für Sekundentakt
     while IFS=$'\t' read -r tn row; do [[ -n "$tn" ]] && prow[$tn]="$row"; done \
@@ -8157,8 +8205,10 @@ choose_panel() {
       mdl="${row%%|*}"; row="${row#*|}"; ph="${row%%|*}"; fort="${row#*|}"
       # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
       [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
+      local _sh; _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"; [[ -z "$_sh" ]] || fort="$_sh  $fort"
       d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
+      [[ "${tiefe[$tn]:-0}" -eq 0 ]] || nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$nm")"
       _zeit="-"; _c="${dauer[$tn]%%|*}"; _a="${dauer[$tn]#*|}"
       if [[ "$_c" =~ ^[0-9]+$ ]]; then
         if [[ "${state[$tn]:-}" == "fertig" && "$_a" =~ ^[0-9]+$ ]]; then _sek=$(( _a - _c )); else _sek=$(( _now - _c )); fi
@@ -8244,7 +8294,13 @@ _spawn_list() {
   local -a sess=()
   mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
   local line tn st
-  declare -A state=()
+  declare -A state=() tiefe=()
+  if [[ "${#sess[@]}" -gt 1 ]]; then       # Baumreihenfolge: Subagenten unter ihrer Master-Sitzung
+    local _bn _bt _neu=()
+    while IFS=$'\t' read -r _bn _bt; do [[ -n "$_bn" ]] && { _neu+=("$_bn"); tiefe[$_bn]="$_bt"; }; done \
+      < <(python3 "$CLAU_DIR/clau_fortschritt.py" baum "${sess[@]}" 2>/dev/null || true)
+    [[ "${#_neu[@]}" -eq 0 ]] || sess=("${_neu[@]}")
+  fi
   while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
   if [[ "$json" -eq 1 ]]; then      # clau --spawn-list --json: tmux, zustand, name, fortschritt, still_min (für Planer-Skripte)
     for tn in "${sess[@]}"; do printf '%s\t%s\t%s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")"; done \
@@ -8252,7 +8308,10 @@ _spawn_list() {
     return 0
   fi
   for tn in "${sess[@]}"; do
-    printf '%-14s %-10s %-22s %s\n' "$tn" "${state[$tn]:-?}" "$(_tmux_display_name "$tn")" "$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
+    local _sh _nm; _nm="$(_tmux_display_name "$tn")"
+    [[ "${tiefe[$tn]:-0}" -eq 0 ]] || _nm="$(printf '%*s└ Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$_nm")"
+    _sh="$(python3 "$CLAU_DIR/stufen.py" hinweis "$tn" 2>/dev/null || true)"
+    printf '%-14s %-10s %-26s %s%s\n' "$tn" "${state[$tn]:-?}" "$_nm" "${_sh:+$_sh · }" "$(python3 "$CLAU_DIR/clau_fortschritt.py" lesen "$tn" 2>/dev/null || echo -)"
   done
   # Plugin-Sitzungen des Sitzungsdienstes mit Kennzeichen [<plugin>]
   python3 "$CLAU_DIR/clau_sitzungen.py" liste 2>/dev/null \

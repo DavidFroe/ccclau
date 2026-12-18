@@ -46,6 +46,15 @@ TOOLS = [
     ("a2a_aufgaben", "Meine Aufgaben auflisten. rolle: gesendet|empfangen|alle; zustand optional (z. B. fertig, frage, arbeitet).",
      {"rolle": STR, "zustand": STR}, []),
     ("a2a_abbrechen", "Aufgabe beenden (als Absender oder Empfänger).", {"task_id": STR}, ["task_id"]),
+    # Stufenarbeit (clau --spawn --stufen plan.json, docs/STUFEN.md): Master-Seite
+    ("stufen_status", "Stand eines Stufen-Auftrags (name oder Auftrags-ID): Stufe, Zustand (arbeitet / wartet auf Freigabe / "
+     "auto-weiter in N s / rot / angehalten), letzte Zusammenfassung.", {"name": STR}, ["name"]),
+    ("stufe_freigeben", "Wartende Stufe sofort freigeben (weiter), optional mit Hinweistext.", {"name": STR, "text": STR}, ["name"]),
+    ("stufe_korrigieren", "Wartende Stufe zurückgeben: der Text wird als Korrektur in dieselbe Stufe geschickt, die Frist beginnt neu.",
+     {"name": STR, "text": STR}, ["name", "text"]),
+    ("stufe_stopp", "Stufen-Auftrag anhalten (der Sub hört auf, die Sitzung wird beendet).", {"name": STR}, ["name"]),
+    ("stufen_auto", "Auto-Weiter für den ganzen Auftrag aus- (aus=true: der Sub wartet unbegrenzt auf dich) oder einschalten.",
+     {"name": STR, "aus": {"type": "boolean"}}, ["name", "aus"]),
 ]
 
 _ICH = {"name": None}
@@ -124,6 +133,22 @@ def run(name, a):
             return ("\n\n".join(_kurz(t) for t in liste) or "keine Aufgaben"), False
         if name == "a2a_abbrechen":
             return _kurz(st.abbrechen(ich, a["task_id"])), False
+        if name.startswith("stufe"):
+            import stufen
+            try:
+                if name == "stufen_status":
+                    e = stufen.status(a["name"])
+                    if not e:
+                        return "kein Stufen-Auftrag %r" % a["name"], True
+                    return _fremd(json.dumps(e, ensure_ascii=False)), False
+                if name == "stufen_auto":
+                    stufen.auto_setzen(a["name"], bool(a["aus"]))
+                    return "auto_weiter_aus = %s" % bool(a["aus"]), False
+                art = {"stufe_freigeben": "weiter", "stufe_korrigieren": "korrigiere", "stufe_stopp": "stopp"}[name]
+                stufen.signal(a["name"], art, a.get("text") or "")
+                return "Signal %s gesendet" % art, False
+            except stufen.StufenFehler as e:
+                return "Fehler: %s" % e, True
     except st.A2AFehler as e:
         return "Fehler: %s" % e, True
     except KeyError as e:
