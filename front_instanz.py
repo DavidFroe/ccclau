@@ -789,6 +789,21 @@ def token_loeschen(name):
     print("Token von '%s' gelöscht, Telegram aus. Läuft der Bot noch: clau --bot stoppen %s" % (name, name))
 
 
+def venv_anlegen(venv):
+    """venv anlegen: erst python -m venv; fehlt dessen Systempaket (python3-venv), mit uv (--seed bringt pip mit). True = pip da."""
+    pip = os.path.join(venv, "bin", "pip")
+    if subprocess.run([sys.executable, "-m", "venv", venv]).returncode == 0 and os.path.isfile(pip):
+        return True
+    shutil.rmtree(venv, ignore_errors=True)       # keine halben Reste
+    uv = shutil.which("uv")
+    if uv:
+        print("python -m venv geht hier nicht (Paket python3-venv fehlt) – nehme uv: " + uv)
+        if subprocess.run([uv, "venv", "--seed", "--python", sys.executable, venv]).returncode == 0 and os.path.isfile(pip):
+            return True
+        shutil.rmtree(venv, ignore_errors=True)
+    return False
+
+
 def installieren():
     """nanobot in ein eigenes venv installieren (nicht ins System-Python)."""
     if os.path.isfile(VENV_NANOBOT):
@@ -797,10 +812,8 @@ def installieren():
     venv = os.path.dirname(os.path.dirname(VENV_NANOBOT))
     os.makedirs(FRONT, exist_ok=True)
     print("Lege venv an: " + venv)
-    if subprocess.run([sys.executable, "-m", "venv", venv]).returncode != 0:
-        import shutil
-        shutil.rmtree(venv, ignore_errors=True)   # keine halben Reste
-        fehler("venv fehlgeschlagen. Debian/Ubuntu/Mint: sudo apt install python%d.%d-venv  — dann clau --bot erneut"
+    if not venv_anlegen(venv):
+        fehler("venv fehlgeschlagen. Debian/Ubuntu/Mint: sudo apt install python%d.%d-venv  (oder uv installieren) — dann clau --bot erneut"
                % sys.version_info[:2])
     pip = os.path.join(venv, "bin", "pip")
     # Langsame/wackelige Leitungen (Hotspot, Mobilfunk: ~1 s Antwortzeit, 50 KB/s): pip wartet sonst nur
