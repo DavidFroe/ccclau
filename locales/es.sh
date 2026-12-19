@@ -48,6 +48,7 @@ I18N_ES["clau.menu.settings.update_claude"]='  8) Actualizar Claude Code (claude
 I18N_ES["clau.menu.settings.user"]='  9) Usuario (Quiteque)       : %s   (ccclau = normal, master = máxima prioridad)'
 I18N_ES["clau.panel.header"]='clau panel — running sessions (updated %s)'
 I18N_ES["clau.panel.keys"]='  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)'
+I18N_ES["clau.panel.overlord"]='  Other machines (updated %s s ago):'
 I18N_ES["clau.panel.kick"]='  x<no.> end a session (e.g. x5), then confirm with y'
 I18N_ES["clau.panel.none"]='No running clau tmux sessions.'
 I18N_ES["clau.panel.progress"]='Progress'

@@ -46,6 +46,7 @@
   "clau.menu.settings.user": "  9) Benutzer (Quiteque)       : %s   (ccclau = normal, master = höchste Priorität)",
   "clau.panel.header": "clau Panel — laufende Sitzungen (Stand %s)",
   "clau.panel.keys": "  1-9 Sitzung öffnen · r neu laden · q zurück   (andere Rechner: clau --overlord, geplant)",
+  "clau.panel.overlord": "  Andere Rechner (Stand vor %s s):",
   "clau.panel.kick": "  x<Nr> Sitzung beenden (z. B. x5), danach j bestätigen",
   "clau.panel.none": "Keine laufenden clau-tmux-Sitzungen.",
   "clau.panel.progress": "Fortschritt",

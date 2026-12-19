@@ -46,6 +46,7 @@
   "clau.menu.settings.user": "  9) 사용자 (Quiteque)       : %s   (ccclau = 일반, master = 최우선)",
   "clau.panel.header": "clau panel — running sessions (updated %s)",
   "clau.panel.keys": "  1-9 open session · r reload · q back   (other machines: clau --overlord, planned)",
+  "clau.panel.overlord": "  Other machines (updated %s s ago):",
   "clau.panel.kick": "  x<no.> end a session (e.g. x5), then confirm with y",
   "clau.panel.none": "No running clau tmux sessions.",
   "clau.panel.progress": "Progress",

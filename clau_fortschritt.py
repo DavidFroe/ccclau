@@ -99,6 +99,43 @@ def eltern(tn):
     except OSError:
         return ""
 
+def _eltern_zeit(tn):
+    try:
+        return os.stat(os.path.join(TMUXDIR, tn + ".eltern")).st_mtime
+    except OSError:
+        return 0
+
+
+def baum2(namen):
+    """[{"tn","tiefe","letzt","kinder"}] in Baumreihenfolge. Kinder je Master nach Startzeit (A, B, C …);
+    letzt = letztes Kind seines Masters (für ├ / └), kinder = Anzahl direkter Subagenten."""
+    reihe = baum(namen)
+    kinder = {}
+    for n, t in reihe:
+        e = eltern(n)
+        if t and e:
+            kinder.setdefault(e, []).append(n)
+    for e in kinder:
+        kinder[e].sort(key=_eltern_zeit)
+    aus, fertig = [], set()
+
+    def setze(n, t):
+        if n in fertig:
+            return
+        fertig.add(n)
+        e = eltern(n) if t else ""
+        k = kinder.get(e, [])
+        aus.append({"tn": n, "tiefe": t, "letzt": bool(k) and k[-1] == n, "kinder": len(kinder.get(n, []))})
+        for c in kinder.get(n, []):
+            setze(c, t + 1)
+    for n, t in reihe:
+        if t == 0:
+            setze(n, 0)
+    for n, t in reihe:                              # Schleifenreste nicht verlieren
+        setze(n, t)
+    return aus
+
+
 def baum(namen):
     """[(tmux-Name, Tiefe)] – Master zuerst, darunter ihre Subagenten (rekursiv, gegen Schleifen gesichert).
     Sitzungen ohne (sichtbare) Master bleiben oben auf Tiefe 0, ihre bisherige Reihenfolge bleibt erhalten."""
@@ -247,8 +284,8 @@ def kurz(r):
 
 def main(a):
     if len(a) >= 2 and a[0] == "baum":                # "<tmux-Name>\t<Tiefe>" je Sitzung in Baumreihenfolge
-        for n, t in baum(a[1:]):
-            print("%s\t%d" % (n, t))
+        for x in baum2(a[1:]):
+            print("%s\t%d\t%d\t%d" % (x["tn"], x["tiefe"], int(x["letzt"]), x["kinder"]))
         return 0
     if len(a) == 2 and a[0] == "schleife":
         r = schleife_info(a[1])

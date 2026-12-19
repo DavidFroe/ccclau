@@ -354,6 +354,21 @@ class Baum(unittest.TestCase):
         self.assertEqual(sorted(n for n, _ in cf.baum(["clau-aaaaaaaa", "clau-bbbbbbbb", "clau-cccccccc"])),
                          ["clau-aaaaaaaa", "clau-bbbbbbbb", "clau-cccccccc"])
 
+    def test_baum2_reihenfolge_letzt_kinder(self):
+        import clau_fortschritt as cf
+        d = T + "/cache/clau/tmux2"
+        os.makedirs(d, exist_ok=True)
+        cf.TMUXDIR = d
+        for i, (kind, zeit) in enumerate((("clau-k3333333", 300), ("clau-k1111111", 100), ("clau-k2222222", 200))):
+            open("%s/%s.eltern" % (d, kind), "w").write("clau-master01\n")
+            os.utime("%s/%s.eltern" % (d, kind), (1000000 + zeit, 1000000 + zeit))
+        b = cf.baum2(["clau-k3333333", "clau-andere01", "clau-master01", "clau-k1111111", "clau-k2222222"])
+        self.assertEqual([x["tn"] for x in b], ["clau-andere01", "clau-master01", "clau-k1111111", "clau-k2222222", "clau-k3333333"])
+        self.assertEqual([x["tiefe"] for x in b], [0, 0, 1, 1, 1])
+        self.assertEqual([x["letzt"] for x in b], [False, False, False, False, True])      # nur das jüngste Kind bekommt └
+        self.assertEqual(b[1]["kinder"], 3)
+        self.assertEqual(b[0]["kinder"], 0)
+
     def test_titel_aus_verlauf(self):
         import clau_fortschritt as cf
         pd = T + "/proj/-x"
@@ -368,10 +383,19 @@ class Baum(unittest.TestCase):
 class Verdrahtung(unittest.TestCase):
     def test_clau_sh(self):
         src = open(REPO + "/clau.sh", encoding="utf-8").read()
-        for s in ("--stufen) stufen_plan=", "--eltern) eltern=", "_stufen_server_json()", 'srv["stufen"]', "└ Sub: ",
+        for s in ("--stufen) stufen_plan=", "--eltern) eltern=", "_stufen_server_json()", 'srv["stufen"]', "Sub: %s", "(${kinder[$tn]} Sub)", "LC_CTYPE=C.UTF-8",
                   'stufen.py" zeilen', "CLAU_STUFEN_JOB"):
             self.assertIn(s, src)
         subprocess.run(["bash", "-n", REPO + "/clau.sh"], check=True)
+
+
+class Texte(unittest.TestCase):
+    def test_panel_schluessel_in_allen_sprachen(self):
+        import glob
+        for f in glob.glob(REPO + "/locales/*.sh") + glob.glob(REPO + "/locales/*.json"):
+            t = open(f, encoding="utf-8").read()
+            for k in ("clau.panel.overlord", "clau.panel.kick", "clau.panel.keys"):
+                self.assertIn(k, t, "%s fehlt in %s" % (k, os.path.basename(f)))
 
 
 def tearDownModule():
