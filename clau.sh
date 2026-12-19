@@ -4554,6 +4554,7 @@ clau.sh - Interaktiver & Headless-Wrapper für Claude Code mit per-Ordner-Config
 
 Verwendung (interaktiv):
   clau                            Interaktiver Start: Session/Modell auswählen
+  clau 7                          Session 7 sofort fortsetzen (Menü statt dessen: CLAU_SESSION_MENUE=1 clau 7)
   clau 122                        Schnellstart: Session-Nr (fest, wie in den Listen), dann je ein Zeichen Modell
                                   (wie im Modellmenü: 1=haiku 2=sonnet 3=opus 4=fable, 9=owl:222 c=owl:141 0=free),
                                   Harness (1=claude 2=Qode 3=opencode 4=atomic 5=pi). 231 = Session 2, opus,
@@ -7025,6 +7026,13 @@ _session_menu() {
   fi
   [[ -n "${2:-}" ]] && { CLI_BACKEND_OVERRIDE="$2"; SA_PICKED_H=1; }   # z.B. nano: mit anderem Harness öffnen
   _session_preselect "$sid" "$harness" "$model"
+  if [[ -n "${SA_DIREKT:-}" ]]; then            # clau <Nr>: gleich fortsetzen, ohne Aktionsmenü
+    SA_DIREKT=""
+    local in_tmux=0; _tmux_running "$sid" && in_tmux=1
+    if [[ "$in_tmux" -eq 1 && -z "${TMUX:-}" ]]; then _tmux_wrap resume "$sid" "$name" || true; fi
+    run_resume_id "$sid"
+    return
+  fi
   local proj_dir; proj_dir="$(_claude_projects_dir)/$(_project_hash_for)"
   echo
   local linie="────────────────────────────────────────────────────────────────────────"
@@ -10085,7 +10093,7 @@ parse_args() {
     ACTION="quick"; QUICK_SPEC="$1 $2 1"; return 0            # clau 7 2 = Session 7, Modell 2, Claude Code
   fi
   if [[ $# -eq 1 && "$1" =~ ^[0-9]+$ && ! "$1" =~ ^[1-9][0-9ab][1-5]$ && ! "$1" =~ ^[1-9][0-9][0-9ab][1-5]$ && ! "$1" =~ ^[1-9][0-9][0-9][0-9ab][1-5]$ ]]; then
-    ACTION="session-menu"; SESSION_MENU_NR="$1"; return 0     # clau 7 = Aktionsmenü der Session 7
+    ACTION="session-menu"; SESSION_MENU_NR="$1"; return 0     # clau 7 = Session 7 sofort fortsetzen (CLAU_SESSION_MENUE=1: Aktionsmenü)
   fi
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -10687,6 +10695,7 @@ case "${ACTION}" in
   session-menu)
     ensure_model
     if _smline="$(_line_for_nr "$SESSION_MENU_NR")"; then
+      [[ "${CLAU_SESSION_MENUE:-0}" == "1" ]] || SA_DIREKT=1       # CLAU_SESSION_MENUE=1 clau 7 = altes Aktionsmenü
       session_action_menu "$_smline"
     else
       echo "Es gibt keine Session mit der Nummer $SESSION_MENU_NR (Liste: clau → m)." >&2; exit 1
