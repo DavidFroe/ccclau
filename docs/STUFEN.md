@@ -107,5 +107,5 @@ Ohne Agenten-Werkzeuge: `python3 stufen.py status [NAME]`, `python3 stufen.py si
   `clau --spawn` merkt sich die startende tmux-Sitzung in `~/.cache/clau/tmux/<tmux>.eltern` (oder `--eltern clau-xxxxxxxx`). `1`–`9` öffnet den
   Master, `x<Nr>` beendet ihn **samt allen Subs** (nach Rückfrage). Farben: Status (arbeitet grün, wartet gelb, Schleife/rot rot, fertig grau),
   RAM (ab 300M gelb, 600M rot), Zeit (unter 1 h grün, unter 12 h gelb, danach rot); `NO_COLOR=1` schaltet sie ab. Bei Subs mit Stufen kommt der
-  Status aus der Stufe, nicht aus dem tmux-Fenster. `clau --spawn-list` zeigt weiter eine Zeile je Sitzung mit der tmux-Kennung.
+  Status aus der Stufe, nicht aus dem tmux-Fenster. Hinter dem Status steht die Phase der Anfrage mit Token und Tempo (`arbeitet · streamt 340T 17/s`, `prefill 2s`, `denkt 1.5kT 25/s`, `↻ Schleife 9×`, `steht 25 min`). Bei Sitzungen ohne Stufen erscheint rechts eine Spalte „Fortschritt“ (Aufgabenliste/Selbstmeldung), sobald eine Sitzung einen hat. Bei einer Stufe, die auf Freigabe wartet, schrumpft ein Balken mit Countdown (`▓▓▓░░░░░ 2:30 bis auto-weiter`), ohne Auto-Weiter zählt die Wartezeit hoch. `clau --spawn-list` zeigt weiter eine Zeile je Sitzung mit der tmux-Kennung.
 * Ohne eigenen Namen zeigt das Panel den Titel, den du in Claude Code vergeben hast (`/rename`), statt `clau-<id>`.
