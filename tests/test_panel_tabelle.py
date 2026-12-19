@@ -54,7 +54,7 @@ class Tabelle(unittest.TestCase):
 
     def test_status_aus_stufe_und_schleife(self):
         self.assertIn("wartet auf Freigabe", self.t[2])                        # nicht 'fertig'
-        self.assertIn("arbeitet ↻ Schleife 9×", self.t[6])
+        self.assertIn("arbeitet · ↻ Schleife 9×", self.t[6])
         self.assertIn("fertig", self.t[1])
 
     def test_sub_ohne_stufen_endet_mit_corner_am_namen(self):
@@ -68,7 +68,7 @@ class Tabelle(unittest.TestCase):
         g = P.tabelle([["T", "clau-q", "0", "0", "arbeitet", "q", "10M", "60", "x", "/"]], True, z)
         self.assertIn("\033[32marbeitet", g[1])                                 # arbeitet = grün
         self.assertIn("\033[33mwartet auf Freigabe", f[2])                      # wartet = gelb
-        self.assertIn("\033[31marbeitet ↻", f[6])                               # Schleife = rot
+        self.assertIn("\033[31marbeitet · ↻", f[6])                               # Schleife = rot
         self.assertIn("\033[31m5d05h", f[-1])                                   # sehr alt = rot
         self.assertIn("\033[31m700M", f[-1])                                    # ≥ 600M = rot
         self.assertIn("\033[32m141M", f[1])
@@ -98,10 +98,52 @@ class Tabelle(unittest.TestCase):
         t = P.tabelle([["T", "clau-x", "0", "0", "?", "x", "-", "-", "", ""]], False, z)
         self.assertIn(" - ", t[1] + " ")                                        # unbekannte Zeit → '-'
 
+    def test_phase_und_tempo_im_status(self):
+        e = [["T", "clau-q", "0", "0", "arbeitet", "q", "10M", "60", "x", "/"],
+             ["T", "clau-r", "0", "0", "fertig", "r", "10M", "60", "x", "/"]]
+        zus = {"clau-q": ("", [], "", "streamt 340T 17/s"), "clau-r": ("", [], "", "")}
+        t = P.tabelle(e, False, lambda tn, zu="": zus[tn])
+        self.assertIn("arbeitet · streamt 340T 17/s", t[1])
+        self.assertNotIn("·", t[2])                                             # ohne Phase kein loser Trenner
+        k = P.tabelle(e, True, lambda tn, zu="": zus[tn])
+        self.assertIn("\033[32marbeitet · streamt 340T 17/s", k[1])               # ganze Statuszelle in Statusfarbe
+
+    def test_fortschritt_spalte_nur_wenn_vorhanden(self):
+        e = [["T", "clau-q", "0", "0", "arbeitet", "q", "10M", "60", "x", "/"]]
+        mit = P.tabelle(e, False, lambda tn, zu="": ("", [], "", "", "▓▓░░░░░░ 40% (Text)"))
+        self.assertIn("Fortschritt", mit[0])
+        self.assertIn("▓▓░░░░░░ 40% (Text)", mit[1])
+        ohne = P.tabelle(e, False, lambda tn, zu="": KEIN)
+        self.assertNotIn("Fortschritt", ohne[0])
+
+    def test_phase_text_liest_proxy_status(self):
+        import clau_phase
+        o = (clau_phase.alle_status, clau_phase.phasen, clau_phase.queue_info, clau_phase.text, clau_phase.tempo, clau_phase.tempo_text)
+        import clau_fortschritt as cf
+        of = cf.finde
+        clau_phase.alle_status = lambda: {"abcd1234-0000": {"zustand": "streamt"}}
+        clau_phase.queue_info = lambda: None
+        clau_phase.phasen = lambda st, q: {"abcd1234-0000": ("streamt", 0)}
+        clau_phase.text = lambda *a: "streamt"
+        clau_phase.tempo = lambda d: (340, 17.0)
+        clau_phase.tempo_text = lambda n, r: " 340T 17/s"
+        cf.finde = lambda k: ("abcd1234-0000", "")
+        P._PHASEN.clear()
+        try:
+            self.assertEqual(P.phase_text("clau-abcd1234"), "streamt 340T 17/s")
+            clau_phase.text = lambda *a: "ruht"
+            clau_phase.tempo_text = lambda n, r: ""
+            self.assertEqual(P.phase_text("clau-abcd1234"), "")                  # ruhend → nichts
+        finally:
+            (clau_phase.alle_status, clau_phase.phasen, clau_phase.queue_info, clau_phase.text, clau_phase.tempo, clau_phase.tempo_text) = o
+            cf.finde = of
+            P._PHASEN.clear()
+
     def test_steht_nur_bei_laufenden(self):
         import clau_fortschritt as cf
         orig = cf.still_satz
         cf.still_satz = lambda tn: " ⏸ steht seit 53 min"
+        P.phase_text = lambda tn: ""
         try:
             self.assertIn("steht 53 min", P.zusatz_status("clau-zz", "arbeitet")[3])
             self.assertEqual(P.zusatz_status("clau-zz", "fertig")[3], "")

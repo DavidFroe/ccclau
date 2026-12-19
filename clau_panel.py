@@ -61,9 +61,34 @@ def stufe_farbe(zeile):
     return {"✓": "gruen", "▶": "cyan", "⏸": "gelb", "✗": "rot", "■": "rot", "○": "grau"}.get(zeile[:1])
 
 
+_PHASEN = {}
+
+
+def phase_text(tn):
+    """Phase + Tempo aus dem Proxy-Status der Sitzung, z. B. 'streamt 340T 17/s', 'prefill 2s', 'denkt 1.5kT 25/s'; '' wenn nichts bekannt/ruhend.
+    Der Proxy-Status wird je Prozess nur einmal gelesen."""
+    try:
+        import clau_fortschritt as cf
+        import clau_phase
+        if not _PHASEN:
+            st = clau_phase.alle_status()
+            _PHASEN.update(st=st, ph=clau_phase.phasen(st, clau_phase.queue_info()))
+        ph, st = _PHASEN["ph"], _PHASEN["st"]
+        sid = cf.finde(tn)[0]
+        if sid not in ph:                                   # Sitzung ohne Verlaufsdatei: volle ID über den Proxy-Status suchen
+            sid = next((x for x in ph if x.startswith(tn.replace("clau-", ""))), sid)
+        if sid not in ph:
+            return ""
+        t = (clau_phase.text(*ph[sid]) + clau_phase.tempo_text(*clau_phase.tempo(st.get(sid, {})))).strip()
+        return "" if t in ("-", "ruht") else t
+    except Exception:
+        return ""
+
+
 def zusatz_status(tn, zustand=""):
     """(Statuswort aus der Stufe oder '', Stufenzeilen, Modell, Schleife/steht-Zusatz) für eine tmux-Sitzung. Fehler → leere Werte."""
-    wort, zl, modell, extra = "", [], "", ""
+    wort, zl, modell, extra, fort = "", [], "", "", ""
+    teile = []
     try:
         import stufen
         wort, zl = stufen.panel_info(tn)
@@ -72,16 +97,28 @@ def zusatz_status(tn, zustand=""):
     try:
         import clau_fortschritt as cf
         modell = cf.modell(tn) or ""
+        pt = phase_text(tn)
+        if pt and not (wort and not wort.startswith("arbeitet")):      # wartet die Stufe auf Freigabe, ist die Phase der Anfrage unwichtig
+            teile.append(pt)
         sl = cf.schleife_info(tn)
         if sl:
-            extra = "↻ Schleife %d×" % sl["n"]
+            teile.append("↻ Schleife %d×" % sl["n"])
         elif zustand.startswith(("arbeitet", "laeuft", "läuft")):      # "steht" nur bei laufenden Sitzungen, nicht bei fertigen/bereiten
             m = re.search(r"steht seit (\d+) min", cf.still_satz(tn))
             if m:
-                extra = "steht %s min" % m.group(1)
+                teile.append("steht %s min" % m.group(1))
     except Exception:
         pass
-    return wort, zl, modell, extra
+    extra = " · ".join(teile)
+    fort = ""
+    if not zl:                                  # Stufen-Subs zeigen ihren Fortschritt in den Stufenzeilen
+        try:
+            import clau_fortschritt as cf
+            r = cf.ermitteln(tn)
+            fort = cf.zeile(r) if r else ""
+        except Exception:
+            fort = ""
+    return wort, zl, modell, extra, fort
 
 
 def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
@@ -95,20 +132,23 @@ def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
             continue
         art, tn, tiefe, letzt, zustand, name, ram, sek, modell, ordner = (e + [""] * 10)[:10]
         tiefe, letzt = int(tiefe or 0), letzt == "1"
-        wort, zl, m2, extra = ("", [], "", "")
+        wort, zl, m2, extra, fort = ("", [], "", "", "")
         if art == "T":
-            wort, zl, m2, extra = zusatz(tn, zustand)
+            erg = tuple(zusatz(tn, zustand)) + ("",)
+            wort, zl, m2, extra, fort = erg[:5]
         status = wort or zustand
         if extra:
-            status += " " + extra
-        rows.append(("E", art, tn, tiefe, letzt, name, status, ram, sek, modell or m2, ordner, zl))
+            status += " · " + extra
+        rows.append(("E", art, tn, tiefe, letzt, name, status, ram, sek, modell or m2, ordner, zl, fort))
     eint = [r for r in rows if r[0] == "E"]
     nw = min(26, max([len(r[5]) + (2 if r[3] else 0) for r in eint] or [4]))
     nw = max(nw, 4)
-    sw = max(6, min(26, max([len(r[6]) for r in eint] or [6])))
+    sw = max(6, min(36, max([len(r[6]) for r in eint] or [6])))
     mw = max(5, min(18, max([len(r[9]) for r in eint] or [5])))
     ow = 26
-    kopf = "  %-3s %-*s %-*s %-5s %-7s %-*s %s" % ("Nr", nw, "Name", sw, "Status", "RAM", "Zeit", mw, "Modell", "Ordner")
+    mit_fort = any(r[12] for r in eint)          # Spalte "Fortschritt" nur, wenn irgendeine Sitzung einen hat
+    kopf = "  %-3s %-*s %-*s %-5s %-7s %-*s %-*s%s" % ("Nr", nw, "Name", sw, "Status", "RAM", "Zeit", mw, "Modell", ow, "Ordner",
+                                                   " Fortschritt" if mit_fort else "")
     aus = [f("fett", kopf)]
     nr = 0
     # Bloecke bestimmen: ein Master + seine Subs; die letzte Zeile des Blocks bekommt └
@@ -133,7 +173,7 @@ def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
         if r[0] == "H":
             aus.append("  " + r[1])
             continue
-        _, art, tn, tiefe, letzt, name, status, ram, sek, modell, ordner, zl = r
+        _, art, tn, tiefe, letzt, name, status, ram, sek, modell, ordner, zl, fort = r
         d = ordner.replace(os.path.expanduser("~"), "~") if ordner else ""
         d = d if len(d) <= ow else "…" + d[-(ow - 1):]
         try:
@@ -149,9 +189,9 @@ def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
             nm = ("└─" if i in ist_letzt and not zl else "├─") + name
             nm = nm[:nw]
         rf = ram_farbe(ram or "")
-        zeile = "  %-3s %-*s %s %s %s %-*.*s %s" % (
+        zeile = "  %-3s %-*s %s %s %s %-*.*s %-*s%s" % (
             nrs, nw, nm, f(status_farbe(status), "%-*.*s" % (sw, sw, status)), f(rf, "%-5.5s" % (ram or "-")),
-            f(zf, "%-7.7s" % zeit), mw, mw, modell or "-", d)
+            f(zf, "%-7.7s" % zeit), mw, mw, modell or "-", ow, d, (" " + fort) if (mit_fort and fort) else "")
         aus.append(zeile.rstrip())
         for k, z in enumerate(zl):
             letzte_zeile = (k == len(zl) - 1) and i in ist_letzt and tiefe > 0
