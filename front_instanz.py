@@ -30,6 +30,7 @@ import time
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -241,11 +242,25 @@ def belegte_gateway_ports():
     return ports
 
 
-def freie_ports():
-    """Erstes freies (gateway, websocket)-Paar ab den Basisports."""
-    belegt = belegte_gateway_ports()
+def port_frei(port):
+    """True, wenn auf 127.0.0.1 niemand auf dem Port lauscht (ein fremdes Programm kann ihn belegen)."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", int(port))) != 0
+    except OSError:
+        return True
+    finally:
+        s.close()
+
+
+def freie_ports(ohne=None):
+    """Erstes freies (gateway, websocket)-Paar ab den Basisports: nicht von einer anderen Instanz vergeben und nicht von einem
+    fremden Programm belegt. ohne = Port(s) der eigenen Instanz, die nicht als vergeben zählen."""
+    belegt = belegte_gateway_ports() - set(ohne or ())
     n = 0
-    while GW_BASIS + n in belegt:
+    while GW_BASIS + n in belegt or not port_frei(GW_BASIS + n) or not port_frei(WS_BASIS + n):
         n += 1
     return GW_BASIS + n, WS_BASIS + n
 
@@ -673,11 +688,32 @@ def starten(name):
     host = cfg.get("gateway", {}).get("host", "127.0.0.1")
     if host not in ("127.0.0.1", "localhost"):
         fehler("Gateway bindet nicht nur auf localhost (%s)" % host)
+    gw = cfg.get("gateway", {}).get("port")
+    ws = cfg.get("channels", {}).get("websocket", {}).get("port")
+    if (isinstance(gw, int) and not port_frei(gw)) or (isinstance(ws, int) and ws and not port_frei(ws)):
+        neu_gw, neu_ws = freie_ports(ohne=[gw])         # ein anderes Programm hält den Port: auf ein freies Paar ausweichen
+        cfg.setdefault("gateway", {})["port"] = neu_gw
+        if isinstance(ws, int):
+            cfg.setdefault("channels", {}).setdefault("websocket", {})["port"] = neu_ws
+        schreib_config(name, cfg)
+        print("Port %s/%s ist von einem anderen Programm belegt – der Bot nimmt %s/%s." % (gw, ws, neu_gw, neu_ws))
     _sitzungsdienst_sicherstellen()
     venv_python = os.path.join(os.path.dirname(VENV_NANOBOT), "python")
-    cmd = [venv_python, FRONT_START, "--home", home, "gateway", "--foreground"]
-    subprocess.run(["tmux", "new-session", "-d", "-s", sitzung] + cmd, check=True)
-    print("gestartet: tmux '%s' (Gateway nur 127.0.0.1, gesperrte Werkzeuge aktiv)" % sitzung)
+    logdatei = os.path.join(home, "bot.log")
+    start = "exec " + " ".join(shlex.quote(a) for a in [venv_python, FRONT_START, "--home", home, "gateway", "--foreground"]) \
+            + " >> " + shlex.quote(logdatei) + " 2>&1"
+    open(logdatei, "a").close()
+    os.chmod(logdatei, 0o600)
+    subprocess.run(["tmux", "new-session", "-d", "-s", sitzung, "sh", "-c", start], check=True)
+    time.sleep(float(os.environ.get("CLAU_BOT_STARTPRUEFUNG", "4")))
+    if subprocess.run(["tmux", "has-session", "-t", "=" + sitzung], capture_output=True).returncode != 0:
+        try:
+            with open(logdatei, encoding="utf-8", errors="replace") as f:
+                ende = "".join(f.readlines()[-15:])
+        except OSError:
+            ende = ""
+        fehler("Der Bot ist gleich nach dem Start wieder beendet. Letzte Zeilen aus %s:\n%s" % (logdatei, ende.rstrip() or "(leer)"))
+    print("gestartet: tmux '%s' (Gateway nur 127.0.0.1, gesperrte Werkzeuge aktiv; Log: %s)" % (sitzung, logdatei))
 
 
 def _sitzungsdienst_sicherstellen():
