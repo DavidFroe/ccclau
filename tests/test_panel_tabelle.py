@@ -98,6 +98,20 @@ class Tabelle(unittest.TestCase):
         t = P.tabelle([["T", "clau-x", "0", "0", "?", "x", "-", "-", "", ""]], False, z)
         self.assertIn(" - ", t[1] + " ")                                        # unbekannte Zeit → '-'
 
+    def test_gesamtzeit_ersetzt_sitzungsalter_und_stufenzeit_rot_ab_einer_stunde(self):
+        e = [["T", "clau-b", "1", "1", "arbeitet", "gmserver-C", "145M", "360", "owl:144", "/y"]]
+        zl = ["Stufe C/3 ▓▓▓▓▓░░░ 68%", "✓ A Kern [12m] – fertig", "✓ B Http [1h05m] – fertig", "▶ C Doku [25m] – arbeitet"]
+        zus = lambda tn, zu="": ("arbeitet", zl, "", "", "", 4100)                       # noqa: E731
+        t = P.tabelle(e, False, zus)
+        self.assertIn("1h08m", t[1])                                                     # Auftrag: 4100 s, nicht die 360 s der Sitzung
+        self.assertNotIn(" 6m ", t[1])
+        f = P.tabelle(e, True, zus)
+        self.assertNotIn("\033[31m[12m]", f[3])                                         # unter einer Stunde: nicht rot
+        self.assertIn("\033[31m[1h05m]", f[4])                                          # ab einer Stunde: rot
+        self.assertIn("\033[0m\033[32m", f[4])                                         # danach wieder die Zeilenfarbe
+        self.assertEqual(ohne_farbe(f), t[:1] + ohne_farbe(f)[1:])
+        self.assertEqual(ohne_farbe(f), P.tabelle(e, False, zus))
+
     def test_phase_und_tempo_im_status(self):
         e = [["T", "clau-q", "0", "0", "arbeitet", "q", "10M", "60", "x", "/"],
              ["T", "clau-r", "0", "0", "fertig", "r", "10M", "60", "x", "/"]]

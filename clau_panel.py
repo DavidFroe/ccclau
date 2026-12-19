@@ -57,6 +57,22 @@ def zeit_farbe(sek):
     return "gruen" if sek < 3600 else "gelb" if sek < 12 * 3600 else "rot"
 
 
+ZEIT_KLAMMER = re.compile(r"\[(\d+[dhm][0-9dhm]*)\]")
+
+
+def stufe_zeile_farbig(z, farbe=True):
+    """Stufenzeile einfärben (nach Symbol); die Zeit in [..] wird ab einer Stunde rot, darunter bleibt sie in der Zeilenfarbe."""
+    sf = stufe_farbe(z)
+    if not farbe or not sf:
+        return z
+    basis = FARBE[sf]
+
+    def ersetze(m):
+        rot = ("h" in m.group(1)) or ("d" in m.group(1))
+        return (R + FARBE["rot"] + m.group(0) + R + basis) if rot else m.group(0)
+    return basis + ZEIT_KLAMMER.sub(ersetze, z) + R
+
+
 def stufe_farbe(zeile):
     return {"✓": "gruen", "▶": "cyan", "⏸": "gelb", "✗": "rot", "■": "rot", "○": "grau"}.get(zeile[:1])
 
@@ -118,7 +134,14 @@ def zusatz_status(tn, zustand=""):
             fort = cf.zeile(r) if r else ""
         except Exception:
             fort = ""
-    return wort, zl, modell, extra, fort
+    gesamt = None
+    if zl:
+        try:
+            import stufen
+            gesamt = stufen.laufzeit(tn)
+        except Exception:
+            gesamt = None
+    return wort, zl, modell, extra, fort, gesamt
 
 
 def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
@@ -132,10 +155,13 @@ def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
             continue
         art, tn, tiefe, letzt, zustand, name, ram, sek, modell, ordner = (e + [""] * 10)[:10]
         tiefe, letzt = int(tiefe or 0), letzt == "1"
-        wort, zl, m2, extra, fort = ("", [], "", "", "")
+        wort, zl, m2, extra, fort, gesamt = ("", [], "", "", "", None)
         if art == "T":
-            erg = tuple(zusatz(tn, zustand)) + ("",)
-            wort, zl, m2, extra, fort = erg[:5]
+            erg = tuple(zusatz(tn, zustand))
+            erg = erg + ("",) * (5 - len(erg)) + ((None,) if len(erg) < 6 else ())
+            wort, zl, m2, extra, fort, gesamt = erg[:6]
+            if gesamt is not None:                      # Stufenauftrag: Zeit des ganzen Auftrags statt Alter der aktuellen Stufen-Sitzung
+                sek = str(int(gesamt))
         status = wort or zustand
         if extra:
             status += " · " + extra
@@ -196,8 +222,7 @@ def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
         for k, z in enumerate(zl):
             letzte_zeile = (k == len(zl) - 1) and i in ist_letzt and tiefe > 0
             strich = "└" if letzte_zeile else ("│" if tiefe > 0 else " ")
-            sf = stufe_farbe(z) if k else None
-            aus.append(("  %-3s %s    %s" % ("", strich, f(sf, z) if sf else z)).rstrip())
+            aus.append(("  %-3s %s    %s" % ("", strich, stufe_zeile_farbig(z, farbe) if k else z)).rstrip())
     return aus
 
 

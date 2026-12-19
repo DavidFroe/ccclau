@@ -272,7 +272,7 @@ def stufe_fertig(job, stufe_id, zusammenfassung, dateien=(), jetzt=_jetzt, schla
                 st["pruefung"], "\n".join(letzte)), False
         auto_ok = (not s["auto_aus"]) and st["auto_weiter"] and (bool(st["pruefung"]) or st["auto_ausdruecklich"]) and s["auto_folge"] < plan["max_auto"]
         t0 = jetzt()
-        aendern(job, lambda x: (x["stufen"][st["id"]].update(zustand="wartet", zusammenfassung=zus, dateien=dat, t=t0, auto=auto_ok,
+        aendern(job, lambda x: (x["stufen"][st["id"]].update(zustand="wartet", zusammenfassung=zus, dateien=dat, t=t0, ende=t0, auto=auto_ok,
                                                            frist_bis=t0 + st["frist_min"] * 60 if auto_ok else None, pruefung_gruen=bool(st["pruefung"])),
                                 x.update(signal=None)))
         protokoll(job, "Stufe %s fertig gemeldet (%s)" % (st["id"], "Prüfung grün" if st["pruefung"] else "ohne Prüftor"))
@@ -291,7 +291,7 @@ def stufe_fertig(job, stufe_id, zusammenfassung, dateien=(), jetzt=_jetzt, schla
             if art == "weiter":
                 return _freigeben(job, st, "Freigegeben vom Master" + (": " + sig["text"] if sig.get("text") else ""), manuell=True)
             if art == "korrigiere":
-                aendern(job, lambda x: (x["stufen"][st["id"]].update(zustand="arbeitet", t=jetzt(), frist_bis=None),
+                aendern(job, lambda x: (x["stufen"][st["id"]].update(zustand="arbeitet", t=jetzt(), frist_bis=None), x["stufen"][st["id"]].pop("ende", None),
                                         x.setdefault("offen", []).append("Korrektur Stufe %s: %s" % (st["id"], sig.get("text", ""))[:300])))
                 protokoll(job, "Stufe %s: Master korrigiert" % st["id"])
                 return "Master: korrigiere: %s\nArbeite das in Stufe %s ab und rufe danach stufe_fertig erneut auf (die Frist beginnt neu)." % (
@@ -411,6 +411,28 @@ def hinweis(tn):
     return ""
 
 
+def dauer_kurz(sek):
+    """'12m', '1h05m', '2d03h' (Stufen- und Auftragszeit)."""
+    sek = max(0, int(sek))
+    d, sek = divmod(sek, 86400)
+    h, sek = divmod(sek, 3600)
+    m = sek // 60
+    return "%dd%02dh" % (d, h) if d else ("%dh%02dm" % (h, m) if h else "%dm" % m)
+
+
+def stufen_dauer(e, jetzt=None):
+    """Sekunden, die eine Stufe gebraucht hat: bis zur Fertigmeldung (dann bleibt die Zeit stehen), sonst bis jetzt. None ohne Startzeit."""
+    if not e.get("start"):
+        return None
+    return max(0.0, (e.get("ende") or (_jetzt() if jetzt is None else jetzt)) - e["start"])
+
+
+def laufzeit(tn, jetzt=None):
+    """Gesamtzeit des Stufenauftrags (seit dem Start) zur tmux-Sitzung tn in Sekunden, sonst None."""
+    s = next((x for x in alle_jobs() if x.get("tn") == tn and x.get("zustand") == "laeuft"), None)
+    return None if not s else max(0.0, (_jetzt() if jetzt is None else jetzt) - s["start"])
+
+
 def mmss(sek):
     sek = max(0, int(sek))
     return "%d:%02d" % (sek // 60, sek % 60)
@@ -468,7 +490,8 @@ def zeilen(tn):
             sym, text = "▶", "arbeitet %s %d%%%s" % (bal(p), p, " (%s)" % str(r["text"])[:40] if r.get("text") else "")
         else:
             sym, text = "○", "offen"
-        aus.append("%s %s %s – %s" % (sym, st["id"], st["titel"][:24], text))
+        dz = stufen_dauer(e)
+        aus.append("%s %s %s%s – %s" % (sym, st["id"], st["titel"][:24], (" [%s]" % dauer_kurz(dz)) if dz is not None else "", text))
     return aus
 
 
@@ -609,7 +632,8 @@ class Lauf:
             except (StufenFehler, subprocess.TimeoutExpired, OSError) as ex:
                 self._ende("abgebrochen", "Stufe %s: %s" % (st["id"], ex))
                 return False
-            aendern(self.job, lambda x: (x.update(tn=tn), x["stufen"][st["id"]].update(zustand="arbeitet", t=self.jetzt())))
+            aendern(self.job, lambda x: (x.update(tn=tn), (x["stufen"][st["id"]].update(zustand="arbeitet", t=self.jetzt()),
+                                                                         x["stufen"][st["id"]].setdefault("start", self.jetzt()))))
             protokoll(self.job, "Stufe %s gestartet in %s (frischer Kontext)" % (st["id"], tn))
         return True
 

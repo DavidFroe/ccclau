@@ -329,6 +329,46 @@ class Countdown(Basis):
         self.assertRegex(stufen.panel_info("clau-55555555")[0], r"auto-weiter in [12]:\d\d")
 
 
+class Stufenzeit(Basis):
+    def test_dauer_formate_und_stehenbleiben(self):
+        self.assertEqual((stufen.dauer_kurz(59), stufen.dauer_kurz(725), stufen.dauer_kurz(3900), stufen.dauer_kurz(90000)), ("0m", "12m", "1h05m", "1d01h"))
+        self.assertIsNone(stufen.stufen_dauer({}))                                       # keine Startzeit → keine Anzeige
+        self.assertEqual(stufen.stufen_dauer({"start": 100, "ende": 460}, jetzt=99999), 360)   # beendet: Zeit bleibt stehen
+        self.assertEqual(stufen.stufen_dauer({"start": 100}, jetzt=700), 600)                  # läuft: bis jetzt
+
+    def test_start_einmalig_ende_bei_fertigmeldung_korrektur_nimmt_ende_zurueck(self):
+        job = self.neu(plan(max_auto=0))
+        starts = []
+        l = stufen.Lauf(job, starten=lambda s, p: (starts.append(1), "clau-0000000%d" % len(starts))[1], lebt=lambda tn: True,
+                        beenden=lambda tn: None, melden=lambda *a: None, still=lambda tn: None, schleife=lambda tn: None)
+        l.tick()
+        a = stufen.laden(job)["stufen"]["A"]
+        self.assertIn("start", a)
+        start = a["start"]
+        r = {}
+        t = threading.Thread(target=lambda: r.update(v=self.fertig(job, "A")))
+        t.start(); time.sleep(0.3)
+        a = stufen.laden(job)["stufen"]["A"]
+        self.assertEqual(a["start"], start)                                              # Start bleibt
+        self.assertIn("ende", a)                                                         # Ende = Fertigmeldung
+        stufen.signal(job, "korrigiere", "nochmal"); t.join(5)
+        self.assertNotIn("ende", stufen.laden(job)["stufen"]["A"])                       # Korrektur: Stufe läuft weiter
+        self.assertEqual(stufen.laden(job)["stufen"]["A"]["start"], start)
+
+    def test_zeilen_zeigen_zeit_und_gesamtzeit(self):
+        job = self.neu()
+        stufen.aendern(job, lambda x: x.update(tn="clau-66666666", start=time.time() - 4000))
+        n = time.time()
+        stufen.aendern(job, lambda x: (x["stufen"]["A"].update(zustand="freigegeben", start=n - 3900, ende=n - 3900 + 725),
+                                       x["stufen"]["B"].update(zustand="arbeitet", start=n - 600), x.update(aktuell=1)))
+        z = stufen.zeilen("clau-66666666")
+        self.assertIn("A Erste [12m] – fertig", z[1])                                   # abgeschlossen: 12m bleiben stehen
+        self.assertRegex(z[2], r"B Zweite \[(9|10)m\] – arbeitet")
+        self.assertNotIn("[", z[3])                                                      # C noch nicht gestartet: keine Zeit
+        self.assertTrue(4000 <= stufen.laufzeit("clau-66666666") < 4010)
+        self.assertIsNone(stufen.laufzeit("clau-77777777"))
+
+
 class Mcp(Basis):
     def rufe(self, job, zeilen):
         env = dict(os.environ, CLAU_STUFEN_JOB=job) if job else {k: v for k, v in os.environ.items() if k != "CLAU_STUFEN_JOB"}
