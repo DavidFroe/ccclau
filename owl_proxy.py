@@ -224,6 +224,12 @@ try:
     STREAM_IDLE = int(os.environ.get("OWL_STREAM_IDLE", "300"))
 except ValueError:
     STREAM_IDLE = 300
+# Vor dem ersten Token (Prefill bei großem Kontext oder leerem Cache) darf das Backend länger schweigen: gemessen 340–1180 s
+# bis zur ersten Zeile; ein Abbruch nach 300 s hätte die Rechnung nur von vorn beginnen lassen. 0 = wie STREAM_IDLE.
+try:
+    STREAM_IDLE_PREFILL = int(os.environ.get("OWL_STREAM_IDLE_PREFILL", "1200"))
+except ValueError:
+    STREAM_IDLE_PREFILL = 1200
 _MW = os.environ.get("OWL_MAX_WAIT", "").strip().lower()
 if _MW in ("0", "aus", "off", "nein", "no"):
     MAX_WAIT_HEADERS = {}
@@ -1255,10 +1261,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     def _pump(self, owl_resp, tr, write_lock, n_pings, t0, n_lines):
         """Liest einen Backend-Stream und übersetzt ihn. False = wegen Fehler abgebrochen."""
+        self._owl_resp_aktuell = owl_resp
         for line in owl_resp.iter_lines():
             if n_lines == 0:
                 log(f"  erste Zeile vom Backend nach {time.monotonic()-t0:.1f}s ({n_pings[0]} Pings gesendet)")
-                if STREAM_IDLE > 0 and not _set_read_timeout(owl_resp, STREAM_IDLE):
+                if STREAM_IDLE > 0 and not _set_read_timeout(owl_resp, max(STREAM_IDLE, STREAM_IDLE_PREFILL)):
                     log("  Leerlauf-Timeout konnte nicht gesetzt werden (Socket nicht erreichbar)")
             n_lines += 1
             if not line or not line.startswith(b"data: "):
@@ -1296,6 +1303,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 tr.status_tokens = getattr(tr, "status_tokens", 0) + 1
                 if not getattr(tr, "status_t0", 0):
                     tr.status_t0 = time.time()
+            if ph and not getattr(tr, "idle_knapp", False):
+                tr.idle_knapp = True                      # erstes Token da: ab jetzt gilt das knappe Leerlauf-Limit
+                if STREAM_IDLE > 0:
+                    _set_read_timeout(self._owl_resp_aktuell, STREAM_IDLE)
             if ph and (ph != getattr(tr, "status_phase", "") or time.time() - getattr(tr, "status_token_t", 0) >= 2):
                 tr.status_phase = ph
                 tr.status_token_t = time.time()           # höchstens alle 2 s schreiben: "es kommen noch Token" + Zähler fürs Panel
@@ -1399,6 +1410,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
                         break
                     continue
                 break
+            if not tr.text_started and not tr.tool_buffers:
+                log(f"  Stream endete ohne Antwort (model={tr.target}) nach {time.monotonic()-t0:.1f}s, {n_lines} Zeilen, "
+                    f"{n_pings[0]} Pings, gedacht={'ja' if tr.thinking_started else 'nein'}, {messung(tr)}, "
+                    f"Wiederholungen übrig={tr.err_retries_left}, Leerlauf-Limit {STREAM_IDLE}s (vor dem 1. Token {max(STREAM_IDLE, STREAM_IDLE_PREFILL)}s)")
             end_evts = tr.finish()
             if end_evts:
                 with write_lock:
