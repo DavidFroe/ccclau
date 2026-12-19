@@ -8158,6 +8158,22 @@ _panel_kick() {
   if tmux kill-session -t "=$tn" 2>/dev/null; then echo "✓ beendet: $tn"; else echo "konnte $tn nicht beenden"; return 1; fi
 }
 
+# Panel-Taste x<Nr>: beendet einen Master mit allen seinen Subagenten (erst die Subs, dann den Master). Ist die Sitzung des Panels
+# selbst dabei, wird nichts beendet.
+_panel_kick_gruppe() {
+  local eigene="" t
+  [[ -z "${TMUX:-}" ]] || eigene="$(tmux display-message -p '#S' 2>/dev/null)"
+  for t in "$@"; do
+    [[ "$t" =~ ^clau-[A-Za-z0-9_-]+$ ]] || { echo "keine clau-Sitzung: $t"; return 1; }
+    if [[ -n "$eigene" && "$t" == "$eigene" ]]; then echo "$t ist die Sitzung, in der dieses Panel läuft – nichts beendet."; return 1; fi
+  done
+  local ok=0 n=$#
+  for (( i=$#; i>=1; i-- )); do   # rückwärts: Subs zuerst (Master steht an erster Stelle)
+    tmux kill-session -t "=${!i}" 2>/dev/null && ok=$((ok+1))
+  done
+  if [[ "$ok" -eq "$n" ]]; then echo "✓ beendet: $1${2:+ (+ $((n-1)) Sub)}"; else echo "beendet: $ok von $n Sitzungen"; return 1; fi
+}
+
 choose_panel() {
   # ohne tmux zeigt das Panel nur die Läufe ohne tmux (Headless, Plugin-Agenten, Terminal)
   local mit_tmux=1; _have tmux || mit_tmux=0
@@ -8184,9 +8200,6 @@ choose_panel() {
     fi
     local -A state=() dirs=()
     while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
-    # Modell + Fortschritt aller Sitzungen in EINEM Python-Aufruf (statt einer je Zeile) → schnell genug für Sekundentakt
-    while IFS=$'\t' read -r tn row; do [[ -n "$tn" ]] && prow[$tn]="$row"; done \
-      < <([[ "${#sess[@]}" -gt 0 ]] && python3 "$CLAU_DIR/clau_fortschritt.py" panels "${sess[@]}" 2>/dev/null || true)
     while IFS='|' read -r tn d; do [[ -n "$tn" ]] && dirs[$tn]="$d"; done < <(tmux list-panes -a -F '#{session_name}|#{pane_current_path}' 2>/dev/null | grep '^clau-' || true)
     # Laufzeit je Sitzung: seit Start; bei beendeten bis zur letzten Aktivität (tmux session_created/session_activity)
     local -A dauer=(); local _c _a _now="${EPOCHSECONDS:-$(date +%s)}"
@@ -8199,54 +8212,42 @@ choose_panel() {
     sys="$(python3 "$CLAU_DIR/clau_proz.py" zeile 2>/dev/null || true)"
     frame="$(t clau.panel.header "$(date +%H:%M:%S)")${el}${nl}"
     [[ -n "$sys" ]] && frame+="  ${sys}${el}${nl}"
-    frame+="$(printf '  %-3s %-9s %-22s %-24s %-18s %-6s %-7s %-26s %s' Nr Status Phase Name Modell RAM Zeit Ordner "$(t clau.panel.progress)")${el}${nl}"
-    i=0; local _sum=0 _sek _zeit
+    # Tabelle: Rohdaten sammeln, clau_panel.py zeichnet sie (Masternummer links, Subs ohne Nummer mit durchgehender Baumlinie, Farben)
+    i=0; local _sum=0 _sek _tab="" _tl=$'\t' mast=()
+    local -A grp=()
+    local _cur=""
     for tn in "${sess[@]}"; do
       i=$((i+1))
-      row="${prow[$tn]:-?|-}"
-      mdl="${row%%|*}"; row="${row#*|}"; ph="${row%%|*}"; fort="${row#*|}"
-      # Agent hat aufgehört, meldete aber nicht 100 %: Stand stehen lassen, aber kenntlich machen (Teilergebnis / wartet auf dich)
-      [[ "${state[$tn]:-}" == "fertig" && "$fort" != "-" && "$fort" != *" 100%"* ]] && fort+="  · beendet"
-      local _sh _sz=() _szl; mapfile -t _sz < <(python3 "$CLAU_DIR/stufen.py" zeilen "$tn" 2>/dev/null || true); _sh="${_sz[0]:-}"; [[ -z "$_sh" ]] || fort="$_sh"   # Stufenlauf: oben nur der Gesamtbalken, der eigene Stand steht in der Stufenzeile darunter
-      d="${dirs[$tn]:-}"; d="${d/#$HOME/~}"; [[ "${#d}" -le 26 ]] || d="…${d: -25}"
+      if [[ "${tiefe[$tn]:-0}" -eq 0 ]]; then mast+=("$tn"); _cur="$tn"; else grp[$_cur]+=" $tn"; fi
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
-      if [[ "${tiefe[$tn]:-0}" -gt 0 ]]; then
-        nm="$(printf '%*s%s Sub: %s' $(( (${tiefe[$tn]} - 1) * 2 )) '' "$([[ "${letzt[$tn]:-0}" == 1 ]] && echo '└' || echo '├')" "$nm")"
-      elif [[ "${kinder[$tn]:-0}" -gt 0 ]]; then
-        nm="${nm:0:$(( 24 - 8 - ${#kinder[$tn]} ))} (${kinder[$tn]} Sub)"
-      fi
-      _zeit="-"; _c="${dauer[$tn]%%|*}"; _a="${dauer[$tn]#*|}"
+      _sek="-"; _c="${dauer[$tn]%%|*}"; _a="${dauer[$tn]#*|}"
       if [[ "$_c" =~ ^[0-9]+$ ]]; then
         if [[ "${state[$tn]:-}" == "fertig" && "$_a" =~ ^[0-9]+$ ]]; then _sek=$(( _a - _c )); else _sek=$(( _now - _c )); fi
         (( _sek < 0 )) && _sek=0
-        _sum=$(( _sum + _sek )); _zeit="$(_panel_dauer "$_sek")"
+        _sum=$(( _sum + _sek ))
       fi
-      frame+="$(printf '  %-3s %-9s %-22.22s %-24.24s %-18.18s %-6.6s %-7.7s %-26s %s' "$i" "${state[$tn]:-?}" "$ph" "$nm" "$mdl" "${ram[$tn]:--}" "$_zeit" "$d" "$fort")${el}${nl}"
-      # Stufenarbeit: jede Stufe als eigene Zeile unter der Sitzung (Gesamtbalken steht oben in der Sitzungszeile)
-      local _zi; for (( _zi=1; _zi<${#_sz[@]}; _zi++ )); do
-        frame+="      $([[ "${tiefe[$tn]:-0}" -gt 0 && "${letzt[$tn]:-0}" != 1 ]] && echo '│' || echo ' ')    ${_sz[$_zi]:0:150}${el}${nl}"
-      done
+      _tab+="T${_tl}${tn}${_tl}${tiefe[$tn]:-0}${_tl}${letzt[$tn]:-0}${_tl}${state[$tn]:-?}${_tl}${nm}${_tl}${ram[$tn]:--}${_tl}${_sek}${_tl}${_tl}${dirs[$tn]:-}"$'\n'
     done
     # Claude-Prozesse ohne clau-tmux-Sitzung: Headless-Läufe, Plugin-Agenten, normale Terminals (nur Anzeige)
     local o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir o_n=0
     while IFS=$'\t' read -r o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir; do
       [[ -n "$o_pid" ]] || continue
-      [[ "$o_n" -gt 0 ]] || frame+="  $(t clau.panel.ohne_tmux)${el}${nl}"
+      [[ "$o_n" -gt 0 ]] || _tab+="H${_tl}$(t clau.panel.ohne_tmux)"$'\n'
       o_n=$((o_n+1))
-      o_dir="${o_dir/#$HOME/~}"; [[ "${#o_dir}" -le 26 ]] || o_dir="…${o_dir: -25}"
-      [[ "$o_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + o_sek )); o_sek="$(_panel_dauer "$o_sek")"; }
-      frame+="$(printf '  %-3s %-9s %-22.22s %-24.24s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$o_st" "$o_art" "$o_name" "$o_mdl" "$o_ram" "$o_sek" "$o_dir" "pid $o_pid")${el}${nl}"
+      [[ "$o_sek" =~ ^[0-9]+$ ]] && _sum=$(( _sum + o_sek ))
+      _tab+="O${_tl}-${_tl}0${_tl}0${_tl}${o_st}${_tl}${o_name} (${o_art}, pid ${o_pid})${_tl}${o_ram}${_tl}${o_sek}${_tl}${o_mdl}${_tl}${o_dir}"$'\n'
     done < <(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)
     # pi-Subagenten-Aufträge (pi_sub_mcp / spawn.starten mit pi-Preset): laufen als Prozesse, nicht als tmux-Sitzung
     local pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir pj_n=0
     while IFS=$'\t' read -r pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir; do
       [[ -n "$pj_id" ]] || continue
-      [[ "$pj_n" -gt 0 ]] || frame+="  pi-Subagenten:${el}${nl}"
+      [[ "$pj_n" -gt 0 ]] || _tab+="H${_tl}pi-Subagenten:"$'\n'
       pj_n=$((pj_n+1))
-      pj_dir="${pj_dir/#$HOME/~}"; [[ "${#pj_dir}" -le 26 ]] || pj_dir="…${pj_dir: -25}"
-      [[ "$pj_sek" =~ ^[0-9]+$ ]] && { _sum=$(( _sum + pj_sek )); pj_sek="$(_panel_dauer "$pj_sek")"; }
-      frame+="$(printf '  %-3s %-9s %-22.22s %-24.24s %-18.18s %-6.6s %-7.7s %-26s %s' "-" "$pj_st" "pi" "$pj_auf" "$pj_mdl" "$pj_ram" "$pj_sek" "$pj_dir" "$pj_id")${el}${nl}"
+      [[ "$pj_sek" =~ ^[0-9]+$ ]] && _sum=$(( _sum + pj_sek ))
+      _tab+="P${_tl}-${_tl}0${_tl}0${_tl}${pj_st}${_tl}pi: ${pj_auf} (${pj_id})${_tl}${pj_ram}${_tl}${pj_sek}${_tl}${pj_mdl}${_tl}${pj_dir}"$'\n'
     done < <(python3 "$CLAU_DIR/clau_proz.py" pi-jobs 2>/dev/null || true)
+    local _zl
+    while IFS= read -r _zl; do frame+="${_zl}${el}${nl}"; done < <(printf '%s' "$_tab" | python3 "$CLAU_DIR/clau_panel.py" 2>/dev/null || printf '  (Tabelle nicht verfügbar)\n')
     [[ "$i" -gt 0 || "$o_n" -gt 0 || "$pj_n" -gt 0 ]] || frame+="  $(t clau.panel.none)${el}${nl}"
     [[ "$i" -gt 0 || "$o_n" -gt 0 || "$pj_n" -gt 0 ]] && frame+="  Gesamtlaufzeit aller Sitzungen: $(_panel_dauer "$_sum")${el}${nl}"
     # Andere Rechner (Overlord): Abfrage per SSH im Hintergrund alle 10 s, das Panel zeigt den letzten Stand
@@ -8277,21 +8278,22 @@ choose_panel() {
     printf -v wait '%d.%06d' $(( wait / 1000000 )) $(( wait % 1000000 ))
     k=""; read -r -s -n1 -t "$wait" k || true
     case "$k" in
-      [1-9]) if [[ -n "${sess[$((k-1))]:-}" ]]; then
+      [1-9]) if [[ -n "${mast[$((k-1))]:-}" ]]; then
                printf '%s' "$off"
-               if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=${sess[$((k-1))]}"; trap - INT; return 0
-               else tmux attach -t "=${sess[$((k-1))]}"; printf '%s' "$on"; fi
+               if [[ -n "${TMUX:-}" ]]; then tmux switch-client -t "=${mast[$((k-1))]}"; trap - INT; return 0
+               else tmux attach -t "=${mast[$((k-1))]}"; printf '%s' "$on"; fi
              fi ;;
       x|X) local _n=""
            read -r -s -n1 -t 5 _n || true
-           if [[ "$_n" =~ ^[1-9]$ && -n "${sess[$((_n-1))]:-}" ]]; then
-             local _kn="${sess[$((_n-1))]}" _a=""
-             printf '\033[?25h  %s (%s) beenden? [j/N] ' "$_kn" "$(_tmux_display_name "$_kn")"
+           if [[ "$_n" =~ ^[1-9]$ && -n "${mast[$((_n-1))]:-}" ]]; then
+             local _kn="${mast[$((_n-1))]}" _a="" _ks=() _kt
+             for _kt in ${grp[$_kn]:-}; do _ks+=("$_kt"); done
+             printf '\033[?25h  %s (%s)%s beenden? [j/N] ' "$_kn" "$(_tmux_display_name "$_kn")" "${_ks[*]:+ samt ${#_ks[@]} Subs}"
              read -r -s -n1 -t 10 _a || true
              printf '\033[?25l'
-             case "$_a" in j|J|y|Y) panel_msg="$(_panel_kick "$_kn")" ;; *) panel_msg="nicht beendet: $_kn" ;; esac
+             case "$_a" in j|J|y|Y) panel_msg="$(_panel_kick_gruppe "$_kn" "${_ks[@]}")" ;; *) panel_msg="nicht beendet: $_kn" ;; esac
            else
-             panel_msg="x<Nr>: keine Sitzung mit dieser Nummer (1-9)"
+             panel_msg="x<Nr>: keinen Master mit dieser Nummer (1-9)"
            fi
            panel_msg_bis=$(( ${EPOCHSECONDS:-$(date +%s)} + 6 )) ;;
       q|Q|0) printf '%s' "$off"; trap - INT; return 0 ;;

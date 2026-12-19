@@ -449,6 +449,19 @@ def zeilen(tn):
     return aus
 
 
+def panel_info(tn):
+    """(Statuswort, Zeilen) für Panel und spawn-list: Statuswort aus der Stufe (arbeitet / wartet auf Freigabe / auto-weiter in N s /
+    Prüfung rot / angehalten), damit ein auf Freigabe wartender Sub nicht als 'fertig' erscheint. ('', []) ohne Stufenauftrag."""
+    z = zeilen(tn)
+    if not z:
+        return "", []
+    s = next((x for x in alle_jobs() if x.get("tn") == tn and x.get("zustand") == "laeuft"), None)
+    e = status(s["job"]) if s else None
+    wort = {"rot": "Prüfung rot", "wartet auf Freigabe": "wartet auf Freigabe", "arbeitet": "arbeitet", "freigegeben": "arbeitet"}.get(
+        (e or {}).get("zustand", ""), (e or {}).get("zustand", "") or "arbeitet")
+    return wort, z
+
+
 # ── Aufsicht: startet je Stufe eine frische Sitzung ─────────────────────────
 def _still_standard(tn):
     try:
@@ -634,6 +647,10 @@ def main(a):
             return 0
         if a[0] == "signal" and len(a) >= 3:
             print("✓ Signal %s an Auftrag %s" % (a[2], signal(a[1], a[2], " ".join(a[3:]))))
+            return 0
+        if a[0] == "panel" and len(a) == 2:
+            w, z = panel_info(a[1])
+            print("\n".join([w] + z) if w else "")
             return 0
         if a[0] == "zeilen" and len(a) == 2:
             print("\n".join(zeilen(a[1])))

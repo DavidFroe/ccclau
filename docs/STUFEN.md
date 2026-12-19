@@ -93,6 +93,19 @@ Ohne Agenten-Werkzeuge: `python3 stufen.py status [NAME]`, `python3 stufen.py si
 
 * `clau --spawn-list` und das Panel zeigen je Sitzung `Stufe B/3 (auto)`, `Stufe B/3 wartet auf Freigabe 3:12`, `Stufe B/3 auto-weiter in 40 s`
   bzw. `… Prüfung rot`; `--spawn-list --json` hat die Felder `stufe`, `eltern`, `subagent`.
-* **Baumanzeige:** Subagenten stehen unter der Master-Sitzung, die sie gestartet hat, eingerückt mit `└ Sub:`. `clau --spawn` merkt sich die
-  startende tmux-Sitzung in `~/.cache/clau/tmux/<tmux>.eltern` (oder `--eltern clau-xxxxxxxx`). Ohne Master bleibt die Sitzung oben.
+* **Baumanzeige (Panel):** Nur Master haben eine Nummer, Subagenten stehen darunter mit durchgehender Baumlinie bis zum nächsten Master:
+
+  ```
+  Nr  Name             Status           RAM   Zeit    Modell   Ordner
+  1   katzenspiel      fertig           141M  32m     sonnet   ~
+      ├─hausauswahl-A  wartet auf Freigabe  94M  30m  owl:129  …/hausauswahl
+      │    Stufe A/2 ▓▓░░░░░░ 20% (auto)
+      │    ▶ A Haustuer online – arbeitet ▓▓▓░░░░░ 40%
+      └    ○ B Besuchen-Meldung – offen
+  ```
+
+  `clau --spawn` merkt sich die startende tmux-Sitzung in `~/.cache/clau/tmux/<tmux>.eltern` (oder `--eltern clau-xxxxxxxx`). `1`–`9` öffnet den
+  Master, `x<Nr>` beendet ihn **samt allen Subs** (nach Rückfrage). Farben: Status (arbeitet grün, wartet gelb, Schleife/rot rot, fertig grau),
+  RAM (ab 300M gelb, 600M rot), Zeit (unter 1 h grün, unter 12 h gelb, danach rot); `NO_COLOR=1` schaltet sie ab. Bei Subs mit Stufen kommt der
+  Status aus der Stufe, nicht aus dem tmux-Fenster. `clau --spawn-list` zeigt weiter eine Zeile je Sitzung mit der tmux-Kennung.
 * Ohne eigenen Namen zeigt das Panel den Titel, den du in Claude Code vergeben hast (`/rename`), statt `clau-<id>`.

@@ -75,7 +75,7 @@ class T(unittest.TestCase):
     def test_verdrahtung_und_texte(self):
         panel = SRC[SRC.index("choose_panel() {"):SRC.index("_spawn_list() {")]
         self.assertIn("x|X) local _n=", panel)
-        self.assertIn('_panel_kick "$_kn"', panel)
+        self.assertIn('_panel_kick_gruppe "$_kn"', panel)
         self.assertIn("beenden? [j/N]", panel)                         # nie ohne Rückfrage
         self.assertIn("$(t clau.panel.kick)", panel)
         for lang in ("de", "en", "es", "ja"):
