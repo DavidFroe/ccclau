@@ -998,7 +998,7 @@ Für QuiteQue-Modelle gibt es zusätzlich die Preset-Felder `kompakt=ja` (claw-c
 `clau --spawn --stufen plan.json …` zerlegt einen Auftrag in Stufen A/B/C: jede Stufe läuft in einer frischen Sitzung mit Übergabedatei, meldet
 „STUFE X FERTIG“ an den Master und geht bei grünem Prüftor nach der Frist (Standard 5 min) von selbst weiter, wenn der Master nichts sagt
 (`weiter`, `korrigiere`, `stopp` jederzeit). Standard aus. Plan, Ablauf und Grenzen: `docs/STUFEN.md`. Im Panel und in `clau --spawn-list` stehen
-Subagenten eingerückt unter ihrer Master-Sitzung (`└ Sub:`) mit dem Stufenstand; Panel-Taste `x<Nr>` beendet eine Sitzung.
+Subagenten eingerückt unter ihrer Master-Sitzung (`└ Sub:`) mit dem Stufenstand; `clau p` öffnet das Panel direkt. Panel-Taste `x<Nr>` beendet einen Master samt Subs.
 
 ### Schleifen-Erkennung
 

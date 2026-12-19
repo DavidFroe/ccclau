@@ -4597,7 +4597,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn --name N -m owl:141 --effort low -f DIR (-p TEXT|--prompt-file F|--agent A)
                                   Subagenten-Sitzung in tmux starten (angemeldet, mit Auftrag)
   clau --fortschritt set <0-100> [Text] | lesen <id8>   Fortschritt einer Spawn-Sitzung melden / anzeigen
-  clau --panel                    Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
+  clau p | clau --panel           Panel: laufende Sitzungen mit Fortschritt (auch Menüpunkt p)
   clau --systemstatus             Systemspezifikation messen & speichern (system.json)
   clau --gateway [start|stop|status]  lokales OpenAI-Gateway (routet nach Modell-ID)
   clau --anbieter <befehl>            Anbieter verwalten: anmelden|abmelden|testen|entfernen|liste|katalog [text]
@@ -10077,6 +10077,7 @@ run_git_down_repo() {
 }
 
 parse_args() {
+  [[ $# -eq 1 && ( "$1" == "p" || "$1" == "panel" ) ]] && set -- --panel      # clau p = direkt ins Panel
   if [[ $# -eq 3 && "$1" =~ ^[0-9]+$ && "$2" =~ ^[0-9a-zA-Z]+$ && "$3" =~ ^[1-5]$ ]]; then
     ACTION="quick"; QUICK_SPEC="$1 $2 $3"; return 0           # clau 7 2 1 = Session 7, Modell 2, Harness 1
   fi
