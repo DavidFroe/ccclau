@@ -334,7 +334,7 @@ def status(name):
     rest = None
     if z == "wartet" and e.get("auto") and e.get("frist_bis"):
         rest = max(0, int(e["frist_bis"] - _jetzt()))
-        zeige = "auto-weiter in %d s" % rest
+        zeige = "auto-weiter in %s" % mmss(rest)
     if s["zustand"] != "laeuft":
         zeige = s["zustand"]
     letzte = ""
@@ -411,6 +411,29 @@ def hinweis(tn):
     return ""
 
 
+def mmss(sek):
+    sek = max(0, int(sek))
+    return "%d:%02d" % (sek // 60, sek % 60)
+
+
+def warte_text(e, st, jetzt=None):
+    """Anzeige für eine Stufe, die auf den Master wartet: mit Auto-Weiter ein schrumpfender Balken und Countdown ('▓▓▓░░░░░ 2:11 bis auto-weiter'),
+    sonst die bisherige Wartezeit ('wartet seit 3:12')."""
+    jetzt = _jetzt() if jetzt is None else jetzt
+    if e.get("auto") and e.get("frist_bis"):
+        rest = max(0, e["frist_bis"] - jetzt)
+        gesamt = max(1.0, st["frist_min"] * 60)
+        try:
+            import clau_fortschritt
+            bal = clau_fortschritt.balken(round(100 * rest / gesamt)) + " "
+        except Exception:
+            bal = ""
+        return "wartet auf Freigabe %s%s bis auto-weiter" % (bal, mmss(rest))
+    if e.get("auto"):                       # Auto-Weiter ohne bekannte Frist (sollte nicht vorkommen)
+        return "wartet auf Freigabe (auto-weiter)"
+    return "wartet auf Freigabe seit %s" % mmss(jetzt - e.get("t", jetzt))
+
+
 def zeilen(tn):
     """Anzeige für Panel und --spawn-list zur tmux-Sitzung tn: erste Zeile = hinweis(tn) (Gesamtbalken), danach je Stufe eine Zeile
     (✓ fertig · ▶ arbeitet mit eigenem Balken · ⏸ wartet · ✗ rot · ○ offen). Leer, wenn tn zu keinem laufenden Stufen-Auftrag gehört."""
@@ -435,7 +458,7 @@ def zeilen(tn):
         if z == "freigegeben" or k < s["aktuell"]:
             sym, text = "✓", "fertig" + (": " + e["zusammenfassung"].splitlines()[0][:50] if e.get("zusammenfassung") else "")
         elif z == "wartet":
-            sym, text = "⏸", "wartet auf Freigabe" + (" (auto-weiter)" if e.get("auto") else "")
+            sym, text = "⏸", warte_text(e, st)
         elif z == "rot":
             sym, text = "✗", "Prüfung rot"
         elif z == "angehalten":

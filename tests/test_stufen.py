@@ -304,6 +304,31 @@ class Zeilen(Basis):
         self.assertTrue(z[0].startswith("Stufe B/3"))
 
 
+class Countdown(Basis):
+    def test_balken_schrumpft_und_zaehlt_runter(self):
+        st = {"frist_min": 5}
+        e = lambda rest: {"auto": True, "frist_bis": 1000 + rest, "t": 1000 - (300 - rest)}    # noqa: E731
+        t = [stufen.warte_text(e(r), st, jetzt=1000) for r in (300, 150, 30, 0)]
+        self.assertIn("▓▓▓▓▓▓▓▓ 5:00 bis auto-weiter", t[0])
+        self.assertIn("▓▓▓▓░░░░ 2:30 bis auto-weiter", t[1])
+        self.assertIn("▓░░░░░░░ 0:30", t[2])
+        self.assertIn("░░░░░░░░ 0:00", t[3])
+        blocks = [x.count("▓") for x in t]
+        self.assertEqual(blocks, sorted(blocks, reverse=True))                  # nur kleiner werdend
+
+    def test_ohne_auto_zaehlt_die_wartezeit_hoch(self):
+        self.assertIn("wartet auf Freigabe seit 3:12", stufen.warte_text({"auto": False, "t": 800}, {"frist_min": 5}, jetzt=992))
+        self.assertIn("seit 0:00", stufen.warte_text({"auto": False}, {"frist_min": 5}, jetzt=5))
+
+    def test_zeilen_und_status_im_panel(self):
+        job = self.neu()
+        stufen.aendern(job, lambda x: x.update(tn="clau-55555555"))
+        n = time.time()
+        stufen.aendern(job, lambda x: x["stufen"]["A"].update(zustand="wartet", t=n, auto=True, frist_bis=n + 120))
+        self.assertRegex(stufen.zeilen("clau-55555555")[1], r"wartet auf Freigabe [▓░]{8} [12]:\d\d bis auto-weiter")
+        self.assertRegex(stufen.panel_info("clau-55555555")[0], r"auto-weiter in [12]:\d\d")
+
+
 class Mcp(Basis):
     def rufe(self, job, zeilen):
         env = dict(os.environ, CLAU_STUFEN_JOB=job) if job else {k: v for k, v in os.environ.items() if k != "CLAU_STUFEN_JOB"}
