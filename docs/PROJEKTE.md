@@ -71,7 +71,8 @@ Arbeitet nur auf Dateien im Datenordner. `art` ist `aufgaben`, `wuensche` oder `
 - `aendern(funktion, nachricht) -> (ergebnis, status)`: Dateisperre nehmen, `holen`, `funktion()` aufrufen, alle Änderungen
   committen, `schieben`. Status `ok`, `offline`, `konflikt`, `nicht_privat`, `pruefung_offen`, `ohne_remote` oder
   `unveraendert`. Wirft `funktion`, werden ihre halben Änderungen zurückgenommen und der Fehler weitergereicht. Änderungen, die schon vorher im
-  Arbeitsordner lagen, werden zuerst als eigener Commit gesichert.
+  Arbeitsordner lagen, werden zuerst als eigener Commit gesichert. Auch bei `konflikt` und `offline` läuft `funktion()` und ihr
+  Ergebnis wird lokal committet; geschoben wird erst, wenn es wieder geht.
 - `schieben() -> status`: erst `ist_privat`, dann push. Abgelehnt: `holen` und noch einmal, höchstens dreimal. Nie `--force`.
 - `ist_privat(url) -> True | False | None`: `None` = nicht feststellbar. GitHub: `GET https://api.github.com/repos/<o>/<r>` ohne
   Anmeldung; 200 = öffentlich, 404 = privat, sonst `None`. Ein `True` gilt eine Stunde (Zwischenspeicher im `.git`-Ordner). Lokaler

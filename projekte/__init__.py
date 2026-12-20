@@ -49,6 +49,11 @@ def text_lesen(pfad, default=""):
         return default
 
 
+def im_prompt(text):
+    """False, wenn eine der ersten fünf Zeilen `im_prompt: nein` lautet."""
+    return not any(re.fullmatch(r"\s*im_prompt:\s*nein\s*", z, re.I) for z in text.splitlines()[:5])
+
+
 def schreiben(pfad, text):
     """Atomar schreiben (Temp-Datei im selben Ordner, dann ersetzen)."""
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
