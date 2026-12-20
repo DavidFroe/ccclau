@@ -139,6 +139,7 @@ class Aktionen(Basis):
             ("notiz", {"name": "bewerbung", "art": "verlauf", "text": "Erste Firmen notiert"}),
             ("anhang", {"name": "bewerbung", "dateiname": "lebenslauf.md", "text": "Kurzer Lebenslauf\n"}),
             ("anhang_datei", {"name": "bewerbung", "datei": quelldatei}),
+            ("datei_entfernen", {"name": "bewerbung", "datei": "anhang/notiz.md"}),
             ("gemeinsam", {"datei": "lage", "text": "# Lage\n\nWir starten.\n"}),
             ("prompt", {"name": "bewerbung"}),
             ("antwort", {"name": "bewerbung", "text": "Plan fuer den Tag\n"}),
@@ -604,7 +605,7 @@ class Bot(Basis):
 
     def test_werkzeug_außerhalb_der_bot_liste_wird_abgelehnt(self):
         url = self.tat("status")["daten"]["url"]
-        for name in ("einrichten", "anhang_datei"):
+        for name in ("einrichten", "anhang_datei", "datei_entfernen"):
             text, schlecht = self.werkzeug(name, {"url": "file://" + self.gegen,
                                                   "name": "bewerbung", "datei": os.path.join(self.t, "x.md")})
             self.assertTrue(schlecht, name)
