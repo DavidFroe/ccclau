@@ -136,5 +136,92 @@ class Waechter(unittest.TestCase):
             os.environ.pop("TMUX_TMPDIR", None)
 
 
+class Melden(unittest.TestCase):
+    """Wächter meldet dem Master per A2A: je Ereignis einmal, Empfänger-Ermittlung, kein A2A bringt ihn nicht zu Fall."""
+
+    def setUp(self):
+        import spawn_waechter as w
+        self.w = w
+        self.t = tempfile.mkdtemp(prefix="clau-m.")
+        self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+        w.TMUXDIR = self.t
+        self.gesendet = []
+
+        class FakeStore:
+            bekannt = ("master", "chef")        # hier registrierte Agenten
+
+            def agent(self, name):
+                return {"name": name} if name in self.bekannt else None
+
+            def agenten(self):
+                return []
+
+            def anmelden(self, name, *a, **k):
+                return name
+
+            def senden(self, von, an, text):
+                self.gesendet.append((von, an, text))
+
+        self.alt = sys.modules.get("a2a_store")
+        store = FakeStore()
+        store.gesendet = self.gesendet
+        self.store = store
+        sys.modules["a2a_store"] = store
+        self.addCleanup(lambda: sys.modules.__setitem__("a2a_store", self.alt) if self.alt else sys.modules.pop("a2a_store", None))
+
+    def test_meldet_an_master_und_dedup(self):
+        os.environ.pop("CLAU_WAECHTER_AN", None)
+        self.assertTrue(self.w.melden("clau-ab12cd34", "stillstand", "Tut nichts mehr"))
+        self.assertEqual(len(self.gesendet), 1)
+        self.assertEqual(self.gesendet[0][1], "master")
+        self.assertIn("stillstand", self.w._gemeldete("clau-ab12cd34"))
+        self.assertFalse(self.w.melden("clau-ab12cd34", "stillstand", "Tut nichts mehr"))   # zweimal → nur einmal
+        self.assertEqual(len(self.gesendet), 1)
+        self.assertTrue(self.w.melden("clau-ab12cd34", "budget", "Budget erschöpft"))        # anderes Ereignis → nochmal
+
+    def test_melden_aus_und_kein_empfaenger(self):
+        os.environ["CLAU_WAECHTER_MELDEN"] = "0"
+        self.addCleanup(os.environ.pop, "CLAU_WAECHTER_MELDEN", None)
+        self.assertFalse(self.w.melden("clau-ab12cd34", "schleife", "x"))
+        self.assertEqual(self.gesendet, [])
+        del os.environ["CLAU_WAECHTER_MELDEN"]
+        # kein „master“ registriert und keine Eltern-Datei → kein Empfänger → nichts gesendet, kein Fehler
+        self.store.bekannt = ()
+        self.assertFalse(self.w.melden("clau-ff00ff00", "abbruch", "x"))
+        self.assertEqual(self.gesendet, [])
+
+    def test_empfaenger_aus_umgebungsvariable(self):
+        os.environ["CLAU_WAECHTER_AN"] = "chef"
+        self.addCleanup(os.environ.pop, "CLAU_WAECHTER_AN", None)
+        self.assertTrue(self.w.melden("clau-ab12cd34", "budget", "x"))
+        self.assertEqual(self.gesendet[0][1], "chef")
+
+    def test_hauptpfad_ohne_tmux_meldet_abbruch(self):
+        # has-session schlägt fehl (Sitzung weg) → main meldet Abbruch, wenn Status nicht „fertig“
+        import spawn_waechter as w
+        self.addCleanup(setattr, w, "_tmux", w._tmux)
+        w._tmux = lambda *a: subprocess.CompletedProcess(a, 1, "", "")
+        alt_s = sys.modules.get("spawn_auswertung")
+        fake = type("M", (), {"sitzung": staticmethod(lambda tn: {"status": "abgebrochen"})})
+        sys.modules["spawn_auswertung"] = fake
+        self.addCleanup(lambda: sys.modules.__setitem__("spawn_auswertung", alt_s) if alt_s else sys.modules.pop("spawn_auswertung", None))
+        os.environ.pop("CLAU_WAECHTER_AN", None)
+        self.assertEqual(w.main(["clau-ab12cd34", "--takt", "0"]), 0)
+        self.assertIn("abbruch", w._gemeldete("clau-ab12cd34"))
+        self.assertEqual(len(self.gesendet), 1)
+        self.assertIn("abgebrochen", self.gesendet[0][2])
+
+
+class PanelLoeschenOhneFrage(unittest.TestCase):
+    """Panel x<Nr> beendet direkt, ohne Ja/Nein-Rückfrage."""
+
+    def test_keine_rueckfrage_mehr(self):
+        block = SRC[SRC.index("      x|X) local _n=\"\""):]
+        block = block[:block.index("q|Q|0)")]
+        self.assertNotIn("beenden? [j/N]", block)
+        self.assertNotIn("nicht beendet: $_kn", block)
+        self.assertIn("_panel_kick_gruppe", block)          # wird direkt aufgerufen
+
+
 if __name__ == "__main__":
     unittest.main()

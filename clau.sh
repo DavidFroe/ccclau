@@ -8377,12 +8377,10 @@ choose_panel() {
       x|X) local _n=""
            read -r -s -n1 -t 5 _n || true
            if [[ "$_n" =~ ^[1-9]$ && -n "${mast[$((_n-1))]:-}" ]]; then
-             local _kn="${mast[$((_n-1))]}" _a="" _ks=() _kt
+             # direkt beenden ohne Rückfrage (David: einfacher); die Meldung zeigt, was weg ist
+             local _kn="${mast[$((_n-1))]}" _ks=() _kt
              for _kt in ${grp[$_kn]:-}; do _ks+=("$_kt"); done
-             printf '\033[?25h  %s (%s)%s beenden? [j/N] ' "$_kn" "$(_tmux_display_name "$_kn")" "${_ks[*]:+ samt ${#_ks[@]} Subs}"
-             read -r -s -n1 -t 10 _a || true
-             printf '\033[?25l'
-             case "$_a" in j|J|y|Y) panel_msg="$(_panel_kick_gruppe "$_kn" "${_ks[@]}")" ;; *) panel_msg="nicht beendet: $_kn" ;; esac
+             panel_msg="$(_panel_kick_gruppe "$_kn" "${_ks[@]}")"
            else
              panel_msg="x<Nr>: keinen Master mit dieser Nummer (1-9)"
            fi
