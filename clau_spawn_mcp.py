@@ -100,6 +100,8 @@ TOOLS = [
        "erzwingt den alten Einzellauf mit Bericht im Ergebnis).",
      {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR, "blockierend": {"type": "boolean"},
       "sandbox": {"type": "boolean", "description": "In der Sandbox starten (eigener Benutzer, nur ordner beschreibbar, Netz nur QuiteQue). Geht mit jedem laufenden owl-Modell, auch ohne Preset."},
+      "werkzeuge": {"type": "string", "description": "Nur diese Built-in-Werkzeuge erlauben, z. B. Read,Write,Edit,Glob,Grep"},
+      "cpu": {"type": "string", "description": "Nur mit Sandbox: CPU-Grenze, z. B. 100%"},
       "max_turns": {"type": "integer", "description": "Nur mit Sandbox: nach so vielen Modell-Anfragen beenden"},
       "speicher": {"type": "string", "description": "Nur mit Sandbox: RAM-Grenze, z. B. 2G"},
       "zeit_s": {"type": "integer", "description": "Nur mit Sandbox: höchste Laufzeit in Sekunden"},
@@ -523,13 +525,17 @@ def run(name, a):
         pp = PRESETS.get(a.get("preset") or "", {}) if PRESETS else {}
         if a.get("nur_lesen_hart"):
             cmd += ["--tools", NUR_LESEN_TOOLS]      # echte Sperre: nur lesende Built-in-Werkzeuge
+        elif a.get("werkzeuge"):
+            cmd += ["--tools", a["werkzeuge"]]       # ausdrücklich gewählte Werkzeug-Whitelist
         elif pp.get("tools"):
             cmd += ["--tools", pp["tools"]]          # Werkzeug-Whitelist aus dem Preset
         if a.get("sandbox") or pp.get("sandbox") == "ja":
             cmd += ["--sandbox"]
-            for k, o in (("max_turns", "--max-turns"), ("speicher", "--sandbox-mem"), ("zeit_s", "--sandbox-zeit")):
-                if a.get(k):
-                    cmd += [o, str(a[k])]
+            for k, o, pk in (("max_turns", "--max-turns", "max_turns"), ("speicher", "--sandbox-mem", "sandbox_mem"),
+                             ("zeit_s", "--sandbox-zeit", "sandbox_zeit"), ("cpu", "--sandbox-cpu", "sandbox_cpu")):
+                w = a.get(k) or pp.get(pk)
+                if w:
+                    cmd += [o, str(w)]
         return _clau(*cmd, cwd=a.get("ordner") or None)
     if name == "liste":
         return _clau("--spawn-list")

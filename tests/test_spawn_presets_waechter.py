@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Preset-Felder/Overlord-Befehle (Bestätigung, Live-Prüfung, xhigh), Fortschrittsauftrag bei eingeschränkten Werkzeugen, Schleifenwächter.
+Aufruf: python3 tests/test_spawn_presets_waechter.py"""
+import json, os, shutil, subprocess, sys, tempfile, threading, time, unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+sys.path.insert(0, os.path.join(REPO, "plugins", "overlord"))
+SRC = open(os.path.join(REPO, "clau.sh"), encoding="utf-8").read()
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        d = {"data": [{"numerical_id": "129", "name": "A", "owned_by": "x", "status": "OK", "context_window": 90000, "pricing": {"is_free": True}},
+                      {"numerical_id": "5", "name": "B", "owned_by": "x", "status": "OFFLINE", "context_window": 90000, "pricing": {"is_free": True}}]}
+        b = json.dumps(d).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def log_message(self, *a):
+        pass
+
+
+class Presets(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = "http://127.0.0.1:%d" % cls.srv.server_port
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def setUp(self):
+        self.t = tempfile.mkdtemp(prefix="clau-pw.")
+        self.addCleanup(shutil.rmtree, self.t, ignore_errors=True)
+        self.alt = {k: os.environ.get(k) for k in ("HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "OWL_BASE_URL")}
+        os.environ.update(HOME=self.t, XDG_CACHE_HOME=self.t, XDG_CONFIG_HOME=self.t, OWL_BASE_URL=self.url)
+        self.addCleanup(lambda: [os.environ.pop(k) if v is None else os.environ.__setitem__(k, v) for k, v in self.alt.items()])
+        for m in ("rollen", "modelle_live", "clau_conf", "overlord"):
+            sys.modules.pop(m, None)
+        import overlord
+        self.o = overlord
+
+    def test_anlegen_prueft_live_und_speichert_sandbox_felder(self):
+        r = self.o.agent_preset_anlegen({"name": "lies", "modell": "129", "effort": "xhigh", "werkzeuge": "Read,Glob", "sandbox": "ja",
+                                         "sandbox_mem": "1G", "sandbox_cpu": "50%", "sandbox_zeit": "600", "max_turns": "20", "beschreibung": "liest"})
+        self.assertTrue(r["ok"], r)
+        p = r["preset"]
+        self.assertEqual((p["modell"], p["effort"], p["tools"], p["sandbox"], p["sandbox_mem"], p["max_turns"]), ("owl:129", "max", "Read,Glob", "ja", "1G", "20"))
+        self.assertTrue(self.o.agent_presets({})["presets"][0]["sandbox"])
+
+    def test_unbekannt_und_ausgefallen_klar_abgelehnt(self):
+        r = self.o.agent_preset_anlegen({"name": "x", "modell": "424242"})
+        self.assertFalse(r["ok"]); self.assertIn("gibt es nicht", json.dumps(r, ensure_ascii=False))
+        r = self.o.agent_preset_anlegen({"name": "y", "modell": "5"})
+        self.assertFalse(r["ok"]); self.assertIn("OFFLINE", r["fehler"])
+        self.assertTrue(self.o.agent_preset_anlegen({"name": "y", "modell": "5", "erzwingen": True})["ok"])
+
+    def test_effort_fehlertext_nennt_erlaubte_werte(self):
+        r = self.o.agent_preset_anlegen({"name": "e", "modell": "129", "effort": "ultra"})
+        self.assertFalse(r["ok"])
+        for w in ("low", "medium", "high", "max"):
+            self.assertIn(w, r["fehler"])
+
+    def test_aendern_loeschen_nur_mit_bestaetigung(self):
+        self.o.agent_preset_anlegen({"name": "z", "modell": "129"})
+        for f in (self.o.agent_preset_aendern, self.o.agent_preset_loeschen):
+            r = f({"name": "z", "effort": "low"})
+            self.assertFalse(r["ok"]); self.assertIn("Bestätigung", r["fehler"])
+        r = self.o.agent_preset_aendern({"name": "z", "effort": "low", "bestaetigt": True})
+        self.assertTrue(r["ok"]); self.assertEqual((r["preset"]["effort"], r["preset"]["modell"]), ("low", "owl:129"))
+        self.assertTrue(self.o.agent_preset_loeschen({"name": "z", "bestaetigt": True})["ok"])
+        self.assertEqual(self.o.agent_presets({})["presets"], [])
+        self.assertIn("preset_loeschen", self.o.ZERSTOEREND)
+
+    def test_befehle_in_der_erlaubten_menge(self):
+        for b in ("preset_anlegen", "preset_aendern", "preset_loeschen", "spawn_ergebnis"):
+            self.assertIn(b, self.o.AGENT_BEFEHLE); self.assertIn(b, self.o.AGENT_DISPATCH)
+        self.assertFalse(self.o.agent_spawn_ergebnis({"sitzung": "gibtsnicht9"})["ok"])
+
+    def test_mcp_werkzeuge_und_bestaetigung(self):
+        import overlord_mcp as m
+        namen = {t[0]: t for t in m.TOOLS}
+        for n in ("preset_anlegen", "preset_aendern", "preset_loeschen", "spawn_ergebnis"):
+            self.assertIn(n, namen)
+        self.assertIn("bestaetigt", namen["preset_loeschen"][3])
+        self.assertTrue({"sandbox", "werkzeuge", "max_turns", "effort", "preset"} <= set(namen["starten"][2]))
+
+
+class Quelltext(unittest.TestCase):
+    def test_fortschrittsauftrag_nur_mit_bash_und_todowrite_und_ohne_sandbox(self):
+        i = SRC.index('Fortschritt: Lege zuerst mit TodoWrite')
+        kopf = SRC[i - 700:i]
+        self.assertIn('"$sandbox" != "1"', kopf)
+        self.assertIn('*,Bash,*', kopf); self.assertIn('*,TodoWrite,*', kopf)
+
+    def test_xhigh_alias_und_fehlertext(self):
+        self.assertIn('[[ "$effort" != "xhigh" ]] || effort="max"', SRC)
+        self.assertIn("erlaubt sind low, medium, high, max", SRC)
+
+
+class Waechter(unittest.TestCase):
+    def test_pausiert_bei_schleife_und_markiert(self):
+        import spawn_waechter as w, clau_fortschritt as cf
+        t = tempfile.mkdtemp(prefix="clau-sw.")
+        self.addCleanup(shutil.rmtree, t, ignore_errors=True)
+        sock = os.path.join(t, "tmux.sock")
+        env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+        env["TMUX_TMPDIR"] = t
+        subprocess.run(["tmux", "new-session", "-d", "-s", "clau-ab12cd34", "cat"], env=env, check=True)
+        self.addCleanup(lambda: subprocess.run(["tmux", "kill-server"], env=env, capture_output=True))
+        verlauf = os.path.join(t, "ab12cd34-0000.jsonl")
+        with open(verlauf, "w") as f:
+            for i in range(20):
+                f.write(json.dumps({"type": "assistant", "message": {"id": "m%d" % i, "content": [{"type": "tool_use", "id": "t%d" % i, "name": "Read", "input": {"file_path": "/x"}}]}}) + "\n")
+                f.write(json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t%d" % i, "content": "gleich"}]}}) + "\n")
+        alt = (cf.finde, w.TMUXDIR, w._tmux)
+        os.environ["TMUX_TMPDIR"] = t
+        cf.finde = lambda tn: ("x", verlauf)
+        w.TMUXDIR = os.path.join(t, "marken")
+        def run(*a):
+            return subprocess.run(["tmux", *a], capture_output=True, text=True, env=env)
+        w._tmux = run
+        try:
+            self.assertFalse(w.pruefen("clau-ab12cd34", 99, "pausieren"))      # Grenze nicht erreicht
+            self.assertTrue(w.pruefen("clau-ab12cd34", 15, "pausieren"))
+            m = w.marke_lesen("clau-ab12cd34")
+            self.assertGreaterEqual(m["n"], 15); self.assertEqual(m["aktion"], "pausieren")
+            self.assertEqual(run("has-session", "-t", "=clau-ab12cd34").returncode, 0)      # pausiert, nicht beendet
+            self.assertTrue(w.pruefen("clau-ab12cd34", 15, "beenden"))
+            self.assertNotEqual(run("has-session", "-t", "=clau-ab12cd34").returncode, 0)
+        finally:
+            cf.finde, w.TMUXDIR, w._tmux = alt
+            os.environ.pop("TMUX_TMPDIR", None)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8004,15 +8004,18 @@ _spawn_cmd() {
   if [[ -n "$preset" ]]; then              # Preset: Modell/Effort/Werkzeuge/Sandbox als Vorgabe (ausdrücklich Gesetztes geht vor)
     local _pj; _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
     [[ -n "$_pj" && "$_pj" != "{}" ]] || { echo "--spawn: kein Preset '$preset' (clau --rollen presets)" >&2; return 1; }
-    local _pm _pe _pt _ps
-    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; } < <(python3 -c '
+    local _pm _pe _pt _ps _pmem _pcpu _pzeit _pturns
+    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; IFS= read -r _pmem; IFS= read -r _pcpu; IFS= read -r _pzeit; IFS= read -r _pturns; } < <(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
-print(d.get("modell", "")); print(d.get("effort", "")); print(d.get("tools", "")); print(d.get("sandbox", ""))' "$_pj")
+for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns"):
+    print(d.get(k, ""))' "$_pj")
     [[ -n "$model" || -z "$_pm" ]] || model="$_pm"
     [[ -n "$effort" || -z "$_pe" ]] || effort="$_pe"
     [[ -n "$tools" || -z "$_pt" ]] || tools="$_pt"
     [[ "$_ps" != "ja" ]] || sandbox=1
+    [[ -n "$sb_mem" || -z "$_pmem" ]] || sb_mem="$_pmem"; [[ -n "$sb_cpu" || -z "$_pcpu" ]] || sb_cpu="$_pcpu"
+    [[ -n "$sb_zeit" || -z "$_pzeit" ]] || sb_zeit="$_pzeit"; [[ -n "$sb_turns" || -z "$_pturns" ]] || sb_turns="$_pturns"
   fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
@@ -8028,7 +8031,8 @@ print(d.get("modell", "")); print(d.get("effort", "")); print(d.get("tools", "")
   [[ "$tools" =~ ^[A-Za-z0-9_,:.*-]*$ ]] || { echo "--spawn: --tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep)" >&2; return 1; }
   [[ -d "$dir" ]] || { echo "--spawn: Ordner fehlt: $dir" >&2; return 1; }
   dir="$(cd "$dir" && pwd)"
-  case "$effort" in ""|low|medium|high|max) ;; *) echo "--spawn: --effort erwartet low|medium|high|max" >&2; return 1 ;; esac
+  [[ "$effort" != "xhigh" ]] || effort="max"      # xhigh gilt als Alias für max
+  case "$effort" in ""|low|medium|high|max) ;; *) echo "--spawn: --effort '$effort' ist nicht erlaubt – erlaubt sind low, medium, high, max (xhigh = max)" >&2; return 1 ;; esac
   if [[ -n "$pfile" ]]; then
     [[ -r "$pfile" ]] || { echo "--spawn: Datei nicht lesbar: $pfile" >&2; return 1; }
     prompt="$(cat "$pfile")"
@@ -8082,7 +8086,14 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   [[ "$sparsam" != "1" ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
   # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
   local self; self="$(readlink -f "${BASH_SOURCE[0]}")"
-  prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
+  # Der Fortschrittsauftrag verlangt TodoWrite und Bash. Ist die Werkzeugliste eingeschränkt (--tools) oder läuft der Lauf in der Sandbox
+  # (dort landet die Meldung im eigenen HOME, das Panel sähe sie nie), bekommt das Modell ihn nicht – sonst sucht es vergeblich nach
+  # fehlenden Werkzeugen und hängt in einer Schleife.
+  if [[ "$sandbox" != "1" && ( -z "$tools" || ( ",$tools," == *,Bash,* && ",$tools," == *,TodoWrite,* ) ) ]]; then
+    prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
+  elif [[ -n "$tools" ]]; then
+    prompt+=$'\n\nDeine Werkzeuge sind eingeschränkt auf: '"$tools"$'. Benutze nur diese und melde das Ergebnis als Antwort; versuche nicht, andere Werkzeuge zu finden oder dein eigenes Sitzungsprotokoll zu lesen.'
+  fi
   # Modelle je Rolle: Standard für Arbeiter, wenn weder -m/--effort noch die Vorlage etwas sagen
   [[ -n "$model" ]] || model="$(_rolle subagent modell)"
   [[ -n "$effort" ]] || effort="$(_rolle subagent effort)"
@@ -8163,6 +8174,10 @@ with open(path + ".lock", "w") as lk:
 PY
   # mcp: aus der Vorlage → Werkzeuge nur für diese eine Sitzung (Verzeichnis bleibt unverändert)
   [[ -n "${fm_mcp:-}" ]] && _session_tools_save "$sid"
+  # Schleifenwächter: hält die Sitzung an, wenn derselbe Aufruf CLAU_SCHLEIFE_STOPP-mal (Standard 15) in Folge kommt
+  if [[ "${CLAU_SCHLEIFE_STOPP:-15}" != "0" ]]; then
+    ( setsid nohup python3 "$CLAU_DIR/spawn_waechter.py" "$_tn" >/dev/null 2>&1 & ) 2>/dev/null || true
+  fi
   echo "✓ Gestartet: $name"
   echo "  Session: $sid"
   echo "  tmux:    clau-${sid:0:8}   →  tmux attach -t clau-${sid:0:8}"

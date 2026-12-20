@@ -51,9 +51,10 @@ def clau_bin():
 
 # Feste Befehlsmenge der Gegenstelle — nichts anderes wird ausgeführt.
 AGENT_BEFEHLE = ("status", "sessions", "panel", "verlauf", "beenden", "verlaeufe", "presets", "endpunkte", "sitzungsliste", "uebernehmen", "anhaengen", "spawn", "send", "lesen", "stop", "update",
-                 "plugins", "plugin_schalten", "plugin_update", "plugin_installieren", "rechner", "weiter")
+                 "plugins", "plugin_schalten", "plugin_update", "plugin_installieren", "rechner", "weiter",
+                 "preset_anlegen", "preset_aendern", "preset_loeschen", "spawn_ergebnis")
 # Zerstörende Aktionen: der Overlord verlangt vor dem Aufruf eine Bestätigung des Menschen.
-ZERSTOEREND = ("stop", "update", "beenden")
+ZERSTOEREND = ("stop", "update", "beenden", "preset_aendern", "preset_loeschen")
 
 # ── Konfiguration ─────────────────────────────────────────────────────────────
 
@@ -493,9 +494,58 @@ def agent_presets(_a):
     """Nur lesend: Subagenten-Presets dieses Rechners (ohne Prompt-Text)."""
     sys.path.insert(0, ROOT)
     import rollen
-    return {"ok": True, "presets": [{k: x.get(k, "") for k in ("name", "harness", "modell", "effort", "info")}
+    return {"ok": True, "presets": [{k: x.get(k, "") for k in ("name", "harness", "modell", "effort", "info", "tools", "sandbox",
+                                                                 "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns") if x.get(k, "") != "" or k in ("name", "harness", "modell", "effort", "info")}
                                     for x in rollen.presets()],
             "hinweis": "starten mit preset=NAME geht nur für harness=claude (--spawn startet nur Claude Code)"}
+
+
+def _preset_args(a):
+    """Eingabe des MCP (deutsche Feldnamen) → Felder des Preset-Assistenten (rollen.assistent)."""
+    felder = ("name", "modell", "harness", "effort", "werkzeuge", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns",
+              "beschreibung", "prompt")
+    return {k: a[k] for k in felder if a.get(k) not in (None, "")}
+
+
+def _preset_aktion(aktion, a):
+    sys.path.insert(0, ROOT)
+    import rollen
+    if aktion in ("aendern", "loeschen") and a.get("bestaetigt") is not True:
+        return {"ok": False, "fehler": f"Preset {aktion}: ZERSTÖREND – nur nach ausdrücklicher Bestätigung des Menschen (bestaetigt=true)"}
+    if not a.get("name"):
+        return {"ok": False, "fehler": "name fehlt"}
+    return rollen.assistent(aktion, _preset_args(a), erzwingen=a.get("erzwingen") is True)
+
+
+def agent_preset_anlegen(a):
+    """Preset anlegen; das Modell wird live gegen QuiteQue geprüft (unbekannt/ausgefallen → klare Ablehnung)."""
+    return _preset_aktion("anlegen", a)
+
+
+def agent_preset_aendern(a):
+    return _preset_aktion("aendern", a)
+
+
+def agent_preset_loeschen(a):
+    return _preset_aktion("loeschen", a)
+
+
+def agent_spawn_ergebnis(a):
+    """Wie clau --spawn-result --json [--wait]: Auswertung einer Spawn-Sitzung ohne das Protokoll selbst zu lesen."""
+    sitz = str(a.get("sitzung") or "")
+    if not re.fullmatch(r"[0-9A-Za-z_.-]{1,60}", sitz):
+        return {"ok": False, "fehler": "sitzung (id8 oder Name) fehlt oder ist ungültig"}
+    wait = max(0, min(3000, int(a.get("wait_sek") or 0)))
+    cmd = [sys.executable, os.path.join(ROOT, "spawn_auswertung.py"), sitz, "--json"] + (["--wait", str(wait)] if wait else [])
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=wait + 40)
+    try:
+        d = json.loads(p.stdout)
+    except ValueError:
+        return {"ok": False, "fehler": (p.stderr or p.stdout).strip()[:300] or "keine Auswertung"}
+    d["ok"] = True
+    if p.returncode == 3:
+        d["zeitlimit"] = True
+    return d
 
 
 def agent_endpunkte(_a):
@@ -520,6 +570,7 @@ def agent_spawn(a):
         if (pr.get("harness") or "claude") != "claude":
             return {"ok": False, "fehler": f"Preset {pr['name']} nutzt harness={pr.get('harness')}; --spawn startet nur Claude Code"}
         a = dict(a, modell=a.get("modell") or pr.get("modell"), effort=a.get("effort") or pr.get("effort"))
+        a["_preset"] = pr["name"]
         if pr.get("prompt") and auftrag:
             auftrag = str(pr["prompt"]).strip() + "\n\n" + auftrag
     ordner = os.path.abspath(os.path.expanduser(str(a.get("ordner") or os.getcwd())))
@@ -533,6 +584,20 @@ def agent_spawn(a):
         cmd += ["-m", str(a["modell"])]
     if a.get("effort"):
         cmd += ["--effort", str(a["effort"])]
+    if a.get("_preset"):
+        cmd += ["--preset", a["_preset"]]            # Werkzeuge und Sandbox-Grenzen des Presets (Modell/Effort stehen schon oben)
+    tools = a.get("werkzeuge") or a.get("tools")
+    if tools:
+        if not re.fullmatch(r"[A-Za-z0-9_,:.*-]+", str(tools)):
+            return {"ok": False, "fehler": "werkzeuge erwartet Werkzeugnamen mit Komma, z. B. Read,Glob,Grep"}
+        cmd += ["--tools", str(tools)]
+    if a.get("sandbox"):
+        cmd += ["--sandbox"]
+    for k, o in (("max_turns", "--max-turns"), ("sandbox_mem", "--sandbox-mem"), ("sandbox_cpu", "--sandbox-cpu"), ("sandbox_zeit", "--sandbox-zeit")):
+        if a.get(k):
+            if not re.fullmatch(r"[0-9]+[KMGT%]?", str(a[k])):
+                return {"ok": False, "fehler": f"{k}: ungültiger Wert {a[k]!r}"}
+            cmd += [o, str(a[k])]
     cmd += ["-p", auftrag]
     p = subprocess.run(cmd, cwd=ordner, capture_output=True, text=True, timeout=120)
     out = p.stdout
@@ -679,6 +744,8 @@ AGENT_DISPATCH = {
     "send": agent_send, "lesen": agent_lesen, "stop": agent_stop, "update": agent_update,
     "plugins": agent_plugins, "plugin_schalten": agent_plugin_schalten, "plugin_update": agent_plugin_update,
     "plugin_installieren": agent_plugin_installieren, "rechner": agent_rechner, "weiter": agent_weiter,
+    "preset_anlegen": agent_preset_anlegen, "preset_aendern": agent_preset_aendern, "preset_loeschen": agent_preset_loeschen,
+    "spawn_ergebnis": agent_spawn_ergebnis,
 }
 
 def cmd_agent(befehl, args_json):
@@ -827,7 +894,7 @@ def cmd_hint():
         "Reihenfolge: ZUERST die Overlord-Werkzeuge nehmen. Direktes SSH nur, wenn kein Werkzeug passt – dann vorher ankündigen, "
         "nur lesen, und nie Schlüssel oder Zugangsdaten ausgeben.\n"
         "Du bist der Overlord (Server): du steuerst mehrere clau-Systeme auf anderen Rechnern "
-        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, verlauf, verlaeufe, presets, endpunkte, beenden_pid, sitzungen, starten (auch mit preset), "
+        "über die MCP-Werkzeuge (rechner_liste, rechner_unter, rechner_status, panel, verlauf, verlaeufe, presets, preset_anlegen, preset_aendern, preset_loeschen, spawn_ergebnis, endpunkte, beenden_pid, sitzungen, starten (auch mit preset, sandbox, werkzeuge, max_turns), "
         "senden, lesen, stoppen, aktualisieren, plugin_liste, plugin_schalten, plugin_aktualisieren, "
         "plugin_installieren). Verbindung nur per SSH mit Schlüssel; ein Rechnername darf ein Pfad sein "
         "(mitte/ziel), wenn dort wieder ein Overlord läuft.\n"

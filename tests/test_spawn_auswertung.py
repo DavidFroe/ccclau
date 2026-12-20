@@ -53,6 +53,21 @@ class T(unittest.TestCase):
         self.assertEqual(r["kosten_usd"], 1.2346)
         self.assertIn("cost-state", r["kosten_quelle"])
 
+    def test_bilder_und_geschaetzte_denk_tokens(self):
+        import spawn_auswertung as sa
+        with open(self.p, "w") as f:
+            f.write(zeile(type="assistant", message={"id": "a", "usage": {"output_tokens": 3, "output_tokens_details": {"thinking_tokens": 2, "thinking_tokens_estimated": True}},
+                                                     "content": [{"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "/x/bild.PNG"}},
+                                                                 {"type": "tool_use", "id": "r2", "name": "Read", "input": {"file_path": "/x/text.md"}}]}) + "\n")
+            f.write(zeile(type="user", message={"content": [
+                {"type": "tool_result", "tool_use_id": "r1", "content": [{"type": "image", "source": {}}, {"type": "text", "text": "x"}]},
+                {"type": "image", "source": {}}]}) + "\n")
+        r = sa.auswerten(self.p, "owl:1", False, live_preis=False)
+        self.assertEqual(r["bilder"], {"bildbloecke": 2, "bild_reads": 1})
+        self.assertTrue(r["reasoning_geschaetzt"])
+        self.assertEqual(r["tokens"]["reasoning"], 2)
+        self.assertNotIn("hinweis_reasoning", r)
+
     def test_status_abgebrochen_und_laeuft(self):
         import spawn_auswertung as sa
         protokoll(self.p, ende="tool_use")

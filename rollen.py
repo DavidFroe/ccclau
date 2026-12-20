@@ -151,6 +151,10 @@ def setzen(rolle, paare):
 
 
 PRESET_HARNESSE = ("pi", "claude")
+SANDBOX_FELDER = ("sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns")
+SANDBOX_PRUEFUNG = {"sandbox_mem": re.compile(r"^\d+[KMGT]?$"), "sandbox_cpu": re.compile(r"^\d+%$"),
+                    "sandbox_zeit": re.compile(r"^\d+$"), "max_turns": re.compile(r"^\d+$")}
+SANDBOX_HILFE = {"sandbox_mem": "z. B. 2G", "sandbox_cpu": "z. B. 100%", "sandbox_zeit": "Sekunden", "max_turns": "Anzahl Modell-Anfragen"}
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
@@ -180,8 +184,20 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox"):
-            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools oder sandbox sein, nicht %r" % feld)
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "werkzeuge") + SANDBOX_FELDER:
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools, sandbox, sandbox_mem, sandbox_cpu, sandbox_zeit oder max_turns sein, nicht %r" % feld)
+        if feld == "werkzeuge":
+            feld = "tools"
+        if feld in SANDBOX_FELDER:
+            if v and not SANDBOX_PRUEFUNG[feld].match(v):
+                raise ValueError("%s: ungültiger Wert %r (%s)" % (feld, v, SANDBOX_HILFE[feld]))
+            if v:
+                neu[feld] = v
+            else:
+                neu.pop(feld, None)
+            continue
+        if feld == "effort" and v == "xhigh":
+            v = "max"          # xhigh = Alias für max
         if feld == "tools" and v and not re.match(r"^[A-Za-z0-9_,:.*-]+$", v):
             raise ValueError("tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep), nicht %r" % v)
         if feld == "sandbox":
@@ -210,7 +226,7 @@ def preset_setzen(name, paare):
         if feld == "harness" and v not in PRESET_HARNESSE:
             raise ValueError("Harness eines Presets muss %s sein" % " oder ".join(PRESET_HARNESSE))
         if feld == "effort" and v and v not in EFFORTS:
-            raise ValueError("Effort muss einer von %s sein" % ", ".join(EFFORTS))
+            raise ValueError("Effort muss einer von %s sein (xhigh gilt als max), nicht %r" % (", ".join(EFFORTS), v))
         if feld == "nur_lesen":
             if v and v not in ("ja", "nein"):
                 raise ValueError("nur_lesen muss ja oder nein sein, nicht %r" % v)
@@ -513,6 +529,8 @@ def presets_zeigen():
             merkmale.append("Werkzeuge " + x["tools"])
         if x.get("sandbox"):
             merkmale.append("Sandbox")
+            if x.get("max_turns"):
+                merkmale.append("max %s Anfragen" % x["max_turns"])
         zeilen.append("%-14s %-7s %-12s %-7s %s%s" % (
             x["name"], x["harness"], x["modell"], effort, x.get("info", ""),
             "  [%s]" % ", ".join(merkmale) if merkmale else ""))
@@ -586,7 +604,8 @@ def assistent(aktion, a, erzwingen=False):
             out["fehler"] = "Modell %s ist nicht einsatzbereit: %s (erzwingen=ja überschreibt)" % (modell, "; ".join(pr.get("hinweise") or ["unbekannt"]))
             return out
     paare = [("modell", modell), ("harness", harness)]
-    for k_in, k_out in (("effort", "effort"), ("tools", "tools"), ("sandbox", "sandbox"), ("beschreibung", "info"),
+    for k_in, k_out in (("effort", "effort"), ("tools", "tools"), ("werkzeuge", "tools"), ("sandbox_mem", "sandbox_mem"),
+                        ("sandbox_cpu", "sandbox_cpu"), ("sandbox_zeit", "sandbox_zeit"), ("max_turns", "max_turns"), ("sandbox", "sandbox"), ("beschreibung", "info"),
                         ("info", "info"), ("prompt", "prompt"), ("nur_lesen", "nur_lesen"), ("pruefung_befehl", "pruefung")):
         if k_in in a and a[k_in] is not None:
             v = a[k_in]
@@ -630,7 +649,7 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox") if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox") + SANDBOX_FELDER if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
     if argv[0] == "preset-assistent":

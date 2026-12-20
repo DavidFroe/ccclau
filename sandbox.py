@@ -281,6 +281,17 @@ def vorbereiten(ordner, id8, speicher, cpu, zeit, max_turns, erlaubt, benutzer):
     except (OSError, ValueError):
         st = {}
     st["skipDangerousModePermissionPrompt"] = True
+    # Das eigene Sitzungsprotokoll (und die der Sandbox) ist für den Agenten tabu: ein Modell, das sein Protokoll liest, hängt in Schleifen.
+    # Grenze: das sind Regeln von Claude Code für seine Werkzeuge (Read/Grep/Glob/Edit/Write und Bash-Aufrufe mit dem Pfad);
+    # ein Umweg über eine Shell-Programmierung ist damit nicht ausgeschlossen – das Protokoll gehört ja demselben Benutzer.
+    pr = os.path.join(home, ".claude", "projects")
+    perm = st.setdefault("permissions", {})
+    deny = [x for x in perm.get("deny", []) if isinstance(x, str)]
+    for regel in ("Read(%s/**)" % pr, "Edit(%s/**)" % pr, "Write(%s/**)" % pr, "Read(//%s/**)" % pr.lstrip("/"),
+                  "Bash(*.claude/projects*)", "Bash(*sandbox/*/home/.claude*)"):
+        if regel not in deny:
+            deny.append(regel)
+    perm["deny"] = deny
     json.dump(st, open(sj, "w"), indent=1)
     mp, uid, gid = einhaengen(os.path.realpath(ordner), id8, benutzer)
     for r, ds, fs in os.walk(home):               # HOME gehört dem Sandbox-Benutzer

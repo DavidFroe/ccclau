@@ -117,7 +117,10 @@ def zusatz_status(tn, zustand=""):
         if pt and not (wort and not wort.startswith("arbeitet")):      # wartet die Stufe auf Freigabe, ist die Phase der Anfrage unwichtig
             teile.append(pt)
         sl = cf.schleife_info(tn)
-        if sl:
+        stopp = cf.schleife_stopp(tn)
+        if stopp:
+            teile.append("↻ Schleife %d× – %s" % (stopp["n"], "beendet" if stopp.get("aktion") == "beenden" else "angehalten"))
+        elif sl:
             teile.append("↻ Schleife %d×" % sl["n"])
         elif zustand.startswith(("arbeitet", "laeuft", "läuft")):      # "steht" nur bei laufenden Sitzungen, nicht bei fertigen/bereiten
             m = re.search(r"steht seit (\d+) min", cf.still_satz(tn))

@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "fortschritt")
 PROJ = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+SANDBOX = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "sandbox")
 
 def balken(p, breite=8):
     n = max(0, min(breite, round(p * breite / 100)))
@@ -62,6 +63,8 @@ def finde(kennung):
     """id8 oder volle ID → (volle sid, Verlaufsdatei oder '')."""
     k = kennung.replace("clau-", "")
     for pfad in glob.glob(os.path.join(PROJ, "*", k + "*.jsonl")):
+        return os.path.basename(pfad)[:-6], pfad
+    for pfad in glob.glob(os.path.join(SANDBOX, k[:8] + "*", "home", ".claude", "projects", "*", k + "*.jsonl")):   # --sandbox: eigenes HOME
         return os.path.basename(pfad)[:-6], pfad
     for pfad in glob.glob(os.path.join(CACHE, k + "*.json")):
         return os.path.basename(pfad)[:-5], ""
@@ -160,6 +163,15 @@ def baum(namen):
     for n in namen:                       # Reste einer Schleife (A→B→A) nicht verlieren
         tief(n, 0)
     return aus
+
+def schleife_stopp(tn):
+    """Markierung des Spawn-Wächters: {"n","aktion",…}, wenn die Sitzung wegen einer Schleife angehalten wurde."""
+    try:
+        import spawn_waechter
+        return spawn_waechter.marke_lesen(tn)
+    except Exception:
+        return None
+
 
 def schleife_info(tn):
     """{"n","name","beispiel"} wenn die Sitzung gerade in einer Schleife steckt (ab Panel-Schwelle), sonst None."""

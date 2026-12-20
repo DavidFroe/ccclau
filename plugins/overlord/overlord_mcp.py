@@ -33,11 +33,37 @@ TOOLS = [
     ("verlaeufe", "Gespeicherte Claude-Code-Sitzungen eines Rechners je Projekt (jüngste zuerst; sagt, wie viele weggelassen sind). Nur lesend.",
      {"name": STR, "anzahl": INT}, ["name"]),
     ("presets", "Subagenten-Presets eines Rechners (Name, Harness, Modell, Effort). Nur lesend.", {"name": STR}, ["name"]),
+    ("preset_anlegen", "Subagenten-Preset auf einem Rechner anlegen (auch name='mitte/ziel'). Das Modell wird live gegen QuiteQue geprüft: "
+     "unbekannte oder ausgefallene Modelle werden mit Begründung abgelehnt (erzwingen=true trägt sie trotzdem ein). effort: low|medium|high|max "
+     "(xhigh gilt als max). werkzeuge = Whitelist der Built-in-Werkzeuge, z. B. Read,Write,Edit,Glob,Grep. Mit sandbox=true läuft der Subagent in der Sandbox; "
+     "sandbox_mem (z. B. 2G), sandbox_cpu (z. B. 100%), sandbox_zeit (Sekunden), max_turns begrenzen ihn. 'starten' mit preset nimmt alles daraus.",
+     {"name": STR, "preset": STR, "harness": {"type": "string", "enum": ["claude", "pi"]}, "modell": STR,
+      "effort": {"type": "string", "enum": ["low", "medium", "high", "max", "xhigh"]}, "werkzeuge": STR, "sandbox": {"type": "boolean"},
+      "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "max_turns": INT, "beschreibung": STR, "erzwingen": {"type": "boolean"}},
+     ["name", "preset", "modell"]),
+    ("preset_aendern", "Felder eines Presets ändern (nur die übergebenen; Felder wie bei preset_anlegen). ZERSTÖREND (überschreibt) – vorher vom Menschen "
+     "bestätigen lassen und dann bestaetigt=true setzen; ohne wird abgelehnt. Ein neues Modell wird wieder live geprüft.",
+     {"name": STR, "preset": STR, "harness": {"type": "string", "enum": ["claude", "pi"]}, "modell": STR,
+      "effort": {"type": "string", "enum": ["low", "medium", "high", "max", "xhigh"]}, "werkzeuge": STR, "sandbox": {"type": "boolean"},
+      "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "max_turns": INT, "beschreibung": STR, "erzwingen": {"type": "boolean"},
+      "bestaetigt": {"type": "boolean", "description": "true NUR nach ausdrücklicher Bestätigung des Menschen"}},
+     ["name", "preset", "bestaetigt"]),
+    ("preset_loeschen", "Preset löschen. ZERSTÖREND – vorher vom Menschen bestätigen lassen, dann bestaetigt=true.",
+     {"name": STR, "preset": STR, "bestaetigt": {"type": "boolean", "description": "true NUR nach ausdrücklicher Bestätigung des Menschen"}},
+     ["name", "preset", "bestaetigt"]),
+    ("spawn_ergebnis", "Auswertung einer Spawn-Sitzung als JSON (wie clau --spawn-result --json --wait): Status, Tokens (input, Cache, Reasoning, output), "
+     "Toolaufrufe, Fehler, Dauer, Kosten, Bild-Zahlen, angefordertes/antwortendes Modell, Ergebnisdateien. wait_sek wartet bis zum Ende "
+     "(höchstens 3000), statt dass der Master pollt oder das Sitzungsprotokoll liest.",
+     {"name": STR, "sitzung": STR, "wait_sek": INT}, ["name", "sitzung"]),
     ("endpunkte", "Endpunkte/Anbieter eines Rechners und ob sie eingerichtet sind (nie Schlüssel). Nur lesend.", {"name": STR}, ["name"]),
     ("beenden_pid", "Einen clau-Lauf OHNE tmux beenden (nur PIDs aus 'panel'; SIGTERM, hart=true erzwingt). ZERSTÖREND — vorher vom Menschen bestätigen; ungespeicherte Arbeit der Sitzung kann verloren gehen.",
      {"name": STR, "pid": INT, "hart": STR}, ["name", "pid"]),
     ("starten", "Neuen clau-Auftrag auf einem Rechner starten (tmux-Subagent). Gibt Session-ID zurück.",
-     {"name": STR, "auftrag": STR, "modell": STR, "effort": STR, "ordner": STR, "preset": STR}, ["name", "auftrag"]),
+     {"name": STR, "auftrag": STR, "modell": STR, "effort": {"type": "string", "enum": ["low", "medium", "high", "max", "xhigh"]},
+      "ordner": STR, "preset": STR, "sandbox": {"type": "boolean", "description": "in der Sandbox starten (eigener Benutzer, nur ordner beschreibbar, Netz nur QuiteQue)"},
+      "werkzeuge": {"type": "string", "description": "nur diese Built-in-Werkzeuge, z. B. Read,Write,Edit,Glob,Grep"},
+      "max_turns": INT, "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "sitzungsname": {"type": "string", "description": "Name der neuen Sitzung (sonst Ordnername)"}},
+     ["name", "auftrag"]),
     ("senden", "Text an eine laufende Sitzung auf einem Rechner senden.",
      {"name": STR, "sitzung": STR, "text": STR}, ["name", "sitzung", "text"]),
     ("lesen", "Letzte Zeilen einer Sitzung auf einem Rechner lesen.",
@@ -59,12 +85,12 @@ TOOLS = [
 if os.environ.get("CLAU_LEUCHTFEUER_ALT") != "1":     # erste Fassung (Leuchtfeuer/Einmal-Passwort) vorerst aus
     TOOLS = [t for t in TOOLS if t[0] not in ("rechner_suchen", "rechner_koppeln")]
 
-ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "verlauf": 20, "verlaeufe": 20, "presets": 15, "endpunkte": 25, "beenden": 15, "spawn": 150, "send": 20, "lesen": 15, "stop": 30, "update": 150,
+ZEITLIMITE = {"status": 10, "sessions": 10, "panel": 25, "verlauf": 20, "verlaeufe": 20, "presets": 15, "endpunkte": 25, "beenden": 15, "spawn": 150, "preset_anlegen": 60, "preset_aendern": 60, "preset_loeschen": 30, "spawn_ergebnis": 40, "send": 20, "lesen": 15, "stop": 30, "update": 150,
              "rechner": 15, "weiter": 30, "plugins": 20, "plugin_schalten": 20, "plugin_update": 200, "plugin_installieren": 320}
 
 
-def _ein(name, befehl, args):
-    ok, obj = overlord.run_remote(name, befehl, args, timeout=ZEITLIMITE.get(befehl, 20))
+def _ein(name, befehl, args, timeout=None):
+    ok, obj = overlord.run_remote(name, befehl, args, timeout=timeout or ZEITLIMITE.get(befehl, 20))
     return json.dumps(obj, ensure_ascii=False, indent=1), (not ok) or (not obj.get("ok", True))
 
 
@@ -97,8 +123,18 @@ def run(name, a):
             return _ein(a["name"], "panel", {})
         return json.dumps(overlord.panel_parallel(timeout=20), ensure_ascii=False, indent=1), False
     if name == "starten":
-        args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "name", "preset") if a.get(k)}
+        args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "preset", "sandbox", "werkzeuge", "max_turns",
+                                  "sandbox_mem", "sandbox_cpu", "sandbox_zeit") if a.get(k)}
+        if a.get("sitzungsname"):
+            args["name"] = a["sitzungsname"]       # "name" ist hier der Rechner; der Sitzungsname hat ein eigenes Feld
         return _ein(a["name"], "spawn", args)
+    if name in ("preset_anlegen", "preset_aendern", "preset_loeschen"):
+        args = {k: v for k, v in a.items() if k not in ("name", "preset") and v not in (None, "")}
+        args["name"] = a["preset"]                 # auf dem Zielrechner heißt das Preset "name"
+        return _ein(a["name"], name, args)
+    if name == "spawn_ergebnis":
+        w = int(a.get("wait_sek") or 0)
+        return _ein(a["name"], "spawn_ergebnis", {"sitzung": a["sitzung"], "wait_sek": w}, timeout=ZEITLIMITE["spawn_ergebnis"] + w)
     if name == "senden":
         return _ein(a["name"], "send", {"sitzung": a["sitzung"], "text": a["text"]})
     if name == "lesen":

@@ -33,6 +33,21 @@ class NichtGefunden(Exception):
     pass
 
 
+BILD_ENDUNG = re.compile(r"\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$", re.I)
+
+
+def _bilder_zaehlen(inhalt):
+    """Bildblöcke (type image) in Nachrichten und in Werkzeugergebnissen, auch verschachtelt."""
+    n = 0
+    for b in inhalt or []:
+        if isinstance(b, dict):
+            if b.get("type") == "image":
+                n += 1
+            elif isinstance(b.get("content"), list):
+                n += _bilder_zaehlen(b["content"])
+    return n
+
+
 def _tmux_laeuft(tn):
     try:
         return subprocess.run(["tmux", "has-session", "-t", "=" + tn], capture_output=True, timeout=5,
@@ -163,6 +178,7 @@ def auswerten(pfad, modell="", laeuft=False, live_preis=True):
     usage, uses, errs, ts = {}, {}, set(), []
     version, cost_state, skills = "", None, []
     verfuegbar, dateien, letzter_stop = [], [], None
+    bildbloecke, bild_reads, denk_geschaetzt = 0, 0, None
     for z in open(pfad, encoding="utf-8", errors="replace"):
         try:
             o = json.loads(z)
@@ -175,17 +191,23 @@ def auswerten(pfad, modell="", laeuft=False, live_preis=True):
         if t == "assistant" and isinstance(m, dict):
             if m.get("usage"):
                 usage[m.get("id") or o.get("uuid")] = m["usage"]       # je message.id die letzte Zeile
+                g = (m["usage"].get("output_tokens_details") or {}).get("thinking_tokens_estimated")
+                if g is not None:
+                    denk_geschaetzt = (denk_geschaetzt or False) or bool(g)
             if m.get("stop_reason"):
                 letzter_stop = m["stop_reason"]
             for b in m.get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     uses[b.get("id") or "%d" % len(uses)] = b.get("name", "?")
                     ein = b.get("input") or {}
+                    if b.get("name") == "Read" and isinstance(ein, dict) and BILD_ENDUNG.search(str(ein.get("file_path") or "")):
+                        bild_reads += 1
                     if b.get("name") in SCHREIB_WERKZEUGE and isinstance(ein, dict):
                         d = ein.get("file_path") or ein.get("notebook_path")
                         if d and d not in dateien:
                             dateien.append(d)
         elif t == "user" and isinstance(m, dict) and isinstance(m.get("content"), list):
+            bildbloecke += _bilder_zaehlen(m["content"])
             for b in m["content"]:
                 if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"):
                     errs.add(b.get("tool_use_id"))
@@ -227,8 +249,11 @@ def auswerten(pfad, modell="", laeuft=False, live_preis=True):
         "harness": "claude-code", "harness_version": version or None,
         "tools_verfuegbar": sorted(verfuegbar), "skills": skills,
         "ergebnisdateien": dateien,
+        "bilder": {"bildbloecke": bildbloecke, "bild_reads": bild_reads},
         "modell": modell or None,
     }
+    if denk_geschaetzt is not None:
+        r["reasoning_geschaetzt"] = denk_geschaetzt
     if r["tokens"]["reasoning"] == 0 and modell.startswith("owl:"):
         r["hinweis_reasoning"] = "0 = von der Middleware nicht gemeldet (output_tokens_details.thinking_tokens), nicht unbedingt „kein Denken“"
     preis = preis_fuer(modell, live_preis)
@@ -289,6 +314,7 @@ def text(r):
              t["input"], t["cache_gelesen"], t["cache_geschrieben"], t["reasoning"], t["output"]),
          "Werkzeuge %d Aufrufe, %d Fehler: %s" % (r["toolaufrufe"], r["fehler"],
                                                 ", ".join("%s×%d" % kv for kv in r["toolaufrufe_je_tool"].items()) or "-"),
+         "Bilder    %d Bildblöcke, %d Bild-Reads" % (r["bilder"]["bildbloecke"], r["bilder"]["bild_reads"]),
          "Kosten    %s  (%s)" % ("-" if r["kosten_usd"] is None else "$%.4f" % r["kosten_usd"], r["kosten_quelle"])]
     if r.get("ergebnisdateien"):
         z.append("Dateien   " + ", ".join(r["ergebnisdateien"][:12]))

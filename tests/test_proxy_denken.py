@@ -22,6 +22,13 @@ class T(unittest.TestCase):
         b = op.oai_resp_to_ant(self.antwort({"prompt_tokens": 5, "completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 3}}), "m")
         self.assertEqual(b["usage"]["output_tokens_details"]["thinking_tokens"], 3)
 
+    def test_estimated_flag_wird_mitgegeben(self):
+        a = op.oai_resp_to_ant(self.antwort({"prompt_tokens": 5, "completion_tokens": 9,
+                                             "completion_tokens_details": {"reasoning_tokens": 6, "reasoning_tokens_estimated": True}}), "m")
+        self.assertEqual(a["usage"]["output_tokens_details"], {"thinking_tokens": 6, "thinking_tokens_estimated": True})
+        b = op.oai_resp_to_ant(self.antwort({"prompt_tokens": 5, "completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 6}}), "m")
+        self.assertNotIn("thinking_tokens_estimated", b["usage"]["output_tokens_details"])
+
     def test_ohne_meldung_kein_feld(self):
         a = op.oai_resp_to_ant(self.antwort({"prompt_tokens": 5, "completion_tokens": 9}), "m")
         self.assertNotIn("output_tokens_details", a["usage"])

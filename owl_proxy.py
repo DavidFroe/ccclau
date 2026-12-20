@@ -138,9 +138,28 @@ def _served_notieren(angefordert, resp):
         pass
 
 
-def _thinking_details(n):
-    """usage.output_tokens_details.thinking_tokens in der Form, die Claude Code (und clau --spawn-result) liest."""
-    return {"output_tokens_details": {"thinking_tokens": int(n)}} if n is not None else {}
+def _reasoning_geschaetzt(usage):
+    """True/False, wenn QuiteQue die Denk-Tokens als geschätzt (estimated) kennzeichnet; None = kein Flag gemeldet."""
+    if not isinstance(usage, dict):
+        return None
+    for quelle in (usage, usage.get("completion_tokens_details") or {}):
+        if not isinstance(quelle, dict):
+            continue
+        for k, v in quelle.items():
+            if "estimated" in k.lower() and isinstance(v, (bool, int)):
+                return bool(v)
+    return None
+
+
+def _thinking_details(n, geschaetzt=None):
+    """usage.output_tokens_details.thinking_tokens in der Form, die Claude Code (und clau --spawn-result) liest;
+    thinking_tokens_estimated gibt das Flag von QuiteQue weiter (nur wenn es eines gemeldet hat)."""
+    if n is None:
+        return {}
+    d = {"thinking_tokens": int(n)}
+    if geschaetzt is not None:
+        d["thinking_tokens_estimated"] = bool(geschaetzt)
+    return {"output_tokens_details": d}
 # Der Client (claude CLI) hat die Verbindung gekappt: geschlossen (BrokenPipe) oder zurückgesetzt (Reset), z.B. bei Esc
 CLIENT_WEG = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 _STATUS_LOCK = threading.Lock()
@@ -558,7 +577,7 @@ def oai_resp_to_ant(oai_resp, model_name, est_input_tokens=0, skala=1.0):
             "input_tokens": int((usage.get("prompt_tokens") or est_input_tokens) * skala),
             "output_tokens": usage.get("completion_tokens", 0),
             **({"reasoning_tokens": _reasoning_tokens(usage)} if _reasoning_tokens(usage) is not None else {}),
-            **_thinking_details(_reasoning_tokens(usage)),
+            **_thinking_details(_reasoning_tokens(usage), _reasoning_geschaetzt(usage)),
             **({"cached_tokens": int(_cached_tokens(usage) * skala)} if _cached_tokens(usage) is not None else {}),
         }
     }
@@ -622,6 +641,7 @@ class StreamTranslator:
         self.output_tokens = 0
         self.usage_seen = False
         self.reasoning_tokens = None   # Denk-Tokens laut Backend (None = nicht gemeldet)
+        self.reasoning_geschaetzt = None   # Flag "estimated" von QuiteQue (None = keins gemeldet)
         self.cached_tokens = None
         self.text_closed = False
         self.tools_closed = False
@@ -675,6 +695,7 @@ class StreamTranslator:
             # Echte prompt_tokens ersetzen die Schätzung, sobald sie da sind.
             self.input_tokens = data["usage"].get("prompt_tokens") or self.input_tokens
             self.usage_seen = True
+            self.reasoning_geschaetzt = _reasoning_geschaetzt(data["usage"])
             _r = _reasoning_tokens(data["usage"])
             if _r is not None:
                 self.reasoning_tokens = _r
@@ -888,7 +909,7 @@ class StreamTranslator:
             "usage": {"input_tokens": int(self.input_tokens * self.skala),
                       "output_tokens": self.output_tokens,
                       **({"reasoning_tokens": self.reasoning_tokens} if self.reasoning_tokens is not None else {}),
-                      **_thinking_details(self.reasoning_tokens),
+                      **_thinking_details(self.reasoning_tokens, self.reasoning_geschaetzt),
                       **({"cached_tokens": int(self.cached_tokens * self.skala)} if isinstance(self.cached_tokens, (int, float)) else {})}
         }))
         out.append(self._evt("message_stop", {"type": "message_stop"}))

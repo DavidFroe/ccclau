@@ -36,3 +36,9 @@ Toolaufrufe je Werkzeug, Fehler, Dauer, Harness + Version, verfügbare Werkzeuge
 angefordertes und tatsächlich antwortendes Modell (`X-Served-Model`), Triage ja/nein (`X-Triage`), `engine`. Der Proxy schreibt dafür je Antwort eine Zeile nach
 `~/.local/share/clau/usage/<sid>.served.jsonl`. `--wait` Ausgang: 0 fertig, 1 abgebrochen, 3 Zeitlimit. Der Proxy reicht Denk-Tokens als
 `usage.output_tokens_details.thinking_tokens` weiter, sobald QuiteQue sie liefert; bis dahin steht 0 mit Hinweis.
+
+## Presets per Overlord-MCP, Spawn-Wächter
+Overlord-Werkzeuge `preset_anlegen`, `preset_aendern`, `preset_loeschen` (Ändern/Löschen nur mit `bestaetigt=true`, auch über die Kaskade), `spawn_ergebnis`;
+`starten` reicht `preset`, `sandbox`, `effort`, `werkzeuge`, `max_turns`, `sandbox_mem/cpu/zeit` durch. `effort=xhigh` gilt als `max`.
+Mit `--tools` ohne Bash/TodoWrite oder in der Sandbox bekommt der Subagent keinen Fortschrittsauftrag. `spawn_waechter.py` pausiert eine Sitzung nach
+`CLAU_SCHLEIFE_STOPP` (Standard 15, 0 = aus) gleichen Aufrufen in Folge (`CLAU_SCHLEIFE_AKTION=beenden` beendet sie); das Panel zeigt „Schleife N× – angehalten“.
