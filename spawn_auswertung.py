@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Auswertung einer clau-Subagenten-Sitzung (clau --spawn) aus ihrem Claude-Code-Protokoll.
 
-  spawn_auswertung.py <id8|Name> [--json] [--wait [SEKUNDEN]] [--modell M] [--pfad DATEI.jsonl]
+  spawn_auswertung.py <id8|Name> [--json] [--wait [SEKUNDEN]] [--modell M] [--pfad DATEI.jsonl] [--bilder ORDNER]
+
+--bilder ORDNER legt alle Bilder aus dem Protokoll (Screenshots, gelesene Bilder) dort als Dateien ab (001.png, 002.png, …).
 
 Liefert: Status (läuft/fertig/abgebrochen), Tokens (input, Cache gelesen/geschrieben, Reasoning, Ausgabe),
 Toolaufrufe je Werkzeug, Fehler, Dauer, Harness + Version, verfügbare Werkzeuge, Skills, geschätzte Kosten
@@ -46,6 +48,47 @@ def _bilder_zaehlen(inhalt):
             elif isinstance(b.get("content"), list):
                 n += _bilder_zaehlen(b["content"])
     return n
+
+
+def bilder_ablegen(pfad, ziel):
+    """Alle Bildblöcke des Protokolls als Dateien in ziel; Rückgabe: Liste der Dateinamen (Reihenfolge wie im Protokoll)."""
+    import base64
+    os.makedirs(ziel, exist_ok=True)
+    gesehen, namen = set(), []
+
+    def suche(inhalt):
+        for b in inhalt or []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "image":
+                q = b.get("source") if isinstance(b.get("source"), dict) else b
+                daten, typ = q.get("data"), q.get("media_type") or q.get("mimeType") or "image/png"
+                if isinstance(daten, str) and daten:
+                    yield daten, typ
+            elif isinstance(b.get("content"), list):
+                yield from suche(b["content"])
+    for z in open(pfad, encoding="utf-8", errors="replace"):
+        try:
+            o = json.loads(z)
+        except ValueError:
+            continue
+        m = o.get("message")
+        if o.get("type") != "user" or not isinstance(m, dict) or not isinstance(m.get("content"), list):
+            continue
+        for daten, typ in suche(m["content"]):
+            h = hash(daten)
+            if h in gesehen:
+                continue
+            gesehen.add(h)
+            ende = {"image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}.get(typ, "png")
+            name = "%03d.%s" % (len(namen) + 1, ende)
+            try:
+                with open(os.path.join(ziel, name), "wb") as f:
+                    f.write(base64.b64decode(daten))
+            except ValueError:
+                continue
+            namen.append(name)
+    return namen
 
 
 def _tmux_laeuft(tn):
@@ -197,7 +240,7 @@ def auswerten(pfad, modell="", laeuft=False, live_preis=True):
     usage, uses, errs, ts = {}, {}, set(), []
     version, cost_state, skills = "", None, []
     verfuegbar, dateien, letzter_stop = [], [], None
-    bildbloecke, bild_reads, denk_geschaetzt = 0, 0, None
+    bildbloecke, bild_reads, denk_geschaetzt, screenshots = 0, 0, None, 0
     for z in open(pfad, encoding="utf-8", errors="replace"):
         try:
             o = json.loads(z)
@@ -218,6 +261,8 @@ def auswerten(pfad, modell="", laeuft=False, live_preis=True):
             for b in m.get("content") or []:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     uses[b.get("id") or "%d" % len(uses)] = b.get("name", "?")
+                    if b.get("name") == "mcp__screenshot__screenshot":
+                        screenshots += 1
                     ein = b.get("input") or {}
                     if b.get("name") == "Read" and isinstance(ein, dict) and BILD_ENDUNG.search(str(ein.get("file_path") or "")):
                         bild_reads += 1
@@ -268,7 +313,7 @@ def auswerten(pfad, modell="", laeuft=False, live_preis=True):
         "harness": "claude-code", "harness_version": version or None,
         "tools_verfuegbar": sorted(verfuegbar), "skills": skills,
         "ergebnisdateien": dateien,
-        "bilder": {"bildbloecke": bildbloecke, "bild_reads": bild_reads},
+        "bilder": {"bildbloecke": bildbloecke, "bild_reads": bild_reads, "screenshots": screenshots},
         "modell": modell or None,
     }
     if denk_geschaetzt is not None:
@@ -341,7 +386,7 @@ def text(r):
              t["input"], t["cache_gelesen"], t["cache_geschrieben"], t["reasoning"], t["output"]),
          "Werkzeuge %d Aufrufe, %d Fehler: %s" % (r["toolaufrufe"], r["fehler"],
                                                 ", ".join("%s×%d" % kv for kv in r["toolaufrufe_je_tool"].items()) or "-"),
-         "Bilder    %d Bildblöcke, %d Bild-Reads" % (r["bilder"]["bildbloecke"], r["bilder"]["bild_reads"]),
+         "Bilder    %d Bildblöcke, %d Bild-Reads, %d Screenshots" % (r["bilder"]["bildbloecke"], r["bilder"]["bild_reads"], r["bilder"].get("screenshots", 0)),
          "Kosten    %s  (%s)" % ("-" if r["kosten_usd"] is None else "$%.4f" % r["kosten_usd"], r["kosten_quelle"])]
     if r.get("ergebnisdateien"):
         z.append("Dateien   " + ", ".join(r["ergebnisdateien"][:12]))
@@ -351,6 +396,8 @@ def text(r):
             r["triage"] or "-", r.get("engine") or "-", "  ⚠ anderes Modell" if r.get("abweichung") else ""))
         if r.get("hinweis_bedient"):
             z.append("Hinweis   " + r["hinweis_bedient"])
+    if r.get("bilder_dateien") is not None:
+        z.append("Bilddateien %d abgelegt" % len(r["bilder_dateien"]))
     if r.get("budget"):
         b = r["budget"]
         z.append("Budget    %s – %s%s%s" % (b.get("zustand"), ("%d von %d Tokens" % (b["tokens"], b["limit_tokens"])) if b.get("limit_tokens") else "%d Tokens" % b["tokens"],
@@ -362,7 +409,7 @@ def text(r):
 
 
 def main(argv):
-    js, wait, modell, pfad, wer = False, None, "", "", ""
+    js, wait, modell, pfad, wer, bilder = False, None, "", "", "", ""
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -376,6 +423,9 @@ def main(argv):
         elif a == "--modell" and i + 1 < len(argv):
             i += 1
             modell = argv[i]
+        elif a == "--bilder" and i + 1 < len(argv):
+            i += 1
+            bilder = argv[i]
         elif a == "--pfad" and i + 1 < len(argv):
             i += 1
             pfad = argv[i]
@@ -398,6 +448,10 @@ def main(argv):
         return 1
     if zeitlimit:
         r["zeitlimit"] = True
+    if bilder:
+        p = pfad or r.get("protokoll")
+        r["bilder_dateien"] = [os.path.join(bilder, n) for n in bilder_ablegen(p, bilder)] if p else []
+        r["bilder"]["abgelegt"] = len(r["bilder_dateien"])
     print(json.dumps(r, ensure_ascii=False, indent=1) if js else text(r))
     if zeitlimit:
         return 3

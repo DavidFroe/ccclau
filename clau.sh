@@ -2091,6 +2091,8 @@ _sparsam_claude_args() {
   echo "$f"
 }
 
+_screenshot_server_json() { [[ -z "${_SHOT_URL_INNER:-}" ]] || python3 -c 'import json,sys; print(json.dumps({"type":"http","url":sys.argv[1]}))' "$_SHOT_URL_INNER"; }
+
 _spawn_server_json() {
   local sp=""
   if [[ "${CLAU_SPAWN_MCP:-0}" == "1" && -f "$SPAWN_MCP_SCRIPT" ]]; then
@@ -2127,6 +2129,7 @@ _owl_mcp_config() {
   local a2a; a2a="$(_a2a_server_json)"
   local spars; spars="$(_sparsam_server_json)"
   local stuf; stuf="$(_stufen_server_json)"
+  local shotj; shotj="$(_screenshot_server_json)"
   local ov=""
   python3 -c '
 import json, sys
@@ -2141,7 +2144,8 @@ if sys.argv[6]: srv["overlord"] = json.loads(sys.argv[6])
 if sys.argv[7]: srv["a2a"] = json.loads(sys.argv[7])
 if sys.argv[8]: srv["sparsam"] = json.loads(sys.argv[8])
 if sys.argv[9]: srv["stufen"] = json.loads(sys.argv[9])
-print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a" "$spars" "$stuf"
+if sys.argv[10]: srv["screenshot"] = json.loads(sys.argv[10])
+print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a" "$spars" "$stuf" "$shotj"
 }
 
 _owl_mcp_config_base() {
@@ -4589,9 +4593,11 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
   clau --spawn … --preset NAME    Modell/Effort/Werkzeuge/Sandbox aus dem Preset (clau --rollen preset-assistent …)
+  clau --spawn … --screenshot [--screenshot-max N]       Werkzeug screenshot (HTML aus dem Arbeitsordner rendern, Bild zurück); Standard 10 Aufrufe
   clau --spawn … --budget-usd 5 --budget-tokens 200000   Verbrauchsgrenze (QuiteQue sperrt mit 403 budget_exceeded; nur owl-Modelle)
   clau --spawn-budget <id8|Name> [--usd 5] [--tokens N]  Budget ansehen bzw. nach dem Stopp neu geben (frische Budget-ID) und „weiter“ schicken
   clau --spawn-result <id8|Name> [--json] [--wait [Sek]]   Auswertung: Status, Tokens, Werkzeuge, Fehler, Dauer, Kosten, Dateien
+  clau --spawn-result <id8|Name> --bilder DIR               alle Bilder (Screenshots) aus dem Protokoll als Dateien ablegen
   clau --modelle [--json] [--filter lokal|gratis|online|text|vision|tools] [--anbieter N] [--auch-offline] [--id ID]
                                   alle Modelle live von QuiteQue (Cache nur als Rückfall)
   clau --anbieter-status [--json] Zustand je Anbieter und Endpunkt, live (mit Triage-Zählern aus QuiteQue /status)
@@ -6293,8 +6299,8 @@ _anthropic_key_env() {
 # hängt sie in _owl_mcp_config ein. Gibt "--mcp-config<NL>JSON" aus oder nichts.
 _plugin_mcp_args() {
   local pl sp a2a spars stuf; stuf="$(_stufen_server_json 2>/dev/null)"; pl="$(_plugins_alle_json 2>/dev/null)"; sp="$(_spawn_server_json 2>/dev/null)"; a2a="$(_a2a_server_json 2>/dev/null)"
-  spars="$(_sparsam_server_json 2>/dev/null)"
-  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" || -n "$spars" || -n "$stuf" ]] || return 0
+  spars="$(_sparsam_server_json 2>/dev/null)"; local shotj; shotj="$(_screenshot_server_json 2>/dev/null)"
+  [[ ( -n "$pl" && "$pl" != "{}" ) || -n "$sp" || -n "$a2a" || -n "$spars" || -n "$stuf" || -n "$shotj" ]] || return 0
   echo "--mcp-config"
   python3 -c '
 import json, sys
@@ -6303,7 +6309,8 @@ if sys.argv[2]: srv["spawn"] = json.loads(sys.argv[2])     # Subagenten-Presets 
 if sys.argv[3]: srv["a2a"] = json.loads(sys.argv[3])       # Aufgaben zwischen Master und Subagenten (A2A)
 if sys.argv[4]: srv["sparsam"] = json.loads(sys.argv[4])   # sparsame Werkzeuge für kleine Kontexte (CLAU_SPARSAM=1)
 if sys.argv[5]: srv["stufen"] = json.loads(sys.argv[5])    # stufe_fertig (nur Stufenarbeit)
-print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a" "$spars" "$stuf"
+if sys.argv[6]: srv["screenshot"] = json.loads(sys.argv[6])   # Screenshot-Werkzeug des Spawns (--screenshot)
+print(json.dumps({"mcpServers": srv}))' "${pl:-{\}}" "$sp" "$a2a" "$spars" "$stuf" "$shotj"
 }
 
 # Argumentliste $@ um die Plugin-MCPs ergänzen. Ans ENDE gehängt: die variadische Option
@@ -7929,6 +7936,7 @@ _tmux_wrap() {
     [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
     [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
+    [[ -z "${_SHOT_URL:-}" ]] || printf 'export CLAU_TMUX_SHOT_URL=%q\n' "$_SHOT_URL"
     if [[ -n "${_BUDGET_TOKENS:-}${_BUDGET_USD:-}" ]]; then      # Verbrauchsgrenze: QuiteQue setzt sie durch (X-Budget-*-Header über den Proxy)
       printf 'export CLAU_TMUX_BUDGET_TOKENS=%q CLAU_TMUX_BUDGET_USD=%q CLAU_TMUX_BUDGET_ID=%q\n' "${_BUDGET_TOKENS:-}" "${_BUDGET_USD:-}" "clau-${sid:0:8}"
     fi
@@ -7982,12 +7990,14 @@ TMUXLOOP
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
   local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
-  local budget_t="" budget_u=""
+  local budget_t="" budget_u="" shot=0 shot_max=""
   local sandbox=0 preset="" sb_mem="" sb_cpu="" sb_zeit="" sb_turns="" sb_erlaubt="" sb_user=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --budget-tokens) budget_t="${2:-}"; shift 2 ;;
       --budget-usd) budget_u="${2:-}"; shift 2 ;;
+      --screenshot) shot=1; shift ;;
+      --screenshot-max) shot=1; shot_max="${2:-}"; shift 2 ;;
       --sandbox) sandbox=1; shift ;;
       --sandbox-mem) sb_mem="${2:-}"; shift 2 ;;
       --sandbox-cpu) sb_cpu="${2:-}"; shift 2 ;;
@@ -8018,11 +8028,11 @@ _spawn_cmd() {
   if [[ -n "$preset" ]]; then              # Preset: Modell/Effort/Werkzeuge/Sandbox als Vorgabe (ausdrücklich Gesetztes geht vor)
     local _pj; _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
     [[ -n "$_pj" && "$_pj" != "{}" ]] || { echo "--spawn: kein Preset '$preset' (clau --rollen presets)" >&2; return 1; }
-    local _pm _pe _pt _ps _pmem _pcpu _pzeit _pturns _pbt _pbu
-    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; IFS= read -r _pmem; IFS= read -r _pcpu; IFS= read -r _pzeit; IFS= read -r _pturns; IFS= read -r _pbt; IFS= read -r _pbu; } < <(python3 -c '
+    local _pm _pe _pt _ps _pmem _pcpu _pzeit _pturns _pbt _pbu _psh _pshm
+    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; IFS= read -r _pmem; IFS= read -r _pcpu; IFS= read -r _pzeit; IFS= read -r _pturns; IFS= read -r _pbt; IFS= read -r _pbu; IFS= read -r _psh; IFS= read -r _pshm; } < <(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_tokens", "budget_usd"):
+for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_tokens", "budget_usd", "screenshot", "screenshot_max"):
     print(d.get(k, ""))' "$_pj")
     [[ -n "$model" || -z "$_pm" ]] || model="$_pm"
     [[ -n "$effort" || -z "$_pe" ]] || effort="$_pe"
@@ -8031,6 +8041,7 @@ for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", 
     [[ -n "$sb_mem" || -z "$_pmem" ]] || sb_mem="$_pmem"; [[ -n "$sb_cpu" || -z "$_pcpu" ]] || sb_cpu="$_pcpu"
     [[ -n "$sb_zeit" || -z "$_pzeit" ]] || sb_zeit="$_pzeit"; [[ -n "$sb_turns" || -z "$_pturns" ]] || sb_turns="$_pturns"
     [[ -n "$budget_t" || -z "$_pbt" ]] || budget_t="$_pbt"; [[ -n "$budget_u" || -z "$_pbu" ]] || budget_u="$_pbu"
+    [[ "$_psh" != "ja" ]] || shot=1; [[ -n "$shot_max" || -z "$_pshm" ]] || shot_max="$_pshm"
   fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
@@ -8046,6 +8057,7 @@ for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", 
   [[ "$tools" =~ ^[A-Za-z0-9_,:.*-]*$ ]] || { echo "--spawn: --tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep)" >&2; return 1; }
   [[ -d "$dir" ]] || { echo "--spawn: Ordner fehlt: $dir" >&2; return 1; }
   dir="$(cd "$dir" && pwd)"
+  [[ -z "$shot_max" || "$shot_max" =~ ^[0-9]+$ ]] || { echo "--spawn: --screenshot-max erwartet eine ganze Zahl" >&2; return 1; }
   [[ -z "$budget_t" || "$budget_t" =~ ^[0-9]+$ ]] || { echo "--spawn: --budget-tokens erwartet eine ganze Zahl" >&2; return 1; }
   [[ -z "$budget_u" || "$budget_u" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "--spawn: --budget-usd erwartet eine Zahl (z. B. 5 oder 2.5)" >&2; return 1; }
   [[ "$effort" != "xhigh" ]] || effort="max"      # xhigh gilt als Alias für max
@@ -8156,6 +8168,19 @@ PY
   cd "$dir" || return 1
   local sid; sid="$(cat /proc/sys/kernel/random/uuid 2>/dev/null || python3 -c 'import uuid;print(uuid.uuid4())')"
   [[ -z "$effort" ]] || EFFORT_LEVEL="$effort"
+  # Screenshot-Werkzeug (--screenshot): läuft hier auf dem Rechner, nicht in der Sandbox; der Subagent erreicht es per MCP über 127.0.0.1
+  _SHOT_URL=""
+  if [[ "$shot" == "1" ]]; then
+    local _vm="$model"; [[ "$_vm" =~ ^[0-9]+$ ]] && _vm="owl:$_vm"
+    local _vz; _vz="$(python3 "$CLAU_DIR/screenshot_dienst.py" vision "$_vm" 2>/dev/null || echo unbekannt)"
+    if [[ "$_vz" == "nein" ]]; then
+      echo "Hinweis: Modell $_vm meldet keine Bild-Fähigkeit (vision) – das Screenshot-Werkzeug wird nicht angeboten." >&2
+    else
+      local _sp; _sp="$(python3 "$CLAU_DIR/screenshot_dienst.py" pruefen 2>&1)" || { echo "--spawn: --screenshot nicht möglich: $_sp" >&2; return 1; }
+      _SHOT_URL="$(python3 "$CLAU_DIR/screenshot_dienst.py" start "clau-${sid:0:8}" "$dir" --max "${shot_max:-10}")" || { echo "--spawn: Screenshot-Dienst startete nicht" >&2; return 1; }
+      prompt+=$'\n\nDu hast das Werkzeug screenshot (mcp__screenshot__screenshot): es rendert eine HTML-Datei aus deinem Arbeitsordner (Parameter pfad relativ zum Arbeitsordner, optional warte_ms, breite, hoehe) und zeigt dir das Bild. Sieh dir dein Ergebnis damit an und bessere nach. Aufrufe sind auf '"${shot_max:-10}"$' begrenzt.'
+    fi
+  fi
   _START_PROMPT="$prompt"
   _SPAWN_TOOLS="$tools"
   _BUDGET_TOKENS="$budget_t"; _BUDGET_USD="$budget_u"
@@ -10532,6 +10557,7 @@ for a in st.agenten():
         _START_PROMPT="${CLAU_TMUX_START_PROMPT:-}"
         _BUDGET_T="${CLAU_TMUX_BUDGET_TOKENS:-}"; _BUDGET_U="${CLAU_TMUX_BUDGET_USD:-}"; _BUDGET_ID="${CLAU_TMUX_BUDGET_ID:-}"   # nur für den Proxy dieser Sitzung, nicht an Unter-Agenten vererben
         unset CLAU_TMUX_BUDGET_TOKENS CLAU_TMUX_BUDGET_USD CLAU_TMUX_BUDGET_ID
+        _SHOT_URL_INNER="${CLAU_TMUX_SHOT_URL:-}"; unset CLAU_TMUX_SHOT_URL      # MCP-Adresse des Screenshot-Dienstes (nur diese Sitzung)
         EFFORT_LEVEL="${CLAU_TMUX_EFFORT:-${EFFORT_LEVEL:-}}"
         # Werkzeugliste des Spawns (nur diese Built-in-Werkzeuge): Claude-Modelle --tools, owl-Modelle CLAU_OWL_TOOLS
         CLAU_SPAWN_TOOLS="${CLAU_TMUX_TOOLS:-}"

@@ -105,6 +105,10 @@ TOOLS = [
       "max_turns": {"type": "integer", "description": "Nur mit Sandbox: nach so vielen Modell-Anfragen beenden"},
       "speicher": {"type": "string", "description": "Nur mit Sandbox: RAM-Grenze, z. B. 2G"},
       "zeit_s": {"type": "integer", "description": "Nur mit Sandbox: höchste Laufzeit in Sekunden"},
+      "screenshot": {"type": "boolean", "description": "Dem Subagenten das Werkzeug screenshot geben (rendert HTML aus seinem Arbeitsordner, liefert das Bild; braucht ein Vision-Modell)"},
+      "screenshot_max": {"type": "integer", "description": "Höchstzahl Screenshots je Lauf (Standard 10)"},
+      "budget_usd": {"type": "number", "description": "Verbrauchsgrenze in Dollar (nur owl-Modelle; QuiteQue sperrt danach)"},
+      "budget_tokens": {"type": "integer", "description": "Verbrauchsgrenze in Tokens (nur owl-Modelle)"},
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
           "Unteragent (Name = Info [Harness · Modell · Kontext · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
           + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
@@ -536,6 +540,14 @@ def run(name, a):
                 w = a.get(k) or pp.get(pk)
                 if w:
                     cmd += [o, str(w)]
+        if a.get("screenshot") or pp.get("screenshot") == "ja":
+            cmd += ["--screenshot"]
+            if a.get("screenshot_max") or pp.get("screenshot_max"):
+                cmd += ["--screenshot-max", str(a.get("screenshot_max") or pp.get("screenshot_max"))]
+        for k, o, pk in (("budget_usd", "--budget-usd", "budget_usd"), ("budget_tokens", "--budget-tokens", "budget_tokens")):
+            w = a.get(k) or pp.get(pk)
+            if w:
+                cmd += [o, str(w)]
         return _clau(*cmd, cwd=a.get("ordner") or None)
     if name == "liste":
         return _clau("--spawn-list")

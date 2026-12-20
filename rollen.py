@@ -151,12 +151,12 @@ def setzen(rolle, paare):
 
 
 PRESET_HARNESSE = ("pi", "claude")
-SANDBOX_FELDER = ("sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_tokens", "budget_usd")
+SANDBOX_FELDER = ("sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_tokens", "budget_usd", "screenshot_max")
 SANDBOX_PRUEFUNG = {"sandbox_mem": re.compile(r"^\d+[KMGT]?$"), "sandbox_cpu": re.compile(r"^\d+%$"),
                     "sandbox_zeit": re.compile(r"^\d+$"), "max_turns": re.compile(r"^\d+$"),
-                    "budget_tokens": re.compile(r"^\d+$"), "budget_usd": re.compile(r"^\d+(\.\d+)?$")}
+                    "budget_tokens": re.compile(r"^\d+$"), "budget_usd": re.compile(r"^\d+(\.\d+)?$"), "screenshot_max": re.compile(r"^\d+$")}
 SANDBOX_HILFE = {"sandbox_mem": "z. B. 2G", "sandbox_cpu": "z. B. 100%", "sandbox_zeit": "Sekunden", "max_turns": "Anzahl Modell-Anfragen",
-                 "budget_tokens": "ganze Zahl", "budget_usd": "z. B. 5 oder 2.5"}
+                 "budget_tokens": "ganze Zahl", "budget_usd": "z. B. 5 oder 2.5", "screenshot_max": "Aufrufe je Lauf, ganze Zahl"}
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
@@ -186,8 +186,8 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "werkzeuge") + SANDBOX_FELDER:
-            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools, sandbox, sandbox_mem, sandbox_cpu, sandbox_zeit oder max_turns sein, nicht %r" % feld)
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "screenshot", "werkzeuge") + SANDBOX_FELDER:
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools, sandbox, screenshot, sandbox_mem, sandbox_cpu, sandbox_zeit, max_turns, budget_tokens, budget_usd oder screenshot_max sein, nicht %r" % feld)
         if feld == "werkzeuge":
             feld = "tools"
         if feld in SANDBOX_FELDER:
@@ -202,13 +202,13 @@ def preset_setzen(name, paare):
             v = "max"          # xhigh = Alias für max
         if feld == "tools" and v and not re.match(r"^[A-Za-z0-9_,:.*-]+$", v):
             raise ValueError("tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep), nicht %r" % v)
-        if feld == "sandbox":
+        if feld in ("sandbox", "screenshot"):
             if v not in ("", "ja", "nein"):
-                raise ValueError("sandbox muss ja oder nein sein, nicht %r" % v)
+                raise ValueError("%s muss ja oder nein sein, nicht %r" % (feld, v))
             if v == "ja":
-                neu["sandbox"] = "ja"
+                neu[feld] = "ja"
             else:
-                neu.pop("sandbox", None)
+                neu.pop(feld, None)
             continue
         if feld == "sparsam" and v not in ("", "auto", "ja", "nein"):
             raise ValueError("sparsam muss auto, ja oder nein sein, nicht %r" % v)
@@ -529,6 +529,10 @@ def presets_zeigen():
             merkmale.append("nur lesen")
         if x.get("tools"):
             merkmale.append("Werkzeuge " + x["tools"])
+        if x.get("screenshot"):
+            merkmale.append("Screenshot" + (" max %s" % x["screenshot_max"] if x.get("screenshot_max") else ""))
+        if x.get("budget_usd") or x.get("budget_tokens"):
+            merkmale.append("Budget " + " ".join(v for v in (("%s $" % x["budget_usd"]) if x.get("budget_usd") else "", ("%s Tokens" % x["budget_tokens"]) if x.get("budget_tokens") else "") if v))
         if x.get("sandbox"):
             merkmale.append("Sandbox")
             if x.get("max_turns"):
@@ -607,7 +611,7 @@ def assistent(aktion, a, erzwingen=False):
             return out
     paare = [("modell", modell), ("harness", harness)]
     for k_in, k_out in (("effort", "effort"), ("tools", "tools"), ("werkzeuge", "tools"), ("sandbox_mem", "sandbox_mem"),
-                        ("sandbox_cpu", "sandbox_cpu"), ("sandbox_zeit", "sandbox_zeit"), ("max_turns", "max_turns"), ("budget_tokens", "budget_tokens"), ("budget_usd", "budget_usd"), ("sandbox", "sandbox"), ("beschreibung", "info"),
+                        ("sandbox_cpu", "sandbox_cpu"), ("sandbox_zeit", "sandbox_zeit"), ("max_turns", "max_turns"), ("budget_tokens", "budget_tokens"), ("budget_usd", "budget_usd"), ("screenshot", "screenshot"), ("screenshot_max", "screenshot_max"), ("sandbox", "sandbox"), ("beschreibung", "info"),
                         ("info", "info"), ("prompt", "prompt"), ("nur_lesen", "nur_lesen"), ("pruefung_befehl", "pruefung")):
         if k_in in a and a[k_in] is not None:
             v = a[k_in]
@@ -651,7 +655,7 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox") + SANDBOX_FELDER if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "screenshot") + SANDBOX_FELDER if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
     if argv[0] == "preset-assistent":

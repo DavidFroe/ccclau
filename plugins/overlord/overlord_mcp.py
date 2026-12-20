@@ -39,13 +39,13 @@ TOOLS = [
      "sandbox_mem (z. B. 2G), sandbox_cpu (z. B. 100%), sandbox_zeit (Sekunden), max_turns begrenzen ihn. 'starten' mit preset nimmt alles daraus.",
      {"name": STR, "preset": STR, "harness": {"type": "string", "enum": ["claude", "pi"]}, "modell": STR,
       "effort": {"type": "string", "enum": ["low", "medium", "high", "max", "xhigh"]}, "werkzeuge": STR, "sandbox": {"type": "boolean"},
-      "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "max_turns": INT, "beschreibung": STR, "erzwingen": {"type": "boolean"}},
+      "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "max_turns": INT, "budget_usd": {"type": "number"}, "budget_tokens": INT, "screenshot": {"type": "boolean"}, "screenshot_max": INT, "beschreibung": STR, "erzwingen": {"type": "boolean"}},
      ["name", "preset", "modell"]),
     ("preset_aendern", "Felder eines Presets ändern (nur die übergebenen; Felder wie bei preset_anlegen). ZERSTÖREND (überschreibt) – vorher vom Menschen "
      "bestätigen lassen und dann bestaetigt=true setzen; ohne wird abgelehnt. Ein neues Modell wird wieder live geprüft.",
      {"name": STR, "preset": STR, "harness": {"type": "string", "enum": ["claude", "pi"]}, "modell": STR,
       "effort": {"type": "string", "enum": ["low", "medium", "high", "max", "xhigh"]}, "werkzeuge": STR, "sandbox": {"type": "boolean"},
-      "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "max_turns": INT, "beschreibung": STR, "erzwingen": {"type": "boolean"},
+      "sandbox_mem": STR, "sandbox_cpu": STR, "sandbox_zeit": INT, "max_turns": INT, "budget_usd": {"type": "number"}, "budget_tokens": INT, "screenshot": {"type": "boolean"}, "screenshot_max": INT, "beschreibung": STR, "erzwingen": {"type": "boolean"},
       "bestaetigt": {"type": "boolean", "description": "true NUR nach ausdrücklicher Bestätigung des Menschen"}},
      ["name", "preset", "bestaetigt"]),
     ("preset_loeschen", "Preset löschen. ZERSTÖREND – vorher vom Menschen bestätigen lassen, dann bestaetigt=true.",
@@ -124,7 +124,7 @@ def run(name, a):
         return json.dumps(overlord.panel_parallel(timeout=20), ensure_ascii=False, indent=1), False
     if name == "starten":
         args = {k: a[k] for k in ("auftrag", "modell", "effort", "ordner", "preset", "sandbox", "werkzeuge", "max_turns",
-                                  "sandbox_mem", "sandbox_cpu", "sandbox_zeit") if a.get(k)}
+                                  "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "budget_usd", "budget_tokens", "screenshot", "screenshot_max") if a.get(k)}
         if a.get("sitzungsname"):
             args["name"] = a["sitzungsname"]       # "name" ist hier der Rechner; der Sitzungsname hat ein eigenes Feld
         return _ein(a["name"], "spawn", args)

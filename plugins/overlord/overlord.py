@@ -495,7 +495,7 @@ def agent_presets(_a):
     sys.path.insert(0, ROOT)
     import rollen
     return {"ok": True, "presets": [{k: x.get(k, "") for k in ("name", "harness", "modell", "effort", "info", "tools", "sandbox",
-                                                                 "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns") if x.get(k, "") != "" or k in ("name", "harness", "modell", "effort", "info")}
+                                                                 "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_usd", "budget_tokens", "screenshot", "screenshot_max") if x.get(k, "") != "" or k in ("name", "harness", "modell", "effort", "info")}
                                     for x in rollen.presets()],
             "hinweis": "starten mit preset=NAME geht nur für harness=claude (--spawn startet nur Claude Code)"}
 
@@ -503,7 +503,7 @@ def agent_presets(_a):
 def _preset_args(a):
     """Eingabe des MCP (deutsche Feldnamen) → Felder des Preset-Assistenten (rollen.assistent)."""
     felder = ("name", "modell", "harness", "effort", "werkzeuge", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns",
-              "beschreibung", "prompt")
+              "budget_usd", "budget_tokens", "screenshot", "screenshot_max", "beschreibung", "prompt")
     return {k: a[k] for k in felder if a.get(k) not in (None, "")}
 
 
@@ -593,9 +593,12 @@ def agent_spawn(a):
         cmd += ["--tools", str(tools)]
     if a.get("sandbox"):
         cmd += ["--sandbox"]
-    for k, o in (("max_turns", "--max-turns"), ("sandbox_mem", "--sandbox-mem"), ("sandbox_cpu", "--sandbox-cpu"), ("sandbox_zeit", "--sandbox-zeit")):
+    if a.get("screenshot"):
+        cmd += ["--screenshot"]
+    for k, o in (("max_turns", "--max-turns"), ("sandbox_mem", "--sandbox-mem"), ("sandbox_cpu", "--sandbox-cpu"), ("sandbox_zeit", "--sandbox-zeit"),
+                 ("screenshot_max", "--screenshot-max"), ("budget_tokens", "--budget-tokens"), ("budget_usd", "--budget-usd")):
         if a.get(k):
-            if not re.fullmatch(r"[0-9]+[KMGT%]?", str(a[k])):
+            if not re.fullmatch(r"[0-9]+(\.[0-9]+)?[KMGT%]?", str(a[k])):
                 return {"ok": False, "fehler": f"{k}: ungültiger Wert {a[k]!r}"}
             cmd += [o, str(a[k])]
     cmd += ["-p", auftrag]
