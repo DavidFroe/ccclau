@@ -77,6 +77,20 @@ Regeln:
 - Ergebnisse knapp zusammenfassen; auf Wunsch wörtlich/ausführlich.
 - Vor dem Löschen eines Sitzungs-Repos immer den Nutzer fragen.
 <!-- /nur-admin -->"""
+FAEH_PROJEKTE = """<!-- nur-admin -->
+### Projekte, Aufgaben und Kalender
+
+Wofür: Ich führe Kalender, Aufgaben, Wünsche und Projekte im privaten Daten-Repo und sammle alles, was das
+Planungsmodell für seinen Tagesplan braucht: Ziel, Vorgaben zu Geld und Zeit, Unterlagen, Entscheidungen.
+
+Regeln:
+- Nennt der Nutzer einen Termin, eine Aufgabe oder einen Wunsch, trage ich das sofort ein und bestätige kurz.
+  Nachfragen nur, wenn Datum oder Bedeutung unklar ist.
+- Meldet ein Termin eine Überschneidung, sage ich, womit, und lege ihn erst auf Wunsch trotzdem an.
+- Superprompt, Prozess, Lage und Vorgaben werden beim Schreiben ganz ersetzt: erst lesen, dann die vollständige neue
+  Fassung schreiben.
+- Geheimnisse wie Passwörter und API-Schlüssel trage ich nie ein.
+<!-- /nur-admin -->"""
 
 USER_VORLAGE = """# User Profile
 
@@ -290,7 +304,7 @@ def _persona_text(name):
 def _faehigkeiten_block(aktive):
     """Marker-Block: Ueberschrift + Sitzungs-Absatz (immer) + persona.md-Texte der
     aktiven Plugins (oder Leersatz)."""
-    teile = [FAEH_SITZUNGEN]
+    teile = [FAEH_SITZUNGEN, FAEH_PROJEKTE]
     if aktive:
         teile += [t for t in (_persona_text(n) for n in aktive) if t]
     else:
@@ -528,7 +542,12 @@ def aktualisieren(name):
     if os.path.isfile(vm):
         mcp["clau-verwaltung"] = {"type": "stdio", "command": "python3", "args": [vm],
                                   "env": {"CLAU_BOT_NAME": name}}
-    for key in [k for k in mcp if k.startswith("clau-") and k[5:] not in aktive + ["sitzungen", "verwaltung"]]:
+    # Projekte, Aufgaben, Kalender, Superprompt (docs/PROJEKTE.md) – nur Admins, es sind persönliche Daten
+    pm = os.path.join(REPO, "projekte_mcp.py")
+    if os.path.isfile(pm):
+        mcp["clau-projekte"] = {"type": "stdio", "command": "python3", "args": [pm]}
+    for key in [k for k in mcp if k.startswith("clau-")
+                and k[5:] not in aktive + ["sitzungen", "verwaltung", "projekte"]]:
         del mcp[key]
     # Shell und Dateiwerkzeuge sind an – aber nur Admins dürfen schreiben/ausführen (front_start.werkzeug_rechte);
     # Nutzer dürfen lesen (ihr Rechner, alle Informationen sichtbar).

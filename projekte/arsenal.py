@@ -1,7 +1,7 @@
 """Was auf diesem Rechner aktiv ist: Plugins, Subagenten-Vorlagen, Modelle und Presets.
 
 Liefert einen Markdown-Text ohne Datum, ohne Pfade, Adressen oder Schlüssel. Was sich nicht
-ermitteln lässt, fehlt einfach. Kein Netz (docs/PROJEKTE.md).
+ermitteln lässt, fehlt einfach. Netz nur für die Modellliste von QuiteQue (docs/PROJEKTE.md).
 """
 import os
 import re
@@ -123,9 +123,52 @@ def _presets():
     return sorted(aus)
 
 
-def text():
-    """Markdown mit Plugins, Subagenten-Vorlagen, Modellen je Rolle und Presets. Leer, wenn nichts zu zeigen ist."""
+def modelle_holen():
+    """Die Modelle von QuiteQue mit Preis und Status, [] ohne Verbindung."""
+    try:
+        from anbieter.quiteque import QuiteQue
+        return QuiteQue().modelle_roh(timeout=8)
+    except Exception:
+        return []
+
+
+def _dauerhaft_weg(m):
+    status = str(m.get("status") or "").upper()
+    return status.startswith("DISABLED") or "NICHT MEHR" in status
+
+
+def _verfuegbar(m):
+    return str(m.get("status") or "OK").upper().startswith(("OK", "COLD"))
+
+
+def _modellliste(modelle):
+    """`- owl:id | Kontext | Preis | Name`, kostenlose zuerst. Ohne Status, damit der Text gleich bleibt."""
+    aus = []
+    for m in modelle:
+        if _dauerhaft_weg(m):
+            continue
+        p = m.get("pricing") or {}
+        ein, raus = p.get("input_per_mtok"), p.get("output_per_mtok")
+        frei = bool(p.get("is_free"))
+        preis = "kostenlos" if frei else "Preis unbekannt" if ein is None or raus is None else "%g/%g" % (ein, raus)
+        ctx = int(m.get("context_window") or 0)
+        name = " ".join(str(m.get("name") or "").split())[:120]
+        aus.append((not frei, str(m["id"]), "- owl:%s | %s | %s | %s" % (
+            m["id"], "%dK" % (ctx // 1000) if ctx else "-", preis, name)))
+    if not aus:
+        return []
+    return ["Kennung | Kontext | Preis Eingabe/Ausgabe in $ je Mio. Token | Name"] + [z for _, _, z in sorted(aus)]
+
+
+def nicht_erreichbar(modelle):
+    """Kennungen, die gerade nicht antworten: gehören in den Tagesteil, weil sie sich ständig ändern."""
+    return sorted("owl:%s" % m["id"] for m in modelle if not _dauerhaft_weg(m) and not _verfuegbar(m))
+
+
+def text(modelle=()):
+    """Markdown mit Plugins, Subagenten-Vorlagen, Modellen und Presets. Leer, wenn nichts zu zeigen ist."""
     bloecke = [("Plugins", _plugins()), ("Subagenten-Vorlagen", _subagenten()),
-              ("Modelle je Rolle", _modelle()), ("Presets", _presets())]
+              ("Voreingestellte Modelle je Rolle", _modelle()),
+              ("Modelle zur Auswahl", _modellliste(modelle)), ("Presets", _presets())]
     teile = ["## %s\n\n%s" % (titel, "\n".join(zeilen)) for titel, zeilen in bloecke if zeilen]
     return "\n\n".join(teile) + "\n" if teile else ""

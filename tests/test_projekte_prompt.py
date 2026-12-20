@@ -6,6 +6,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import plugins
 from projekte import REPO, Fehler, arsenal, listen, prompt
@@ -21,6 +22,9 @@ class Basis(unittest.TestCase):
         os.environ["CLAU_GLOBAL_CONF"] = os.path.join(self.ordner, "gibt-es-nicht.conf")
         os.environ["XDG_CONFIG_HOME"] = os.path.join(self.ordner, "config")
         os.environ["CLAU_FRONTIER_GRENZE"] = "1000000"
+        netz = mock.patch.object(arsenal, "modelle_holen", lambda: [{"id": "1", "name": "Modell", "status": "OK"}])
+        netz.start()                                               # kein Netz im Test
+        self.addCleanup(netz.stop)
         os.makedirs(os.path.join(self.ordner, "projekte", "bewerbung"))
 
     def tearDown(self):
@@ -116,7 +120,7 @@ class ArsenalTest(unittest.TestCase):
         text = arsenal.text()
         self.assertNotIn("## Plugins", text)
         self.assertNotIn("## Presets", text)
-        self.assertIn("## Modelle je Rolle", text)
+        self.assertIn("## Voreingestellte Modelle je Rolle", text)
         self.assertIn("## Subagenten-Vorlagen", text)
         self.assertEqual(text, arsenal.text())
 
@@ -150,6 +154,27 @@ class PromptTest(Basis):
         self.assertIn("Brieftext", prompt.bauen("bewerbung", datum="2026-12-21")["text"])
         with self.assertRaises(Fehler):
             prompt.bauen("bewerbun", datum="2026-12-21")
+
+    def test_modelle_mit_preis_und_ausfall_nur_im_tagesteil(self):
+        def liste(status):
+            return [{"id": "7", "name": "Teuer", "context_window": 1000000, "status": "OK",
+                     "pricing": {"input_per_mtok": 8.0, "output_per_mtok": 40.0, "is_free": False}},
+                    {"id": "8", "name": "Lokal", "context_window": 200000, "status": status,
+                     "pricing": {"input_per_mtok": 0, "output_per_mtok": 0, "is_free": True}},
+                    {"id": "9", "name": "Weg", "status": "DISABLED"}]
+        with mock.patch.object(arsenal, "modelle_holen", lambda: liste("OK")):
+            an = prompt.bauen("bewerbung", datum="2026-12-21")
+        with mock.patch.object(arsenal, "modelle_holen", lambda: liste("OFFLINE")):
+            aus = prompt.bauen("bewerbung", datum="2026-12-21")
+        self.assertIn("- owl:8 | 200K | kostenlos | Lokal\n- owl:7 | 1000K | 8/40 | Teuer", an["stabil"])
+        self.assertNotIn("Weg", an["text"])
+        self.assertEqual(an["stabil"], aus["stabil"])
+        self.assertIn("nicht antworten\nowl:8", aus["text"])
+        self.assertFalse(any("QuiteQue" in w for w in an["warnungen"]))
+
+    def test_ohne_modellliste_gibt_es_eine_warnung(self):
+        with mock.patch.object(arsenal, "modelle_holen", lambda: []):
+            self.assertIn("QuiteQue", prompt.bauen("bewerbung", datum="2026-12-21")["warnungen"][0])
 
     def test_auftrag_steht_nicht_als_unterlage_da(self):
         self.assertTrue(prompt.bauen("bewerbung", datum="2026-12-21")["text"].startswith("# Auftrag"))

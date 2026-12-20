@@ -51,10 +51,10 @@ def _ordner_dateien(basis, unter):
     return aus
 
 
-def _stabil(name):
+def _stabil(name, modelle):
     """(Titel, Text) aller Blöcke, die nichts mit dem Tag zu tun haben; leere Dateien fehlen."""
     basis = os.path.join(daten_ordner(), "projekte", name)
-    out = [("vertrag.md", text_lesen(_VERTRAG)), ("arsenal", arsenal.text())]
+    out = [("vertrag.md", text_lesen(_VERTRAG)), ("arsenal", arsenal.text(modelle))]
     out.append(("superprompt.md", text_lesen(im_ordner(basis, "superprompt.md"))))
     out += [(datei, text_lesen(im_ordner(daten_ordner(), datei))) for datei in _DATEN_DATEIEN]
     for unter in ("prozesse", "anhang"):
@@ -79,7 +79,7 @@ def _termin(e):
     return "- %s%s%s%s — %s" % (e["datum"], zeit, dauer, projekt, e["text"])
 
 
-def _tag(name, frage, datum):
+def _tag(name, frage, datum, modelle):
     """Der Teil des Prompts, der jeden Tag anders aussieht."""
     wochentag = _WOCHENTAGE[datetime.date.fromisoformat(datum).weekday()]
     aus = ["Datum: %s, %s" % (datum, wochentag)]
@@ -99,6 +99,9 @@ def _tag(name, frage, datum):
     wuensche = [e for e in listen.lesen("wuensche")[0] if not e["erledigt"]]
     if wuensche:
         aus.append("\n## Wünsche\n%s" % "\n".join(_aufgabe(e) for e in wuensche))
+    weg = arsenal.nicht_erreichbar(modelle)
+    if weg:
+        aus.append("\n## Modelle, die gerade nicht antworten\n%s" % ", ".join(weg))
     if frage:
         aus.append("\n## Frage\n%s" % frage.strip())
     return "\n".join(aus)
@@ -132,14 +135,17 @@ def bauen(name, frage="", datum=None):
     if not os.path.isdir(im_ordner(daten_ordner(), "projekte", name)):
         raise Fehler("Das Projekt „%s“ gibt es nicht." % name)
     datum = datetime.date.today().isoformat() if datum is None else listen.datum_wert(datum)
-    bloecke = _stabil(name) + [("heute", _tag(name, frage, datum))]
+    modelle = arsenal.modelle_holen()
+    bloecke = _stabil(name, modelle) + [("heute", _tag(name, frage, datum, modelle))]
     texte = [(titel, _block(titel, text)) for titel, text in bloecke]
     stabil = "\n\n".join(block for titel, block in texte if titel != "heute")
     dateien = [titel for titel, _ in bloecke if titel not in ("arsenal", "heute")]
     token = sum(_token(block) for _, block in texte)
     return {"text": "\n\n".join(block for _, block in texte), "stabil": stabil,
             "bloecke": [(titel, _token(block)) for titel, block in texte], "token": token,
-            "dateien": dateien, "warnungen": _warnungen(bloecke, token)}
+            "dateien": dateien,
+            "warnungen": ([] if modelle else ["Die Modellliste von QuiteQue fehlt: keine Verbindung."])
+            + _warnungen(bloecke, token)}
 
 
 def ablegen(name, ergebnis, datum):

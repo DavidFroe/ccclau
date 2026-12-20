@@ -612,7 +612,7 @@ class Rollen(unittest.TestCase):
 
     def test_nutzer_nur_plugins_und_lesen(self):
         for w in ("exec", "write_file", "edit_file", "apply_patch", "read_session",
-                  "mcp_clau-verwaltung_rolle_setzen", "mcp_clau-sitzungen_sitzung_starten"):
+                  "mcp_clau-verwaltung_rolle_setzen", "mcp_clau-sitzungen_sitzung_starten", "mcp_clau-projekte_kalender"):
             fehler = self.ruf(w, sender="222|wil")[2]
             self.assertIn("nur für Admins", fehler or "", w)
         for w in ("read_file", "list_dir", "message", "mcp_clau-kicad_projekte", "web_search"):

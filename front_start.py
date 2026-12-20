@@ -270,8 +270,8 @@ def freigabe_live(home):
 
 
 # ── Rollen: Admin (ccclau voll steuern) und Nutzer (Plugins, Chat) ─────────────────────────────────
-# Admin-Werkzeuge: Claude-Code-Sitzungen, Verwaltung von ccclau, Shell, Dateien schreiben, fremde Chats.
-ADMIN_PRAEFIXE = ("mcp_clau-sitzungen_", "mcp_clau-verwaltung_")
+# Admin-Werkzeuge: Claude-Code-Sitzungen, Verwaltung von ccclau, Projekte/Kalender (persönliche Daten), Shell, Dateien schreiben, fremde Chats.
+ADMIN_PRAEFIXE = ("mcp_clau-sitzungen_", "mcp_clau-verwaltung_", "mcp_clau-projekte_")
 ADMIN_WERKZEUGE = {"exec", "exec_session", "list_exec_sessions", "apply_patch", "write_file", "edit_file", "my",
                    "run_cli_app", "read_session", "search_sessions", "send_session_message", "subagent", "cron"}
 

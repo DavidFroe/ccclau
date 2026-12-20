@@ -4587,6 +4587,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --tools-api [--port N]     Werkzeug-Server (OpenAPI) für Open WebUI: Agenten starten/ansehen/ansprechen/beenden
                                   (nur 127.0.0.1, Bearer-Token in ~/.config/clau/tools-api.token)
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
+  clau --projekte [befehl …]      Projekte, Aufgaben, Kalender und Superprompt im privaten Daten-Repo (--hilfe, docs/PROJEKTE.md)
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
                                   nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
   clau --rollen presets | preset NAME harness=pi|claude modell=… [effort=…] | preset-weg NAME
@@ -10211,6 +10212,10 @@ parse_args() {
       --rollen)
         shift
         exec python3 "$CLAU_DIR/rollen.py" "$@"
+        ;;
+      --projekte)
+        shift
+        exec python3 "$CLAU_DIR/projekte/__main__.py" "$@"
         ;;
       --pi-install)
         # nur pi holen (GitHub-Release, SHA256 geprüft) – für pi-Subagenten, ohne clau neu zu installieren

@@ -1218,6 +1218,22 @@ nicht für `owl:*`.
 echte TUI-Geschehen). Der Bot-Modus unten arbeitet auftragsweise (saubere
 Frage/Antwort-Paare, kein tmux nötig). Beides lässt sich parallel nutzen.
 
+### Projekte, Aufgaben und Kalender (`clau --projekte`)
+
+Kalender, Aufgaben, Wünsche und Projekte liegen als Markdown in einem **privaten** GitHub-Repo. ccclau baut daraus je
+Projekt einen Prompt für ein großes Planungsmodell: Superprompt, Vorgaben, Prozesse, Anhänge, verfügbare Modelle und der
+heutige Stand. Der Handy-Bot kann dasselbe, aber nur für Admins.
+
+```bash
+clau --projekte einrichten git@github.com:<konto>/<privates-repo>.git
+clau --projekte                                   # was steht an
+clau --projekte aufgabe_neu "Unterlagen abschicken" --prio 1 --frist 2026-12-22
+clau --projekte projekt_neu beispiel "Beispielprojekt"
+clau --projekte prompt beispiel --frage "Was zuerst?" > prompt.md
+```
+
+In ein öffentliches Repo schreibt ccclau nichts. Alle Befehle: `clau --projekte --hilfe`, Aufbau: `docs/PROJEKTE.md`.
+
 ### Vom Handy entwickeln (`clau --tg-bot`)
 
 Ein Dauer-Poller macht aus jeder Telegram-Nachricht einen Claude-Code-Turn im

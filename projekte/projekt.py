@@ -13,7 +13,7 @@ _ANHANG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.(md|txt)")
 
 
 def _projekt_ordner(name):
-    return os.path.join(daten_ordner(), "projekte", name_pruefen(name))
+    return im_ordner(daten_ordner(), "projekte", name_pruefen(name))
 
 
 def _vorhanden(ordner):
@@ -40,10 +40,10 @@ def _runden(ordner):
 
 def _uebersicht(name, offen):
     ordner = _projekt_ordner(name)
-    prozesse = os.path.join(ordner, "prozesse")
+    prozesse = im_ordner(ordner, "prozesse")
     anzahl = len([d for d in os.listdir(prozesse) if d.endswith(".md")]) if os.path.isdir(prozesse) else 0
     runden = _runden(ordner)
-    return {"name": name, "titel": _titel(text_lesen(os.path.join(ordner, "superprompt.md"))),
+    return {"name": name, "titel": _titel(text_lesen(im_ordner(ordner, "superprompt.md"))),
             "prozesse": anzahl, "offene_aufgaben": offen.get(name, 0),
             "letzte_runde": runden[-1] if runden else ""}
 
@@ -66,6 +66,9 @@ def liste():
 
 def anlegen(name, titel, ziel=""):
     """Legt den Projektordner mit superprompt.md aus der Vorlage an."""
+    titel, ziel = " ".join((titel or "").split()), (ziel or "").strip()
+    if not titel:
+        raise Fehler("Der Titel fehlt.")
     ordner = _projekt_ordner(name)
     if os.path.exists(ordner):
         raise Fehler("Projekt %s gibt es schon." % name)
@@ -80,16 +83,16 @@ def lesen(name):
     """Alles über ein Projekt: Titel, Superprompt, Prozesse, Anhänge, letzte Runde."""
     ordner = _projekt_ordner(name)
     _vorhanden(ordner)
-    prozesse_ordner = os.path.join(ordner, "prozesse")
+    prozesse_ordner = im_ordner(ordner, "prozesse")
     prozesse = []
     if os.path.isdir(prozesse_ordner):
         for datei in sorted(os.listdir(prozesse_ordner)):
             if datei.endswith(".md"):
-                prozesse.append((datei[:-3], im_prompt(text_lesen(os.path.join(prozesse_ordner, datei)))))
-    anhang_ordner = os.path.join(ordner, "anhang")
+                prozesse.append((datei[:-3], im_prompt(text_lesen(im_ordner(prozesse_ordner, datei)))))
+    anhang_ordner = im_ordner(ordner, "anhang")
     anhaenge = sorted(os.listdir(anhang_ordner)) if os.path.isdir(anhang_ordner) else []
     runden = _runden(ordner)
-    superprompt = text_lesen(os.path.join(ordner, "superprompt.md"))
+    superprompt = text_lesen(im_ordner(ordner, "superprompt.md"))
     return {"name": name, "titel": _titel(superprompt), "superprompt": superprompt,
             "prozesse": prozesse, "anhaenge": anhaenge,
             "letzte_runde": runden[-1] if runden else ""}
@@ -128,7 +131,7 @@ def _anhang_ordner(name):
 
 def _anhang_name(dateiname):
     if not isinstance(dateiname, str) or not _ANHANG_RE.fullmatch(dateiname):
-        raise Fehler("Anhang-Dateiname ungültig: nur Name mit .md oder .txt.")
+        raise Fehler("Anhang-Dateiname ungültig: Buchstaben ohne Umlaute, Ziffern, . _ -, Endung .md oder .txt.")
     return dateiname
 
 

@@ -96,7 +96,8 @@ Arbeitet nur auf Dateien im Datenordner. `art` ist `aufgaben`, `wuensche` oder `
 ### `arsenal.py`
 - `text() -> str`: Markdown mit dem, was in diesem ccclau aktiv ist: Plugins (Name, Titel, erster Satz der Persona),
   Subagenten-Vorlagen, Modelle je Rolle und Presets. Alphabetisch, ohne Datum, ohne Pfade, Adressen oder Schlüssel. Was sich nicht
-  ermitteln lässt, fehlt einfach. Kein Netz.
+  ermitteln lässt, fehlt einfach. Dazu alle Modelle von QuiteQue mit Kontext und Preis, kostenlose zuerst. Welche gerade
+  nicht antworten, steht im Tagesteil, damit der stabile Teil gleich bleibt.
 
 ### `prompt.py`
 - `bauen(name, frage="", datum=None) -> dict` mit `text`, `stabil` (Text ohne Tagesteil), `bloecke [(titel, token)]`, `token`,
@@ -111,7 +112,7 @@ Arbeitet nur auf Dateien im Datenordner. `art` ist `aufgaben`, `wuensche` oder `
 
 ## Bedienung
 `clau --projekte <befehl>` (= `python3 -m projekte`), jeder Befehl auch mit `--json`. Im Bot dieselben Funktionen über
-`projekte_mcp.py`, immer dabei wie der Sitzungsdienst.
+`projekte_mcp.py`, immer dabei wie der Sitzungsdienst, aber nur für Admins: Es sind persönliche Daten.
 
 ### `dienste.py`: die gemeinsame Schicht für Kommandozeile, Bot und spätere TUI
 Eine Funktion je Aktion; Rückgabe immer ein JSON-taugliches dict mit `text` (fertiger deutscher Satz oder Markdown-Liste),
