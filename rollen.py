@@ -16,6 +16,10 @@ Aufruf:
   rollen.py presets                        Subagenten-Presets (Name, Harness, Modell)
   rollen.py preset <name> harness=pi modell=owl:279 [effort=low] [info=Text] [prompt=Text] [nur_lesen=ja|nein] [pruefung=Befehl] [sparsam=auto|ja|nein] [kompakt=ja|nein] [forge=ja|nein]
                                            Preset anlegen/ändern (effort wirkt nur bei harness=claude)
+  rollen.py preset-assistent name=… modell=… [harness=claude] [effort=…] [tools=Read,Glob] [sandbox=ja]
+                           [beschreibung=…] [--aktion=anlegen|aendern|loeschen|liste] [--erzwingen]
+                           nicht-interaktiv, prüft das Modell gegen die LIVE-Liste (da? Status OK? Kontext, Einzel-Session),
+                           schreibt das Preset und antwortet mit JSON
   rollen.py preset-weg <name>              Preset entfernen
   rollen.py preset-umbenennen <alt> <neu>  Preset umbenennen (Felder/Platz bleiben, Plugin-Zuordnung zieht mit)
   rollen.py preset-vorschlaege             bewährte Vorschläge anlegen (vorhandene bleiben)
@@ -176,8 +180,18 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge"):
-            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt oder forge sein, nicht %r" % feld)
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox"):
+            raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools oder sandbox sein, nicht %r" % feld)
+        if feld == "tools" and v and not re.match(r"^[A-Za-z0-9_,:.*-]+$", v):
+            raise ValueError("tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep), nicht %r" % v)
+        if feld == "sandbox":
+            if v not in ("", "ja", "nein"):
+                raise ValueError("sandbox muss ja oder nein sein, nicht %r" % v)
+            if v == "ja":
+                neu["sandbox"] = "ja"
+            else:
+                neu.pop("sandbox", None)
+            continue
         if feld == "sparsam" and v not in ("", "auto", "ja", "nein"):
             raise ValueError("sparsam muss auto, ja oder nein sein, nicht %r" % v)
         if feld in ("kompakt", "forge"):
@@ -495,6 +509,10 @@ def presets_zeigen():
             merkmale.append("Prompt")
         if x.get("nur_lesen") and x["harness"] == "pi":
             merkmale.append("nur lesen")
+        if x.get("tools"):
+            merkmale.append("Werkzeuge " + x["tools"])
+        if x.get("sandbox"):
+            merkmale.append("Sandbox")
         zeilen.append("%-14s %-7s %-12s %-7s %s%s" % (
             x["name"], x["harness"], x["modell"], effort, x.get("info", ""),
             "  [%s]" % ", ".join(merkmale) if merkmale else ""))
@@ -516,6 +534,94 @@ def zeigen():
     return "\n".join(zeilen)
 
 
+# ── Preset-Assistent: nicht-interaktiv, prüft gegen die LIVE-Modellliste, antwortet immer mit JSON ──
+ABO_MODELLE = ("haiku", "sonnet", "opus", "fable")
+
+
+def _modell_norm(m):
+    m = (m or "").strip()
+    if not m or m in ABO_MODELLE or m.startswith("owl:") or "claude-" in m:
+        return m
+    return "owl:" + m if m.replace(".", "").isdigit() or m[:1] == "d" and m[1:].isdigit() else m
+
+
+def assistent(aktion, a, erzwingen=False):
+    """aktion: anlegen | aendern | loeschen | liste. a: dict mit name, modell, harness, effort, tools,
+    sandbox, beschreibung (→ Feld info). Rückgabe: dict(ok, aktion, preset, pruefung, fehler)."""
+    out = {"ok": False, "aktion": aktion}
+    if aktion == "liste":
+        out.update(ok=True, presets=presets())
+        return out
+    name = a.get("name") or ""
+    if aktion == "loeschen":
+        if not preset(name):
+            out["fehler"] = "kein Preset %r" % name
+            return out
+        preset_entfernen(name)
+        out.update(ok=True, geloescht=name)
+        return out
+    if aktion not in ("anlegen", "aendern"):
+        out["fehler"] = "aktion muss anlegen, aendern, loeschen oder liste sein"
+        return out
+    alt = preset(name)
+    if aktion == "anlegen" and alt:
+        out["fehler"] = "Preset %r gibt es schon (aktion=aendern)" % name
+        return out
+    if aktion == "aendern" and not alt:
+        out["fehler"] = "kein Preset %r (aktion=anlegen)" % name
+        return out
+    modell = _modell_norm(a.get("modell") or (alt or {}).get("modell"))
+    harness = a.get("harness") or (alt or {}).get("harness") or "claude"
+    if not modell:
+        out["fehler"] = "modell fehlt"
+        return out
+    if modell.startswith("owl:") and not (aktion == "aendern" and "modell" not in a):
+        try:
+            import modelle_live
+            pr = modelle_live.pruefen(modell)
+        except Exception as e:  # Netz/Import: nie stillschweigend durchwinken
+            pr = {"ok": False, "gefunden": False, "hinweise": ["Prüfung nicht möglich: %s" % e], "quelle": None}
+        out["pruefung"] = {k: pr.get(k) for k in ("ok", "gefunden", "status", "kontext", "einzel_session", "hinweise", "quelle")}
+        if not pr.get("ok") and not erzwingen:
+            out["fehler"] = "Modell %s ist nicht einsatzbereit: %s (erzwingen=ja überschreibt)" % (modell, "; ".join(pr.get("hinweise") or ["unbekannt"]))
+            return out
+    paare = [("modell", modell), ("harness", harness)]
+    for k_in, k_out in (("effort", "effort"), ("tools", "tools"), ("sandbox", "sandbox"), ("beschreibung", "info"),
+                        ("info", "info"), ("prompt", "prompt"), ("nur_lesen", "nur_lesen"), ("pruefung_befehl", "pruefung")):
+        if k_in in a and a[k_in] is not None:
+            v = a[k_in]
+            if isinstance(v, bool):
+                v = "ja" if v else "nein"
+            paare.append((k_out, str(v)))
+    try:
+        out["preset"] = preset_setzen(name, paare)
+    except ValueError as e:
+        out["fehler"] = str(e)
+        return out
+    out["ok"] = True
+    return out
+
+
+def assistent_cli(argv):
+    aktion, a, erz = "anlegen", {}, False
+    for x in argv:
+        if x.startswith("--aktion="):
+            aktion = x.split("=", 1)[1]
+        elif x == "--erzwingen":
+            erz = True
+        elif "=" in x:
+            k, _, v = x.partition("=")
+            a[k.strip().lstrip("-")] = v.strip()
+        else:
+            a.setdefault("name", x)
+    if aktion in ("liste", "loeschen") or a.get("aktion"):
+        aktion = a.pop("aktion", aktion)
+    erz = erz or a.pop("erzwingen", "") == "ja"
+    r = assistent(aktion, a, erz)
+    print(json.dumps(r, ensure_ascii=False, indent=1))
+    return 0 if r["ok"] else 1
+
+
 def main(argv):
     if not argv or argv[0] == "zeigen":
         print(zeigen())
@@ -524,9 +630,11 @@ def main(argv):
         print(presets_zeigen())
         return 0
     if argv[0] == "presets-json":
-        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge") if p.get(k)} for p in presets()},
+        print(json.dumps({p["name"]: {k: p[k] for k in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox") if p.get(k)} for p in presets()},
                          ensure_ascii=False))
         return 0
+    if argv[0] == "preset-assistent":
+        return assistent_cli(argv[1:])
     if argv[0] == "preset-json" and len(argv) == 2:
         print(json.dumps(preset(argv[1]) or {}, ensure_ascii=False))
         return 0

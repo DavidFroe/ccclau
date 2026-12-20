@@ -892,6 +892,7 @@ _start_owl_proxy() {
   OWL_PROXY_THREADED="$threaded" OWL_SLOT_LIMITS="$slot_limits" OWL_ROUTES="${CLAU_OWL_ROUTES:-}" \
   OWL_CLAW_COMPACT="$([[ "${CLAU_COMPACT_MODE:-harness}" == "harness" && "${CLAU_KOMPAKT:-0}" != "1" ]] && echo 0 || echo 1)" \
   OWL_FORGE="$([[ "${CLAU_FORGE:-0}" == "1" ]] && echo 1 || echo 0)" \
+  OWL_SERVED_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.served.jsonl" OWL_TRIAGE_AUS="${CLAU_TRIAGE_AUS:-0}" \
   OWL_USAGE_FILE="${CLAU_USAGE_FILE:-}" OWL_STATUS_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.status.json" \
   OWL_PROXY_PORT="$port" OWL_MODEL="$owl_id" OWL_BASE_URL="${OWL_BASE_URL}/v1" OWL_PROXY_USER="$QQ_USER" \
     OWL_PROXY_TIMEOUT="${CLAU_OWL_TIMEOUT:-1800}" OWL_MAX_WAIT="${CLAU_OWL_MAX_WAIT:-}" OWL_CTX_LIMIT="$(owl_context_window "$owl_id")" \
@@ -4578,6 +4579,15 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
   clau --spawn-list [--json] | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen (mit „steht seit N min“) / eine beenden
+  clau --spawn … --sandbox [--sandbox-mem 2G] [--sandbox-cpu 100%] [--sandbox-zeit Sek] [--max-turns N] [--sandbox-erlaubt host,…]
+                                  Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
+                                  geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
+  clau --spawn … --preset NAME    Modell/Effort/Werkzeuge/Sandbox aus dem Preset (clau --rollen preset-assistent …)
+  clau --spawn-result <id8|Name> [--json] [--wait [Sek]]   Auswertung: Status, Tokens, Werkzeuge, Fehler, Dauer, Kosten, Dateien
+  clau --modelle [--json] [--filter lokal|gratis|online|text|vision|tools] [--anbieter N] [--auch-offline] [--id ID]
+                                  alle Modelle live von QuiteQue (Cache nur als Rückfall)
+  clau --anbieter-status [--json] Zustand je Anbieter und Endpunkt, live (mit Triage-Zählern aus QuiteQue /status)
+  CLAU_TRIAGE_AUS=1               Benchmarks: Triage ausschalten, damit das angeforderte Modell wirklich antwortet (Schalter siehe owl_proxy.py)
   clau --spawn … --sparsam [Fenster]   Subagent mit sparsamen Werkzeugen und Hooks für kleinen Kontext (docs/SPARSAM.md)
   clau --spawn … --kompakt | --forge   QuiteQue-claw-compactor (:cc) bzw. Forge (Tool-Call-Absicherung) für diesen owl-Subagenten
   clau --a2a-list                 angemeldete A2A-Agenten dieses Rechners (Master, Subagenten)
@@ -7910,6 +7920,17 @@ _tmux_wrap() {
     [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
     [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
+    if [[ "${_SANDBOX:-0}" == "1" ]]; then     # --sandbox: der ganze Lauf geht durch sandbox.py (systemd-run, eigener Benutzer)
+      local _sbo=(run --ordner "$PWD" --id8 "${sid:0:8}")
+      [[ -z "${_SB_MEM:-}" ]] || _sbo+=(--speicher "$_SB_MEM"); [[ -z "${_SB_CPU:-}" ]] || _sbo+=(--cpu "$_SB_CPU")
+      [[ -z "${_SB_ZEIT:-}" ]] || _sbo+=(--zeit "$_SB_ZEIT"); [[ -z "${_SB_TURNS:-}" ]] || _sbo+=(--max-turns "$_SB_TURNS")
+      [[ -z "${_SB_ERLAUBT:-}" ]] || _sbo+=(--erlaubt "$_SB_ERLAUBT"); [[ -z "${_SB_USER:-}" ]] || _sbo+=(--benutzer "$_SB_USER")
+      # Die Konfiguration unter ~/.config/clau ist in der Sandbox unsichtbar: Adresse der Middleware und Benutzerkennung gehen ausdrücklich mit
+      printf 'export OWL_BASE_URL=%q CLAU_USER_TAG=%q\n' "$OWL_BASE_URL" "${CLAU_USER_TAG:-$(whoami)}"
+      printf 'runner=(python3 %q' "$CLAU_DIR/sandbox.py"; printf ' %q' "${_sbo[@]}"; printf ' --)\n'
+    else
+      echo 'runner=()'
+    fi
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
     [[ -z "${_STUFEN_JOB:-}" ]] || printf 'export CLAU_STUFEN_JOB=%q\n' "$_STUFEN_JOB"
@@ -7920,7 +7941,7 @@ _tmux_wrap() {
 ' "$action" "$sid" "$name" "$self"
     cat <<'TMUXLOOP'
 while true; do
-  bash "$self" --tmux-inner "$action" "$sid" "$name"
+  "${runner[@]}" bash "$self" --tmux-inner "$action" "$sid" "$name"
   rc=$?
   action=resume
   # Sauber beendet (exit/quit, Exit 0): Fenster direkt schließen. Nur bei Absturz fragen, ob fortgesetzt werden soll.
@@ -7949,8 +7970,17 @@ TMUXLOOP
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
   local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
+  local sandbox=0 preset="" sb_mem="" sb_cpu="" sb_zeit="" sb_turns="" sb_erlaubt="" sb_user=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --sandbox) sandbox=1; shift ;;
+      --sandbox-mem) sb_mem="${2:-}"; shift 2 ;;
+      --sandbox-cpu) sb_cpu="${2:-}"; shift 2 ;;
+      --sandbox-zeit) sb_zeit="${2:-}"; shift 2 ;;
+      --max-turns) sb_turns="${2:-}"; shift 2 ;;
+      --sandbox-erlaubt) sb_erlaubt="${2:-}"; shift 2 ;;
+      --sandbox-user) sb_user="${2:-}"; shift 2 ;;
+      --preset) preset="${2:-}"; shift 2 ;;
       --eltern) eltern="${2:-}"; shift 2 ;;
       --stufen) stufen_plan="${2:-}"; shift 2 ;;
       --stufen-job) stufen_job="${2:-}"; shift 2 ;;
@@ -7970,6 +8000,19 @@ _spawn_cmd() {
       *) echo "--spawn: unbekannte Option: $1" >&2; return 1 ;;
     esac
   done
+  if [[ -n "$preset" ]]; then              # Preset: Modell/Effort/Werkzeuge/Sandbox als Vorgabe (ausdrücklich Gesetztes geht vor)
+    local _pj; _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
+    [[ -n "$_pj" && "$_pj" != "{}" ]] || { echo "--spawn: kein Preset '$preset' (clau --rollen presets)" >&2; return 1; }
+    local _pm _pe _pt _ps
+    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; } < <(python3 -c '
+import json, sys
+d = json.loads(sys.argv[1])
+print(d.get("modell", "")); print(d.get("effort", "")); print(d.get("tools", "")); print(d.get("sandbox", ""))' "$_pj")
+    [[ -n "$model" || -z "$_pm" ]] || model="$_pm"
+    [[ -n "$effort" || -z "$_pe" ]] || effort="$_pe"
+    [[ -n "$tools" || -z "$_pt" ]] || tools="$_pt"
+    [[ "$_ps" != "ja" ]] || sandbox=1
+  fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
     local -a _sx=(start "$stufen_plan" --name "${name:-stufen}" -f "$dir")
@@ -8045,6 +8088,21 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   # Preset-Vorgabe (dieser Rechner): sind Subagenten-Presets angelegt, darf ein Arbeiter
   # nur ein Modell daraus nutzen — egal ob -m, Vorlage oder Rollen-Standard es sagt.
   local _erlaubt; _erlaubt="$(python3 "$CLAU_DIR/rollen.py" preset-modelle 2>/dev/null)"
+  if [[ "$sandbox" == "1" ]]; then
+    # Mit Sandbox ist jedes laufende owl-Modell erlaubt (die Sandbox ist die Absicherung) – geprüft wird live: gibt es es, Status OK?
+    _erlaubt=""
+    local _mn="$model"; [[ "$_mn" != owl:* && "$_mn" =~ ^[0-9]+$ ]] && _mn="owl:$_mn"
+    if [[ "$_mn" == owl:* ]]; then
+      local _pr; _pr="$(python3 -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import modelle_live
+r = modelle_live.pruefen(sys.argv[2])
+print("ok" if r.get("ok") else "; ".join(r.get("hinweise") or ["unbekannt"]))' "$CLAU_DIR" "$_mn" 2>/dev/null)"
+      [[ "$_pr" == "ok" ]] || { echo "--spawn: Modell $_mn ist nicht einsatzbereit: ${_pr:-Prüfung fehlgeschlagen} (clau --modelle --auch-offline)" >&2; return 1; }
+    fi
+    python3 "$CLAU_DIR/sandbox.py" pruefen >/dev/null 2>&1 || { python3 "$CLAU_DIR/sandbox.py" pruefen >&2; echo "--spawn: --sandbox nicht möglich – es wird nicht ohne Sandbox gestartet." >&2; return 1; }
+  fi
   if [[ -n "$_erlaubt" ]]; then
     local _norm="$model"
     [[ "$_norm" == owl:* ]] || _norm="owl:$_norm"
@@ -8071,6 +8129,7 @@ PY
   [[ -z "$effort" ]] || EFFORT_LEVEL="$effort"
   _START_PROMPT="$prompt"
   _SPAWN_TOOLS="$tools"
+  _SANDBOX="$sandbox"; _SB_MEM="$sb_mem"; _SB_CPU="$sb_cpu"; _SB_ZEIT="$sb_zeit"; _SB_TURNS="$sb_turns"; _SB_ERLAUBT="$sb_erlaubt"; _SB_USER="$sb_user"
   _A2A_NAME="${name//[^A-Za-z0-9_-]/_}"; _A2A_NAME="${_A2A_NAME:0:40}"; _A2A_MODELL="${mdl:-$model}"
   _STUFEN_JOB="$stufen_job"
   _SPARSAM="$sparsam"; _SPARSAM_FENSTER="${sparsam_fenster:-97000}"
@@ -10250,6 +10309,18 @@ parse_args() {
         _spawn_stop "${2:-}"
         exit $?
         ;;
+      --spawn-result)                 # Auswertung einer Spawn-Sitzung: clau --spawn-result <id8|Name> [--json] [--wait [Sek]]
+        shift
+        exec python3 "$CLAU_DIR/spawn_auswertung.py" "$@"
+        ;;
+      --modelle)                      # Live-Modellliste der Middleware (Cache nur als Rückfall)
+        shift
+        exec python3 "$CLAU_DIR/modelle_live.py" modelle "$@"
+        ;;
+      --anbieter-status)              # Zustand je Anbieter/Endpunkt, live
+        shift
+        exec python3 "$CLAU_DIR/modelle_live.py" anbieter "$@"
+        ;;
       --a2a-list)
         python3 -c '
 import sys
@@ -10413,12 +10484,13 @@ for a in st.agenten():
         # Einmal-Wahl aus dem Startskript übernehmen und aus der Umgebung nehmen (nicht an Unteraufrufe vererben)
         CLI_MODEL_OVERRIDE="${CLAU_TMUX_CLI_MODEL_OVERRIDE:-}"
         CLI_BACKEND_OVERRIDE="${CLAU_TMUX_CLI_BACKEND_OVERRIDE:-}"
+        [[ -z "${CLAU_TMUX_START_PROMPT_FILE:-}" || ! -r "${CLAU_TMUX_START_PROMPT_FILE:-}" ]] || CLAU_TMUX_START_PROMPT="$(cat "$CLAU_TMUX_START_PROMPT_FILE")"   # Sandbox: Auftrag liegt als Datei bereit
         _START_PROMPT="${CLAU_TMUX_START_PROMPT:-}"
         EFFORT_LEVEL="${CLAU_TMUX_EFFORT:-${EFFORT_LEVEL:-}}"
         # Werkzeugliste des Spawns (nur diese Built-in-Werkzeuge): Claude-Modelle --tools, owl-Modelle CLAU_OWL_TOOLS
         CLAU_SPAWN_TOOLS="${CLAU_TMUX_TOOLS:-}"
         [[ -z "$CLAU_SPAWN_TOOLS" ]] || CLAU_OWL_TOOLS="$CLAU_SPAWN_TOOLS"
-        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT CLAU_TMUX_EFFORT CLAU_TMUX_TOOLS
+        unset CLAU_TMUX_CLI_MODEL_OVERRIDE CLAU_TMUX_CLI_BACKEND_OVERRIDE CLAU_TMUX_START_PROMPT CLAU_TMUX_START_PROMPT_FILE CLAU_TMUX_EFFORT CLAU_TMUX_TOOLS
         ACTION="tmux-inner"; TMUX_INNER_ACTION="${2:-resume}"; TMUX_INNER_SID="${3:-}"; TMUX_INNER_NAME="${4:-}"
         shift $(( $# < 4 ? $# : 4 ))
         ;;
