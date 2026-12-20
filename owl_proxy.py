@@ -116,6 +116,31 @@ OWL_USER = clau_header.header_wert(os.environ.get("OWL_PROXY_USER"), "ccclau")
 # Zustand für die Anzeige in clau: queue (gesendet, noch keine Antwort-Header) · modell (Header da, noch
 # keine Ausgabe) · rechnet · ruht · proxy_fehler (Anfrage kam nicht raus bzw. Proxy-Ausnahme)
 STATUS_FILE = os.environ.get("OWL_STATUS_FILE", "")
+# Pro Antwort eine Zeile: angefordertes Modell, tatsächlich antwortendes (X-Served-Model), Engine (X-Engine-Key), Triage (X-Triage).
+# Fehlt ein Header (QuiteQue liefert sie erst künftig), bleibt das Feld null – nie geraten.
+SERVED_FILE = os.environ.get("OWL_SERVED_FILE", "")
+# Triage ausschalten (Benchmarks: das angeforderte Modell soll wirklich antworten). Name/Wert des Schalters legt QuiteQue fest;
+# bis dahin gilt diese Annahme und ist über OWL_TRIAGE_AUS_HEADER änderbar ("Name: Wert").
+TRIAGE_AUS = os.environ.get("OWL_TRIAGE_AUS", "0") == "1"
+TRIAGE_AUS_HEADER = os.environ.get("OWL_TRIAGE_AUS_HEADER", "X-Triage: off")
+
+
+def _served_notieren(angefordert, resp):
+    if not SERVED_FILE:
+        return
+    try:
+        h = resp.headers
+        z = {"t": int(time.time()), "angefordert": str(angefordert),
+             "bedient": h.get("X-Served-Model"), "engine": h.get("X-Engine-Key"), "triage": h.get("X-Triage")}
+        with open(SERVED_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(z, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+def _thinking_details(n):
+    """usage.output_tokens_details.thinking_tokens in der Form, die Claude Code (und clau --spawn-result) liest."""
+    return {"output_tokens_details": {"thinking_tokens": int(n)}} if n is not None else {}
 # Der Client (claude CLI) hat die Verbindung gekappt: geschlossen (BrokenPipe) oder zurückgesetzt (Reset), z.B. bei Esc
 CLIENT_WEG = (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 _STATUS_LOCK = threading.Lock()
@@ -533,6 +558,7 @@ def oai_resp_to_ant(oai_resp, model_name, est_input_tokens=0, skala=1.0):
             "input_tokens": int((usage.get("prompt_tokens") or est_input_tokens) * skala),
             "output_tokens": usage.get("completion_tokens", 0),
             **({"reasoning_tokens": _reasoning_tokens(usage)} if _reasoning_tokens(usage) is not None else {}),
+            **_thinking_details(_reasoning_tokens(usage)),
             **({"cached_tokens": int(_cached_tokens(usage) * skala)} if _cached_tokens(usage) is not None else {}),
         }
     }
@@ -862,6 +888,7 @@ class StreamTranslator:
             "usage": {"input_tokens": int(self.input_tokens * self.skala),
                       "output_tokens": self.output_tokens,
                       **({"reasoning_tokens": self.reasoning_tokens} if self.reasoning_tokens is not None else {}),
+                      **_thinking_details(self.reasoning_tokens),
                       **({"cached_tokens": int(self.cached_tokens * self.skala)} if isinstance(self.cached_tokens, (int, float)) else {})}
         }))
         out.append(self._evt("message_stop", {"type": "message_stop"}))
@@ -1052,6 +1079,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
             # Fehler (auch ein zweites 429/503) geht unverändert durch.
             resp = None
             kopf = backend_headers(base)
+            if TRIAGE_AUS and ":" in TRIAGE_AUS_HEADER:
+                _n, _, _v = TRIAGE_AUS_HEADER.partition(":")
+                kopf[_n.strip()] = _v.strip()
             schlecht = clau_header.ungueltiger_header(kopf)
             if schlecht:
                 raise NichtGesendet(f"Header {schlecht} ungültig")
@@ -1064,6 +1094,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     stream=stream,
                     timeout=REQUEST_TIMEOUT
                 )
+                if resp.status_code == 200:
+                    _served_notieren(target, resp)
                 _ueberlast = resp.status_code in (429, 503)
                 if not _ueberlast and resp.status_code == 502:
                     try:

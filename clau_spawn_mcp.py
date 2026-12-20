@@ -99,12 +99,34 @@ TOOLS = [
        "der Auftrag geht als A2A-Aufgabe hin, Ergebnis und Rückfragen laufen über a2a_aufgabe/a2a_senden (blockierend=true "
        "erzwingt den alten Einzellauf mit Bericht im Ergebnis).",
      {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR, "blockierend": {"type": "boolean"},
+      "sandbox": {"type": "boolean", "description": "In der Sandbox starten (eigener Benutzer, nur ordner beschreibbar, Netz nur QuiteQue). Geht mit jedem laufenden owl-Modell, auch ohne Preset."},
+      "max_turns": {"type": "integer", "description": "Nur mit Sandbox: nach so vielen Modell-Anfragen beenden"},
+      "speicher": {"type": "string", "description": "Nur mit Sandbox: RAM-Grenze, z. B. 2G"},
+      "zeit_s": {"type": "integer", "description": "Nur mit Sandbox: höchste Laufzeit in Sekunden"},
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
           "Unteragent (Name = Info [Harness · Modell · Kontext · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
           + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
          {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
           "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
     ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
+    ("ergebnis", "Auswertung einer Subagenten-Sitzung (id8 oder Name) als JSON: Status (läuft/fertig/abgebrochen), Tokens "
+     "(input, Cache gelesen/geschrieben, Reasoning, output), Toolaufrufe je Werkzeug, Fehler, Dauer, Harness+Version, "
+     "verfügbare Werkzeuge, Skills, geschätzte Kosten, Ergebnisdateien. warten=Sekunden wartet, bis die Sitzung fertig ist "
+     "(statt zu pollen).", {"sitzung": STR, "warten": {"type": "integer", "description": "höchstens so viele Sekunden auf das Ende warten"}},
+     ["sitzung"]),
+    ("modelle", "Live-Modellliste der QuiteQue-Middleware (nicht aus dem Cache): ID, Name, Anbieter, Status, Kontext, Fähigkeiten, "
+     "Slots, Preis. filter: lokal|gratis|online|text|vision|tools (mit Komma kombinierbar); auch_offline zeigt Ausfälle. "
+     "Gibt eine Tabelle zurück, mit json=true JSON.", {"filter": STR, "anbieter": STR, "id": STR, "auch_offline": {"type": "boolean"},
+                                                    "json": {"type": "boolean"}}, []),
+    ("anbieter_status", "Zustand je Anbieter und Endpunkt (live): wie viele Modelle laufen, welche ausgefallen sind; dazu, ob die "
+     "Middleware Hit-Prüfung und Denk-Tokens meldet.", {"json": {"type": "boolean"}}, []),
+    ("preset_assistent", "Subagenten-Preset anlegen/ändern/löschen/auflisten, ohne JSON-Dateien zu bearbeiten. Prüft das Modell live "
+     "(gibt es es, Status OK, Kontext, Einzel-Session) und antwortet mit JSON. aktion: anlegen|aendern|loeschen|liste.",
+     {"aktion": {"type": "string", "enum": ["anlegen", "aendern", "loeschen", "liste"]}, "name": STR, "modell": STR,
+      "harness": {"type": "string", "enum": ["claude", "pi"]}, "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]},
+      "tools": {"type": "string", "description": "Werkzeug-Whitelist, z. B. Read,Glob,Grep"},
+      "sandbox": {"type": "boolean"}, "beschreibung": STR, "erzwingen": {"type": "boolean", "description": "auch ein nicht einsatzbereites Modell eintragen"}},
+     ["aktion"]),
     ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
     ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
     ("agenten_liste", "Vorlagen-Katalog (kompakt: Name, Art, Herkunft, ein Satz). Den vollen Text lädt der Subagent selbst über "
@@ -498,11 +520,49 @@ def run(name, a):
             cmd += ["--effort", a["effort"]]
         if a.get("ordner"):
             cmd += ["-f", a["ordner"]]
+        pp = PRESETS.get(a.get("preset") or "", {}) if PRESETS else {}
         if a.get("nur_lesen_hart"):
             cmd += ["--tools", NUR_LESEN_TOOLS]      # echte Sperre: nur lesende Built-in-Werkzeuge
+        elif pp.get("tools"):
+            cmd += ["--tools", pp["tools"]]          # Werkzeug-Whitelist aus dem Preset
+        if a.get("sandbox") or pp.get("sandbox") == "ja":
+            cmd += ["--sandbox"]
+            for k, o in (("max_turns", "--max-turns"), ("speicher", "--sandbox-mem"), ("zeit_s", "--sandbox-zeit")):
+                if a.get(k):
+                    cmd += [o, str(a[k])]
         return _clau(*cmd, cwd=a.get("ordner") or None)
     if name == "liste":
         return _clau("--spawn-list")
+    if name == "ergebnis":
+        w = int(a.get("warten") or 0)
+        cmd = [sys.executable, os.path.join(HIER, "spawn_auswertung.py"), a["sitzung"], "--json"]
+        if w > 0:
+            cmd += ["--wait", str(w)]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=w + 60)
+        return (p.stdout + p.stderr).strip() or "(leer)", p.returncode not in (0, 3)
+    if name in ("modelle", "anbieter_status"):
+        cmd = [sys.executable, os.path.join(HIER, "modelle_live.py"), "modelle" if name == "modelle" else "anbieter"]
+        if a.get("json"):
+            cmd += ["--json"]
+        if name == "modelle":
+            for k, o in (("filter", "--filter"), ("anbieter", "--anbieter"), ("id", "--id")):
+                if a.get(k):
+                    cmd += [o, str(a[k])]
+            if a.get("auch_offline"):
+                cmd += ["--auch-offline"]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return (p.stdout + p.stderr).strip() or "(leer)", p.returncode != 0
+    if name == "preset_assistent":
+        cmd = [sys.executable, os.path.join(HIER, "rollen.py"), "preset-assistent", "--aktion=" + a.get("aktion", "liste")]
+        for k in ("name", "modell", "harness", "effort", "tools", "beschreibung"):
+            if a.get(k):
+                cmd.append("%s=%s" % (k, a[k]))
+        if "sandbox" in a:
+            cmd.append("sandbox=" + ("ja" if a["sandbox"] else "nein"))
+        if a.get("erzwingen"):
+            cmd.append("--erzwingen")
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return (p.stdout + p.stderr).strip() or "(leer)", p.returncode != 0
     if name == "status":
         txt, bad = _clau("--spawn-list")
         w = a["sitzung"]
