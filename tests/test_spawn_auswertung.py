@@ -63,7 +63,7 @@ class T(unittest.TestCase):
                 {"type": "tool_result", "tool_use_id": "r1", "content": [{"type": "image", "source": {}}, {"type": "text", "text": "x"}]},
                 {"type": "image", "source": {}}]}) + "\n")
         r = sa.auswerten(self.p, "owl:1", False, live_preis=False)
-        self.assertEqual(r["bilder"], {"bildbloecke": 2, "bild_reads": 1})
+        self.assertEqual(r["bilder"], {"bildbloecke": 2, "bild_reads": 1, "screenshots": 0})
         self.assertTrue(r["reasoning_geschaetzt"])
         self.assertEqual(r["tokens"]["reasoning"], 2)
         self.assertNotIn("hinweis_reasoning", r)
