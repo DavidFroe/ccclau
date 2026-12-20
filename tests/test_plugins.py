@@ -41,8 +41,7 @@ def kopf():
         teile.append("\n".join(src[a:b + 1]))
     return ("set -euo pipefail\nCLAU_DIR=%r\n"
             "OWL_PROXY_SCRIPT=\"$CLAU_DIR/owl_proxy.py\"\n"
-            "WEBSEARCH_MCP_SCRIPT=\"$CLAU_DIR/websearch_mcp.py\"\n"
-            "SOLIDCRAFT_MCP_SCRIPT=\"$CLAU_DIR/solidcraft_mcp.py\"\n"
+                        "SOLIDCRAFT_MCP_SCRIPT=\"$CLAU_DIR/solidcraft_mcp.py\"\n"
             "PICOGK_MCP_SCRIPT=\"$CLAU_DIR/picogk_mcp.py\"\n"
             "LLM_STATUS_MCP_SCRIPT=\"$CLAU_DIR/llm_status_mcp.py\"\n"
             "CLAU_TEAM_DIR=\"$CLAU_DIR/team\"\n"
@@ -152,20 +151,19 @@ class Einhaengen(Basis):
 
     def test_aktiv_wird_einhaengen(self):
         self.plugin_anlegen("foo", "CLAU_FOO", ["CLAU_FOO_URL"])
-        d = self.mcp("CLAU_FOO=1 CLAU_FOO_URL=http://x:1 CLAU_WEBSEARCH=0", env=self.env_plugins())
+        d = self.mcp("CLAU_FOO=1 CLAU_FOO_URL=http://x:1", env=self.env_plugins())
         self.assertIn("foo", d["mcpServers"])
         self.assertTrue(d["mcpServers"]["foo"]["args"][0].endswith("foo_mcp.py"))
         self.assertEqual(d["mcpServers"]["foo"]["env"]["CLAU_FOO_URL"], "http://x:1")
 
     def test_inaktiv_kommt_nicht_dazu(self):
         self.plugin_anlegen("foo", "CLAU_FOO")
-        d = self.mcp("CLAU_FOO=0 CLAU_WEBSEARCH=0", env=self.env_plugins())
+        d = self.mcp("CLAU_FOO=0", env=self.env_plugins())
         self.assertNotIn("foo", d["mcpServers"])
 
     def test_kommt_zu_bestehenden_servern_dazu(self):
         self.plugin_anlegen("foo", "CLAU_FOO")
-        d = self.mcp("CLAU_FOO=1 CLAU_WEBSEARCH=1 CLAU_PAPERLESS=0", env=self.env_plugins())
-        self.assertIn("websearch", d["mcpServers"])
+        d = self.mcp("CLAU_FOO=1 CLAU_PAPERLESS=0", env=self.env_plugins())
         self.assertIn("foo", d["mcpServers"])
 
 
@@ -173,17 +171,17 @@ class Paperless(Basis):
     """Das echte Paperless-Plugin: alter Schalter CLAU_PAPERLESS=1 bindet den Server wie vorher ein."""
 
     def test_alt_schalter_bindet_paperless_ein(self):
-        d = self.mcp("CLAU_PAPERLESS=1 CLAU_PAPERLESS_URL=http://p.test:8010 CLAU_WEBSEARCH=0")
+        d = self.mcp("CLAU_PAPERLESS=1 CLAU_PAPERLESS_URL=http://p.test:8010")
         self.assertIn("paperless", d["mcpServers"])
         self.assertTrue(d["mcpServers"]["paperless"]["args"][0].endswith("plugins/paperless/paperless_mcp.py"))
         self.assertEqual(d["mcpServers"]["paperless"]["env"]["CLAU_PAPERLESS_URL"], "http://p.test:8010")
 
     def test_aus_bindet_nichts_ein(self):
-        d = self.mcp("CLAU_PAPERLESS=0 CLAU_WEBSEARCH=0")
+        d = self.mcp("CLAU_PAPERLESS=0")
         self.assertNotIn("paperless", d["mcpServers"])
 
     def test_team_pfad_auch(self):
-        d = self.mcp("_TEAM=1 CLAU_PAPERLESS=1 CLAU_PAPERLESS_URL=http://p.test:8010 CLAU_WEBSEARCH=0")
+        d = self.mcp("_TEAM=1 CLAU_PAPERLESS=1 CLAU_PAPERLESS_URL=http://p.test:8010")
         self.assertIn("llm_status", d["mcpServers"])
         self.assertIn("paperless", d["mcpServers"])
 
@@ -192,12 +190,12 @@ class Solidcraft(Basis):
     """Das echte SolidCraft-Plugin: alter Schalter CLAU_SOLIDCRAFT=1 bindet den Server wie vorher ein."""
 
     def test_alt_schalter_bindet_solidcraft_ein(self):
-        d = self.mcp("CLAU_SOLIDCRAFT=1 CLAU_WEBSEARCH=0")
+        d = self.mcp("CLAU_SOLIDCRAFT=1")
         self.assertIn("solidcraft", d["mcpServers"])
         self.assertTrue(d["mcpServers"]["solidcraft"]["args"][0].endswith("plugins/solidcraft/solidcraft_mcp.py"))
 
     def test_aus_bindet_nichts_ein(self):
-        d = self.mcp("CLAU_SOLIDCRAFT=0 CLAU_WEBSEARCH=0")
+        d = self.mcp("CLAU_SOLIDCRAFT=0")
         self.assertNotIn("solidcraft", d["mcpServers"])
 
 
@@ -205,12 +203,12 @@ class Picogk(Basis):
     """Das echte PicoGK-Plugin: alter Schalter CLAU_PICOGK=1 bindet den Server wie vorher ein."""
 
     def test_alt_schalter_bindet_picogk_ein(self):
-        d = self.mcp("CLAU_PICOGK=1 CLAU_WEBSEARCH=0")
+        d = self.mcp("CLAU_PICOGK=1")
         self.assertIn("picogk", d["mcpServers"])
         self.assertTrue(d["mcpServers"]["picogk"]["args"][0].endswith("plugins/picogk/picogk_mcp.py"))
 
     def test_aus_bindet_nichts_ein(self):
-        d = self.mcp("CLAU_PICOGK=0 CLAU_WEBSEARCH=0")
+        d = self.mcp("CLAU_PICOGK=0")
         self.assertNotIn("picogk", d["mcpServers"])
 
 
@@ -219,7 +217,7 @@ class Menu(Basis):
 
     def menu_text(self, umgebung, env=None):
         skript = ("export %s\n" % umgebung +
-                  "PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)\n" +
+                  "PLUGINS_MENU_FIXED=(CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)\n" +
                   "pn=8; while IFS=$'\\t' read -r pname ptitel pschalter pstandard; do "
                   "[[ -n \"$pname\" ]] || continue; pfixed=0; "
                   "for f in \"${PLUGINS_MENU_FIXED[@]}\"; do [[ \"$pschalter\" == \"$f\" ]] && pfixed=1; done; "

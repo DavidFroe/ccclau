@@ -119,7 +119,7 @@ class Basis(unittest.TestCase):
                     "XDG_CACHE_HOME": self.t + "/cache", "XDG_DATA_HOME": self.t + "/data",
                     "XDG_CONFIG_HOME": self.t + "/cfg", "OWL_BASE_URL": self.url, "CLAU_TMP_BASE": self.t + "/tmp"}
         with open(self.proj + "/.clau.conf", "w") as f:
-            f.write('CLAU_UPDATE_CHECK=0\nCLAU_MODEL="owl:137"\nCLAU_BACKEND="claude"\nCLAU_WEBSEARCH="1"\n')
+            f.write('CLAU_UPDATE_CHECK=0\nCLAU_MODEL="owl:137"\nCLAU_BACKEND="claude"\n')
         anfragen.clear()
 
     def clau(self, eingabe=b"", *args):
@@ -280,12 +280,12 @@ class Ablauf(Basis):
         skript = ('set -euo pipefail; source <(sed -n "/^_owl_mcp_config_base() {/,/^}/p" "$1/clau.sh"); '
                   'team_active() { true; }; team_pi_active() { false; }; _paperless_server_json() { :; }; '
                   'team_exec_model() { echo 121; }; _owl_activity_env() { :; }; '
-                  'LLM_STATUS_MCP_SCRIPT=$1/llm_status_mcp.py WEBSEARCH_MCP_SCRIPT=$1/websearch_mcp.py '
+                  'LLM_STATUS_MCP_SCRIPT=$1/llm_status_mcp.py '
                   'OWL_BASE_URL=http://x QQ_USER=u OWL_HDR_PROJECT="$2"; _owl_mcp_config_base')
         name = 'a"b\'\'\'c$(touch PWNED3)\\'
         r = subprocess.run(["bash", "-c", skript, "_", REPO, name], cwd=self.proj, env=self.env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout)["mcpServers"]["websearch"]["env"]["OWL_HDR_PROJECT"], name)
+        self.assertIn("llm_status", json.loads(r.stdout)["mcpServers"])        # gültiges JSON trotz Schadname; Websuche kommt vom Plugin
         self.nichts_ausgefuehrt()
 
     def test_tmux_startskript(self):

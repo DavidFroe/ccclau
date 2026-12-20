@@ -360,7 +360,7 @@ Code- bzw. Diff-Ausschnitte, Esc unterbricht den laufenden Zug. `NANO_PLAIN=1` s
 
 Lokale Änderungen an nano (Kontextfenster per `NANO_CONTEXT_WINDOW`, QuiteQue-Hinweis per
 `NANO_APPEND_SYSTEM_PROMPT_FILE`, CC-Import, Absturz bei fehlenden Cache-Tokens) stehen in `vendor/nano/PATCHES.md`.
-Relevante Variablen: `CLAU_BACKEND`, `CLAU_OFFLINE`, `CLAU_QQ_USER`, `CLAU_QQ_HINT`, `CLAU_CC_1M` (nur Claude Code).
+Relevante Variablen: `CLAU_BACKEND`, `CLAU_OFFLINE`, `CLAU_QQ_USER`, `CLAU_CC_1M` (nur Claude Code).
 
 ## Tools, MCP-Server und Skills (Hauptmenü `x`)
 
@@ -369,7 +369,7 @@ Drei getrennte Dinge, pro Verzeichnis einstellbar (gespeichert in `.clau.conf`),
 | Bereich | Was es ist | Einstellung |
 |---------|------------|-------------|
 | **Tools** | eingebaute Werkzeuge (Read, Write, Edit, Bash, Glob, Grep, WebFetch, Aufgabenliste, …) | `CLAU_OWL_TOOLS`, Standard `Read,Write,Edit,Bash` |
-| **MCP-Server** | externe Programme mit eigenen Tools: Websuche (QuiteQue), **Paperless** (`plugins/paperless/paperless_mcp.py`: suchen, lesen, Tags), **Second Brain** (`plugins/brain/`, `brain_mcp.py`: `wissen_suchen` im Wiki) | `CLAU_WEBSEARCH`, `CLAU_PAPERLESS`, `CLAU_PAPERLESS_URL`, `CLAU_BRAIN`; Paperless-Token in `~/.config/clau/paperless.token` (chmod 600, Menü `x → 2 → t`) |
+| **MCP-Server** | externe Programme mit eigenen Tools: **Paperless** (`plugins/paperless/paperless_mcp.py`: suchen, lesen, Tags), **Second Brain** (`plugins/brain/`, `brain_mcp.py`: `wissen_suchen` im Wiki) | `CLAU_WEBSEARCH`, `CLAU_PAPERLESS`, `CLAU_PAPERLESS_URL`, `CLAU_BRAIN`; Paperless-Token in `~/.config/clau/paperless.token` (chmod 600, Menü `x → 2 → t`) |
 | **Skills** | Anleitungen aus `~/.claude/skills/` und `./.claude/skills/`, die das Modell bei Bedarf lädt | Schalter für das Skill-Tool |
 
 Je weniger Tools und MCP-Server aktiv sind, desto kürzer der Prompt und desto schneller das Modell.
@@ -448,7 +448,6 @@ CLAU_DISABLE_AGENT_VIEW="1"
 | `CLAU_OWL_TOOLS` | Tool-Allowlist für owl-Modelle (Standard `Read,Write,Edit,Bash`); pro Verzeichnis im Hauptmenü unter `x` umschaltbar, gilt für nano und Claude Code |
 | `CLAU_DISABLE_ARTIFACT` | Artifacts deaktivieren (`1` = an) |
 | `CLAU_DISABLE_AGENT_VIEW` | Background Agent Views deaktivieren (`1` = an) |
-| `CLAU_WEBSEARCH` | Lokale Websuche als MCP-Tool (`1` = an, Default; kostet ~300 Token) |
 | `CLAU_TIMEOUT_DEFAULT` | Default-Bash-Timeout in ms (Default `1800000` = 30 Min) |
 | `CLAU_TIMEOUT_MAX` | Max-Bash-Timeout in ms (Default `7200000` = 120 Min) |
 
@@ -461,26 +460,15 @@ CLAU_DISABLE_ARTIFACT="1"
 CLAU_DISABLE_AGENT_VIEW="1"
 ```
 
-## Websuche
+## Websuche und Multimedia (Propeller-Plugin)
 
-Über owlAPI gibt es das serverseitige `WebSearch` der Anthropic-API nicht — ein
-lokales Modell käme sonst gar nicht ins Netz. `websearch_mcp.py` reicht deshalb
-QuiteQues eigene Such-Pipeline (SearXNG + Volltext + Rerank + Citation- und
-Halluzinations-Check) als MCP-Tool durch. Bei owl-Modellen ist es per Default an:
+Über owlAPI gibt es das serverseitige `WebSearch` der Anthropic-API nicht. Websuche (QuiteQue 116/117/118) sowie Bild, Video, Ton,
+Sprache, Audio-Analyse und 3D kommen deshalb aus dem **Propeller-Plugin** (eigenes Repo, nicht im Kern):
 
 ```bash
-CLAU_WEBSEARCH="1"    # in .clau.conf, "0" schaltet es ab
+clau --plugin-add propeller     # installieren
+clau --plugin-on propeller      # einschalten (oder Menü g)
 ```
-
-Das Tool heißt in der Session `mcp__websearch__websearch` und nimmt
-`query`, `depth` (`speed` ~15s / `balanced` ~25s / `quality` ~40s) und
-`max_sources`. Die Antwort enthält nur, was in den Quellen steht, plus die
-Quellen-URLs.
-
-**Nicht** über `/v1/chat/completions` mit `model=websearch-*` gehen: das ist der
-Chat-Pfad, der die Query nie an die Suche weiterreicht — das Modell antwortet
-dann blind aus dem Trainingswissen und erfindet Quellen dazu. Der richtige
-Endpoint ist `POST /websearch`.
 
 ## Team-Modus
 
@@ -1140,7 +1128,7 @@ CLAU_OWL_ROUTES="120=http://host:8292/v1,121=http://host:8293/v1#qwen3.8-flash-n
 
 `clau --install` funktioniert mit vorinstalliertem `claude` (Symlink; fehlende Tools werden mit
 `CLAU_OFFLINE=1` nur gemeldet). Telegram ist ohnehin nur aktiv, wenn es eingerichtet ist.
-Die Team- und API-Einstellungen sowie `CLAU_OFFLINE`, `CLAU_UPDATE_CHECK`, `CLAU_WEBSEARCH` und
+Die Team- und API-Einstellungen sowie `CLAU_OFFLINE`, `CLAU_UPDATE_CHECK` und
 `CLAU_OWL_ROUTES` dürfen als Umgebungsvariablen kommen und schlagen dann die `.clau.conf` (siehe „Konfiguration: global und pro Ordner“).
 
 ## Timeout-Konfiguration

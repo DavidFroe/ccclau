@@ -338,6 +338,29 @@ class Robust(Basis):
         self.assertEqual(rc, 1)
         self.assertIn("fehlgeschlagen", err)
 
+    def test_github_https_zuerst_per_ssh_dann_https(self):
+        m = self._modul()
+        aufrufe = []
+
+        def fake(args, timeout=300, cwd=None, ssh=False):
+            aufrufe.append(ssh)
+            return (128, "Permission denied (publickey)") if ssh else (0, "")
+        m._git_run1 = fake
+        rc, _ = m._git_run(["clone", "--depth", "1", "--", "https://github.com/A/b.git", self.t + "/z"])
+        self.assertEqual((rc, aufrufe), (0, [True, False]))            # erst SSH (scheitert), dann die HTTPS-Adresse
+        aufrufe.clear()
+        m._git_run1 = lambda args, timeout=300, cwd=None, ssh=False: (aufrufe.append(ssh), (0, ""))[1]
+        m._git_run(["clone", "--", "https://github.com/A/b.git", self.t + "/y"])
+        self.assertEqual(aufrufe, [True])                                # SSH klappt: kein zweiter Versuch
+        aufrufe.clear()
+        m._git_run(["clone", "--", "https://example.org/x.git", self.t + "/w"])
+        self.assertEqual(aufrufe, [False])                               # fremde Hosts: nie SSH
+
+    def test_ssh_aufruf_hat_keine_abfrage_und_umschreibung(self):
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins.py"), encoding="utf-8").read()
+        for teil in ("url.git@github.com:.insteadOf=https://github.com/", "GIT_TERMINAL_PROMPT", "BatchMode=yes -o ConnectTimeout=10"):
+            self.assertIn(teil, src)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

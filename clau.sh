@@ -67,7 +67,6 @@ _clau_revision() {
 }
 OWL_PROXY_SCRIPT="$CLAU_DIR/owl_proxy.py"
 CC_COMPACT_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cc_compact.py"
-WEBSEARCH_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/websearch_mcp.py"
 LLM_STATUS_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/llm_status_mcp.py"
 CLAU_TEAM_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/team"
 PI_TEAM_MCP_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/pi_team_mcp.py"
@@ -86,7 +85,7 @@ CLAU_GUI_SCRIPT="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/clau_gui.py"
 # Gefundene Plugins erscheinen im Menü x und werden beim Start eingehängt.
 PLUGINS_SCRIPT="$CLAU_DIR/plugins.py"
 # Schalter, die schon einen festen Menüpunkt haben: diese Plugins zeigt das Menü nicht doppelt.
-PLUGINS_MENU_FIXED=(CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)
+PLUGINS_MENU_FIXED=(CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_PI_SUB CLAU_GITEA_PROJECT)
 
 # Gefundene Plugins: je Zeile "name<TAB>titel<TAB>schalter<TAB>standard"
 _plugins_liste() { python3 "$PLUGINS_SCRIPT" list 2>/dev/null; }
@@ -1865,10 +1864,10 @@ for u in d.get("result", []):
 CLAU_OWL_TOOLS_DEFAULT="Read,Write,Edit,Bash"
 
 # MCP-Config für den owlAPI-Pfad. Normalerweise leer (--strict-mcp-config
-# blendet damit alle sonstigen MCP-Server aus, spart Tokens). Mit
-# CLAU_WEBSEARCH=1 kommt die lokale QuiteQue-Websuche als einziges MCP-Tool
-# dazu — das serverseitige WebSearch der Anthropic-API gibt es über owlAPI
-# nicht, ein lokales Modell hätte sonst gar keinen Weg ins Netz.
+# blendet damit alle sonstigen MCP-Server aus, spart Tokens). Websuche und
+# Multimedia (Bild, Video, Ton, Sprache, 3D) liefert das Propeller-Plugin
+# (clau --plugin-add propeller): das serverseitige WebSearch der Anthropic-API
+# gibt es über owlAPI nicht.
 _paperless_token_file() { echo "${XDG_CONFIG_HOME:-$HOME/.config}/clau/paperless.token"; }
 
 # Optionale MCP-Server (Default aus): CLAU_SOLIDCRAFT=1 → plugins/solidcraft/solidcraft_mcp.py, CLAU_PICOGK=1 → plugins/picogk/picogk_mcp.py
@@ -2140,21 +2139,15 @@ print(json.dumps(c))' "$base" "$sub" "$gt" "$pl" "$sp" "$ov" "$a2a" "$spars" "$s
 
 _owl_mcp_config_base() {
   if team_active && [[ -f "$LLM_STATUS_MCP_SCRIPT" ]]; then
-    # Team-Modus: llm_status (Slot-Auslastung des Ausführer-Modells) immer,
-    # Websuche wie gehabt nur mit CLAU_WEBSEARCH=1.
-    local ws=0
-    if [[ "${CLAU_WEBSEARCH:-1}" == "1" && -f "$WEBSEARCH_MCP_SCRIPT" ]]; then
-      ws=1; _owl_activity_env "websearch"
-    fi
+    # Team-Modus: llm_status (Slot-Auslastung des Ausführer-Modells) immer.
     local pi_json="{}"
     team_pi_active && pi_json="$(_pi_team_server_json)"
-    python3 - "$ws" "$LLM_STATUS_MCP_SCRIPT" "$WEBSEARCH_MCP_SCRIPT" "$pi_json" \
+    python3 - "$LLM_STATUS_MCP_SCRIPT" "$pi_json" \
       "${CLAU_TEAM_STATUS_URL:-http://127.0.0.1:8293/slots}" "$(team_exec_model)" "${CLAU_TEAM_MAX_AGENTS:-5}" \
-      "" "$OWL_BASE_URL" "$QQ_USER" "${OWL_HDR_AGENT_TOOL:-}" \
-      "${OWL_HDR_REQUEST_CONTEXT:-}" "${OWL_HDR_PROJECT:-}" "${OWL_HDR_USER:-}" <<'PY_MCP'
+      "" <<'PY_MCP'
 import json, os, sys
-ws, llm, web, pi_json, turl, texec, tmax, pl, url, user, h_agent, h_ctx, h_proj, h_user = sys.argv[1:15]
-ws, pi_json = ws == "1", json.loads(pi_json or "{}")
+llm, pi_json, turl, texec, tmax, pl = sys.argv[1:7]
+pi_json = json.loads(pi_json or "{}")
 py = os.environ.get("CLAU_PYTHON_EXE") or "python3"
 servers = {"llm_status": {"type": "stdio", "command": py, "args": [llm], "env": {
     "CLAU_TEAM_STATUS_URL": turl, "CLAU_TEAM_EXEC_MODEL": texec, "CLAU_TEAM_MAX_AGENTS": tmax}}}
@@ -2162,30 +2155,17 @@ if pi_json:
     servers["pi_team"] = pi_json
 if pl.strip():
     servers["paperless"] = json.loads(pl)
-if ws:
-    servers["websearch"] = {"type": "stdio", "command": py, "args": [web], "env": {
-        "QUITEQUE_URL": url, "OWL_PROXY_USER": user, "OWL_HDR_AGENT_TOOL": h_agent,
-        "OWL_HDR_REQUEST_CONTEXT": h_ctx, "OWL_HDR_PROJECT": h_proj, "OWL_HDR_USER": h_user}}
 print(json.dumps({"mcpServers": servers}))
 PY_MCP
     return
   fi
-  local ws=0 pl=""
-  if [[ "${CLAU_WEBSEARCH:-1}" == "1" && -f "$WEBSEARCH_MCP_SCRIPT" ]]; then
-    ws=1; _owl_activity_env "websearch"
-  fi
-  pl=""
+  local pl=""
   # print liefert den Zeilenumbruch am Ende: der Aufrufer liest die Argumente mit
   # "while read", und read verwirft die letzte Zeile ohne \n.
-  python3 - "$ws" "$WEBSEARCH_MCP_SCRIPT" "$OWL_BASE_URL" "$QQ_USER" \
-    "${OWL_HDR_AGENT_TOOL:-}" "${OWL_HDR_REQUEST_CONTEXT:-}" "${OWL_HDR_PROJECT:-}" "${OWL_HDR_USER:-}" "${pl:-null}" <<'PY_MCP'
+  python3 - "${pl:-null}" <<'PY_MCP'
 import json, sys
-ws, web, url, user, h_agent, h_ctx, h_proj, h_user, pl = sys.argv[1:10]
+pl = sys.argv[1]
 servers = {}
-if ws == "1":
-    servers["websearch"] = {"type": "stdio", "command": __import__("os").environ.get("CLAU_PYTHON_EXE") or "python3", "args": [web], "env": {
-        "QUITEQUE_URL": url, "OWL_PROXY_USER": user, "OWL_HDR_AGENT_TOOL": h_agent,
-        "OWL_HDR_REQUEST_CONTEXT": h_ctx, "OWL_HDR_PROJECT": h_proj, "OWL_HDR_USER": h_user}}
 if json.loads(pl):
     servers["paperless"] = json.loads(pl)
 print(json.dumps({"mcpServers": servers}))
@@ -2875,8 +2855,7 @@ run_nano_session() {
   # Modellname ohne [1m]-Suffix; der Proxy routet auf OWL_MODEL.
   local nano_model; nano_model="$(owl_cli_model)"
 
-  local hint; hint="$CLAU_DIR/QUITEQUE_HINT.md"
-  [[ "${CLAU_QQ_HINT:-1}" == "1" && -f "$hint" ]] || hint=""
+  local hint=""
   local nano_tools=""
   if [[ "${CLAU_OWL_MINIMAL_TOOLS:-1}" == "1" ]]; then
     nano_tools="$(_nano_tool_names)"
@@ -3085,7 +3064,7 @@ choose_mcp_menu() {
     echo
     echo "MCP-Server für dieses Verzeichnis ($(basename "$PWD")) — Claude Code und ${CLAU_NANO_NAME}"
     echo "Jeder aktive Server fügt seine Tool-Schemas zu jeder Anfrage hinzu."
-    echo "   1) [$([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo x || echo " ")] Websuche (QuiteQue, lokal)"
+    echo "   1) Websuche + Bild/Video/Ton/Sprache/3D: Propeller-Plugin ($(_plugin_aktiv_effektiv propeller 2>/dev/null && echo an || echo "aus oder nicht installiert"); Menü g, clau --plugin-add propeller)"
     echo "   2) [$([[ "${CLAU_PAPERLESS:-0}" == "1" ]] && echo x || echo " ")] Paperless (Dokumente suchen/lesen: ${CLAU_PAPERLESS_URL:-http://paperless.example:8010}, Token $tok)"
     echo "   3) [$([[ "${CLAU_SOLIDCRAFT:-0}" == "1" ]] && echo x || echo " ")] SolidCraft-CAD (Brücke :8311, nur owl-Modelle)"
     echo "   4) [$([[ "${CLAU_PICOGK:-0}" == "1" ]] && echo x || echo " ")] PicoGK Voxel-CAD (Docker, nur owl-Modelle)"
@@ -3110,7 +3089,7 @@ choose_mcp_menu() {
     printf "Umschalten [%s, t, m, n, 0=Zurück]: " "$hinweis"
     local c; read -r c
     case "$c" in
-      1) if [[ "${CLAU_WEBSEARCH:-1}" == "1" ]]; then CLAU_WEBSEARCH=0; else CLAU_WEBSEARCH=1; fi; save_config ;;
+      1) echo "Die Websuche gehört zum Propeller-Plugin: clau --plugin-add propeller, dann im Menü g einschalten." ;;
       2) if [[ "${CLAU_PAPERLESS:-0}" == "1" ]]; then CLAU_PAPERLESS=0; else
            CLAU_PAPERLESS=1
            [[ -s "$(_paperless_token_file)" ]] || echo "Hinweis: noch kein Token — mit t setzen, sonst melden die Tools einen Fehler."
@@ -3298,7 +3277,7 @@ choose_tools_menu() {
     if [[ -n "${SESSION_TOOLS_SCOPE:-}" ]]; then echo "Fähigkeiten NUR für diese Session (${SESSION_TOOLS_SCOPE:0:8}…) — das Verzeichnis bleibt unverändert:"
     else echo "Fähigkeiten für dieses Verzeichnis ($(basename "$PWD")):"; fi
     echo "  1) Tools        eingebaute Werkzeuge (Read, Bash, …)         $ntools aktiv"
-    echo "  2) MCP-Server   externe Programme mit eigenen Tools         Websuche $([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo an || echo aus), pi-Subagenten $([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo an || echo aus), Subagenten-Presets (spawn) $([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo an || echo aus)"
+    echo "  2) MCP-Server   externe Programme mit eigenen Tools         Websuche: Propeller-Plugin, pi-Subagenten $([[ "${CLAU_PI_SUB:-0}" == "1" ]] && echo an || echo aus), Subagenten-Presets (spawn) $([[ "${CLAU_SPAWN_MCP:-0}" == "1" ]] && echo an || echo aus)"
     echo "  3) Skills       Anleitungen, die das Modell bei Bedarf lädt  $([[ ",${CLAU_OWL_TOOLS:-$CLAU_OWL_TOOLS_DEFAULT}," == *",Skill,"* ]] && echo an || echo aus)"
     echo "  0) Zurück"
     printf "Auswahl [1-3, Enter=Zurück]: "
@@ -3318,9 +3297,6 @@ _is_provider_model() { [[ "${1:-}" =~ ^(or|oa|gg|qp|al)- ]]; }
 
 _run_owl() {
   _pi_bei_bedarf
-  if _is_provider_model "$1" && ! curl -sf -m 2 -o /dev/null "${OWL_BASE_URL}/v1/models" 2>/dev/null; then
-    local CLAU_WEBSEARCH=0   # die Websuche läuft über QuiteQue
-  fi
   if [[ "$(effective_backend)" == "nano" ]]; then
     _nano_or_claude "$@"
   else
@@ -3466,10 +3442,10 @@ _conf_fallback_file() {
 
 # Diese Einstellungen dürfen aus der Umgebung kommen und schlagen dann die
 # .clau.conf (devport/VM, Fernsteuerung: CLAU_TEAM=1 clau ..., offline ohne
-# Update-Check/Websuche).
+# Update-Check).
 CLAU_ENV_OVERRIDES=(OWL_BASE_URL CLAU_TEAM CLAU_TEAM_LEAD_MODEL CLAU_TEAM_EXEC_MODEL CLAU_TEAM_MAX_AGENTS
   CLAU_TEAM_SLOTS_121 CLAU_TEAM_STATUS_URL CLAU_TEAM_SUBAGENTS CLAU_TEAM_SET CLAU_API CLAU_API_BIND CLAU_API_TOKEN
-  CLAU_UPDATE_CHECK CLAU_WEBSEARCH CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_WEBUI CLAU_WEBUI_PORT CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
+  CLAU_UPDATE_CHECK CLAU_SOLIDCRAFT CLAU_PICOGK CLAU_TRACE CLAU_ATOMIC_INSTALL CLAU_ATOMIC_HOME CLAU_ATOMIC_VERSION CLAU_ESC CLAU_ESC_TARGET CLAU_ESC_COMPACT CLAU_ESC_FEHLER CLAU_ESC_ABBRUECHE CLAU_ESC_SCHLEIFE CLAU_ESC_FENSTER CLAU_ESC_ZURUECK CLAU_OFFLINE CLAU_OWL_ROUTES CLAU_QQ_USER CLAU_MODEL_FAVS CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_PAPERLESS_URL CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT CLAU_SPAWN_MCP CLAU_A2A CLAU_WEBUI CLAU_WEBUI_PORT CLAU_LIST_MAX CLAU_OWL_BYPASS CLAU_SUDO CLAU_SUDO_MIN)
 
 # Fragt die QuiteQue-Adresse ab und speichert sie global (~/.config/clau/clau.conf). $1=1: auch wenn schon eine gesetzt ist.
 # Ohne Terminal (headless, tmux-Worker) wird nie gefragt.
@@ -4158,7 +4134,6 @@ load_config() {
   : "${CLAU_OFFLINE:=0}"
   if [[ "$CLAU_OFFLINE" == "1" ]]; then
     CLAU_UPDATE_CHECK=0
-    CLAU_WEBSEARCH=0
     export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
   fi
   # Modelle je Rolle (clau --rollen, ~/.config/clau/rollen.json): Standard für die Hauptsitzung,
@@ -4194,7 +4169,6 @@ load_config() {
   : "${CLAU_DISABLE_TOOLS:=}"
   : "${CLAU_DISABLE_ARTIFACT:=0}"
   : "${CLAU_DISABLE_AGENT_VIEW:=0}"
-  : "${CLAU_WEBSEARCH:=1}"
   : "${CLAU_PI_SUB:=0}"
   : "${CLAU_GITEA_PROJECT:=1}"
   : "${CLAU_SPAWN_MCP:=0}"
@@ -4320,7 +4294,6 @@ CLAU_SESSION_NAME="$(_conf_q "${CLAU_SESSION_NAME:-}")"
 CLAU_DISABLE_TOOLS="${CLAU_DISABLE_TOOLS:-}"
 CLAU_DISABLE_ARTIFACT="${CLAU_DISABLE_ARTIFACT:-0}"
 CLAU_DISABLE_AGENT_VIEW="${CLAU_DISABLE_AGENT_VIEW:-0}"
-CLAU_WEBSEARCH="${CLAU_WEBSEARCH:-1}"
 CLAU_GITEA_PROJECT="${CLAU_GITEA_PROJECT:-1}"
 CLAU_PI_SUB="${CLAU_PI_SUB:-0}"
 CLAU_SPAWN_MCP="${CLAU_SPAWN_MCP:-0}"
@@ -4734,7 +4707,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
                                      clau --eskalation status|an|aus|jetzt|zurueck|set k=v   (Statistik am Sessionende)
   CLAU_PICOGK="0"                    1 = PicoGK-Voxel-CAD (Docker, C#) als MCP einschalten, siehe plugins/picogk/picogk_mcp.py
   CLAU_SOLIDCRAFT="0"                1 = SolidCraft-CAD-MCP (Brücke :8311, nur owl-Modelle) einschalten, siehe plugins/solidcraft/solidcraft_mcp.py
-  CLAU_WEBSEARCH="1"                 Lokale QuiteQue-Websuche als MCP-Tool (Default an, ~300 Tokens)
+  (Websuche + Multimedia: Propeller-Plugin, clau --plugin-add propeller)
   CLAU_GITEA=1 / CLAU_GITEA_PORT=3300  Gitea (lokaler Git-Server + Tickets) ein/aus bzw. Port, sonst aus der Einstellung; CLAU_GITEA_PROJECT=0 schaltet es für ein Projekt ab
   CLAU_PI_SUB="0"                    pi als Subagent (MCP-Tool pi_sub); CLAU_PI_SUB_MODEL="owl:129" Modell, CLAU_PI_SUB_MAX="3" gleichzeitig pro Hauptagent (0 = keine Subagenten)
   CLAU_SPAWN_MCP="0"                 1 = MCP spawn (Subagenten-Sitzungen starten/listen/stoppen, Vorlagen-Katalog), siehe clau_spawn_mcp.py
@@ -4755,7 +4728,7 @@ Token-Optimierung (in .clau.conf konfigurierbar):
   CLAU_OWL_MINIMAL_TOOLS="1"         Schlankes Tool-Set + keine MCP-Server für owlAPI (Default an)
   CLAU_OWL_TOOLS="Read,Write,Edit,Bash"  Tool-Allowlist für owl-Modelle (Standard; Hauptmenü x schaltet pro Verzeichnis um)
   CLAU_UPDATE_CHECK="1"              Beim Start gegen GitHub auf Updates prüfen (0 = aus)
-  CLAU_OFFLINE="0"                   1 = ohne Internet: kein Update-Check, keine Websuche, keine Netz-Installation
+  CLAU_OFFLINE="0"                   1 = ohne Internet: kein Update-Check, keine Netz-Installation
   CLAU_TEAM="0"                      1 = Team-Modus (Teamleiter owl-122, Ausführer-Agenten owl-121)
   CLAU_TEAM_LEAD_MODEL="122"         Teamleiter-Modell (QuiteQue-ID)
   CLAU_TEAM_EXEC_MODEL="129"         Ausführer-Modell (Agenten mit model: sonnet)
@@ -4950,7 +4923,6 @@ show_current() {
   echo "Blockierte Tools      : ${CLAU_DISABLE_TOOLS:-<keine>}"
   echo "Artifacts deaktiviert : ${CLAU_DISABLE_ARTIFACT:-0}"
   echo "Agent-View deaktiviert: ${CLAU_DISABLE_AGENT_VIEW:-0}"
-  echo "Websuche (MCP)        : $([[ "${CLAU_WEBSEARCH:-1}" == "1" ]] && echo "an (depth=speed)" || echo "aus")"
   if team_on; then
     echo "Team-Modus            : AN ($(team_set_label), max. $(_team_exec_slots) parallel / ${CLAU_TEAM_MAX_AGENTS:-5} Agenten)"
     team_active && echo "Team-Status-URL       : ${CLAU_TEAM_STATUS_URL}"
@@ -5264,7 +5236,7 @@ choose_model_interactive() {
   echo "Modell: $CLAU_MODEL"
 }
 
-# QuiteQue-Benutzer wählen: gilt für nano, Claude Code, Websuche und Zähler
+# QuiteQue-Benutzer wählen: gilt für nano, Claude Code und Zähler
 choose_user_interactive() {
   echo
   echo "QuiteQue-Benutzer wählen (aktuell: $QQ_USER):"
@@ -6508,12 +6480,6 @@ _interaction_args() {
   if [[ -z "$effort" && "${CLAU_EFFORT:-}" != "medium" ]]; then effort="${CLAU_EFFORT:-}"; fi
   if [[ -n "$effort" ]]; then
     parts+=(--effort "$effort")
-  fi
-  # QuiteQue-Fähigkeiten als System-Prompt-Zusatz (nicht im Team-Modus: dort hängt
-  # schon die Team-Anweisung; Pfad ohne Leerzeichen, weil $extra gesplittet wird)
-  local hint; hint="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/QUITEQUE_HINT.md"
-  if [[ "${CLAU_QQ_HINT:-1}" == "1" && -f "$hint" && "$hint" != *" "* ]] && ! team_on 2>/dev/null; then
-    parts+=(--append-system-prompt-file "$hint")
   fi
   echo "${parts[*]}"
 }
@@ -7822,7 +7788,7 @@ sys.exit(0 if (e or {}).get("tmux") else 1)' \
 
 # ── Tools/MCP nur für EINE Session ───────────────────────────────────────────
 # Überschreibt die Verzeichnis-Einstellung (.clau.conf) für diese Session; gespeichert in .clau-session-meta.json.
-SESSION_TOOL_VARS=(CLAU_OWL_TOOLS CLAU_WEBSEARCH CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK
+SESSION_TOOL_VARS=(CLAU_OWL_TOOLS CLAU_PAPERLESS CLAU_SOLIDCRAFT CLAU_PICOGK
   CLAU_PI_SUB CLAU_PI_SUB_MODEL CLAU_PI_SUB_MAX CLAU_GITEA_PROJECT
   CLAU_ROLLE_SUBAGENT_MODELL CLAU_ROLLE_SUBAGENT_EFFORT)
 SESSION_TOOLS_SCOPE=""
@@ -8058,7 +8024,6 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
       for _m in "${_mcp_list[@]}"; do
         case "$(echo "$_m" | tr -d ' ')" in
           paperless)   CLAU_PAPERLESS=1 ;;
-          websearch)   CLAU_WEBSEARCH=1 ;;
           solidcraft)  CLAU_SOLIDCRAFT=1 ;;
           picogk)      CLAU_PICOGK=1 ;;
           pi_sub)      CLAU_PI_SUB=1 ;;

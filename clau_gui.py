@@ -9,7 +9,7 @@ aus clau.sh (bzw. den Sidecar-Dateien) und führt Aktionen über die nicht-inter
 clau-Flags aus. Die Kernlogik bleibt in clau.sh (Single Source of Truth).
 
 Bereiche:
-  * Config-Leiste   aktueller Ordner + Zusammenfassung (Modell, Harness, Autonomie, Team, Websuche)
+  * Config-Leiste   aktueller Ordner + Zusammenfassung (Modell, Harness, Autonomie, Team)
   * Modellwahl      Presets (Claude + owl) + Qwen-Optionen + freies Feld → clau --set-model
   * Session-Tabelle Hier/Alle, Aktionen: Neu, Fortsetzen, Umbenennen, Export, Löschen, tmux fixieren
   * tmux-Panel      tmux ls + Anbinden / Beenden
@@ -64,7 +64,6 @@ DISPLAY_KEYS = {
     "CLAU_QWEN_MODEL": "Qwen-Modell",
     "CLAU_INTERACTION_LEVEL": "Autonomie",
     "CLAU_TEAM": "Team",
-    "CLAU_WEBSEARCH": "Websuche",
     "CLAU_TMUX": "tmux",
 }
 

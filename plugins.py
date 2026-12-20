@@ -180,8 +180,8 @@ def _git_origin(ordner):
 
 # ── Git robust (Linux, Mac, Windows) ─────────────────────────────────────────
 
-# Kurznamen für bekannte Plugins: `clau --plugin-add kicad`. HTTPS, weil das ohne SSH-Schlüssel
-# geht (Windows: Git Credential Manager fragt bei privaten Repos selbst nach der Anmeldung).
+# Kurznamen für bekannte Plugins: `clau --plugin-add kicad`. HTTPS als Grundadresse (geht ohne SSH-Schlüssel; Windows: Git
+# Credential Manager fragt bei privaten Repos selbst); wo ein SSH-Schlüssel für GitHub da ist, nimmt _git_run zuerst den.
 KATALOG = {
     "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
     "propeller": "https://github.com/DavidFroe/propeller.git",
@@ -225,16 +225,40 @@ def _git_env():
     return env
 
 
+def _github_https(args):
+    """True, wenn der git-Aufruf ein https://github.com-Repo betrifft: Klon-Adresse oder der origin des Ordners bei fetch/pull."""
+    if "clone" in args:
+        return any(isinstance(a, str) and a.startswith("https://github.com/") for a in args)
+    if args[:1] == ["-C"] and len(args) > 2 and args[2] in ("fetch", "pull"):
+        return (_git_origin(args[1]) or "").startswith("https://github.com/")
+    return False
+
+
 def _git_run(args, timeout=300, cwd=None):
-    """git ausführen → (Rückgabewert, stderr). Fehlendes git/Zeitüberschreitung werden Meldungen, keine Abstürze."""
+    """git ausführen → (Rückgabewert, stderr). Fehlendes git/Zeitüberschreitung werden Meldungen, keine Abstürze.
+    Bei GitHub-HTTPS-Adressen (Katalog) zuerst per SSH-Schlüssel (ohne Abfrage, privates Repo geht dann ohne Anmeldung),
+    erst wenn das scheitert wie angegeben über HTTPS."""
+    if _github_https(args):
+        rc, err = _git_run1(args, timeout, cwd, ssh=True)
+        if rc == 0:
+            return rc, err
+    return _git_run1(args, timeout, cwd)
+
+
+def _git_run1(args, timeout=300, cwd=None, ssh=False):
     exe = _git_exe()
     if not exe:
         return 127, ("git wurde nicht gefunden. Windows: Git for Windows installieren "
                      "(https://git-scm.com) oder das Setup install.cmd erneut ausführen.")
     # core.autocrlf=false: Skripte behalten LF (CRLF zerstört #!-Zeilen); longpaths: lange Windows-Pfade.
-    voll = [exe, "-c", "protocol.ext.allow=never", "-c", "core.autocrlf=false", "-c", "core.longpaths=true", *args]
+    voll = [exe, "-c", "protocol.ext.allow=never", "-c", "core.autocrlf=false", "-c", "core.longpaths=true"]
+    env = _git_env()
+    if ssh:
+        voll += ["-c", "url.git@github.com:.insteadOf=https://github.com/"]
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=10"
     try:
-        r = subprocess.run(voll, capture_output=True, text=True, timeout=timeout, env=_git_env(), cwd=cwd)
+        r = subprocess.run(voll + [*args], capture_output=True, text=True, timeout=timeout, env=env, cwd=cwd)
         return r.returncode, (r.stderr or "").strip()
     except subprocess.TimeoutExpired:
         return 124, "git: Zeitüberschreitung nach %d s (Netz oder Anmeldung hängt)." % timeout
