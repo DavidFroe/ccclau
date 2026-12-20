@@ -188,6 +188,44 @@ def budget_lesen(tn):
     return None
 
 
+def strom_lesen(tn):
+    """QuiteQue-Stromkosten der Sitzung (Neben-Datei <sid>.cost.jsonl des Proxys), auch im Sandbox-HOME.
+
+    QuiteQue liefert pro Antwort cost.power_usd; Claude Code schreibt sie nicht ins Protokoll. Der Proxy notiert sie
+    in eine Neben-Datei. Rückgabe: {strom_usd, strom_preis_usd_per_kwh, strom_geschaetzt, anfragen} oder None, wenn
+    QuiteQue keine Stromkosten gemeldet hat."""
+    id8 = tn[5:]
+    wurzeln = [os.path.expanduser("~/.local/share/clau/usage")]
+    try:
+        info = json.load(open(os.path.join(SANDBOXDIR, id8 + ".json"), encoding="utf-8"))
+        if info.get("home"):
+            wurzeln.insert(0, os.path.join(info["home"], ".local", "share", "clau", "usage"))
+    except (OSError, ValueError):
+        pass
+    for w in wurzeln:
+        for f in glob.glob(os.path.join(w, id8 + "*.cost.jsonl")):
+            summe, preis, geschaetzt, n = 0.0, None, False, 0
+            try:
+                for z in open(f, encoding="utf-8"):
+                    try:
+                        o = json.loads(z)
+                    except ValueError:
+                        continue
+                    if o.get("power_usd") is None:
+                        continue
+                    summe += float(o["power_usd"])
+                    n += 1
+                    if o.get("power_price_usd_per_kwh") is not None:
+                        preis = o["power_price_usd_per_kwh"]
+                    geschaetzt = geschaetzt or bool(o.get("is_estimate"))
+            except OSError:
+                continue
+            if n:
+                return {"strom_usd": round(summe, 6), "strom_preis_usd_per_kwh": preis,
+                        "strom_geschaetzt": geschaetzt, "anfragen": n}
+    return None
+
+
 def bedient_auswerten(zeilen, modell):
     """Angefordertes und tatsächlich antwortendes Modell, Triage, Engine. Fehlende Header → null, nie geraten."""
     bedient, engines, triage = {}, {}, []
@@ -349,6 +387,11 @@ def sitzung(wer, modell="", pfad=""):
     r["sitzung"] = tn
     r["protokoll"] = p
     r.update(bedient_auswerten(served_lesen(tn), m))
+    st = strom_lesen(tn)
+    if st:
+        r["strom_usd"] = st["strom_usd"]
+        r["strom_preis_usd_per_kwh"] = st["strom_preis_usd_per_kwh"]
+        r["strom_geschaetzt"] = st["strom_geschaetzt"]
     b = budget_lesen(tn)
     if b:
         r["budget"] = b

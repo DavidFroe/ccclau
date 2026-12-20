@@ -145,6 +145,31 @@ def _served_notieren(angefordert, resp):
         pass
 
 
+COST_FILE = os.environ.get("OWL_COST_FILE", "")
+
+
+def _strom_notieren(oai):
+    """QuiteQue-Stromkosten (cost.power_usd / power_price_usd_per_kwh / is_estimate) in eine Neben-Datei schreiben.
+
+    QuiteQue liefert sie im Antwortkörper (neben usage), Claude Code schreibt sie aber nicht ins Sitzungsprotokoll.
+    Der Proxy kann .jsonl von Claude Code nicht selbst schreiben – daher dieselbe Neben-Datei wie served/budget;
+    clau --spawn-result liest sie und zeigt strom_usd / strom_preis_usd_per_kwh / strom_geschaetzt."""
+    if not COST_FILE or not isinstance(oai, dict):
+        return
+    c = oai.get("cost")
+    if not isinstance(c, dict):
+        c = (oai.get("usage") or {}).get("cost") if isinstance(oai.get("usage"), dict) else None
+    if not isinstance(c, dict) or c.get("power_usd") is None:
+        return
+    try:
+        with open(COST_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(time.time()), "power_usd": c.get("power_usd"),
+                                "power_price_usd_per_kwh": c.get("power_price_usd_per_kwh"),
+                                "is_estimate": c.get("is_estimate")}, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
 def _reasoning_geschaetzt(usage):
     """True/False, wenn QuiteQue die Denk-Tokens als geschätzt (estimated) kennzeichnet; None = kein Flag gemeldet."""
     if not isinstance(usage, dict):
@@ -709,6 +734,7 @@ class StreamTranslator:
             if _r is not None:
                 self.reasoning_tokens = _r
             self.cached_tokens = (data["usage"].get("prompt_tokens_details") or {}).get("cached_tokens")
+        _strom_notieren(data)      # QuiteQue sendet cost meist im letzten Chunk neben usage; schreibt nur, wenn power_usd da ist
 
         if not choices:
             return ""
@@ -1275,6 +1301,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
     def _single(self, owl_resp, model_name, est_input_tokens=0, target=None):
         try:
             ant = oai_resp_to_ant(owl_resp.json(), model_name, est_input_tokens, getattr(self, "_skala", 1.0))
+            _strom_notieren(owl_resp.json())
             _u = owl_resp.json().get("usage") or {}
             record_usage(target or OWL_MODEL, _u.get("prompt_tokens") or est_input_tokens,
                          ant["usage"]["output_tokens"],
