@@ -373,6 +373,8 @@ def backend_headers(base):
     h = {"Content-Type": "application/json"}
     if base not in EXTERN:
         h.update({"X-OwlTrail-User": OWL_USER, **MAX_WAIT_HEADERS, **ACTIVITY_HEADERS})
+        if BUDGET is not None:
+            h.update(BUDGET.kopfzeilen())             # Verbrauchsgrenze, die QuiteQue durchsetzt
     if base in ROUTE_KEYS:
         h["Authorization"] = "Bearer " + ROUTE_KEYS[base]
     return h
@@ -1011,7 +1013,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self._error_json(400, clau_header.anzeigename(meldung) + " (Anfrage nicht ausgeführt, Details im Proxy-Log)")
 
     def _handle(self, req):
-        if BUDGET is not None and BUDGET.zustand() == "erschoepft":
+        if BUDGET is not None and BUDGET.gesperrt:      # QuiteQue hat budget_exceeded gemeldet: nichts mehr senden
             log(f"✗ Budget erschöpft ({BUDGET.text()}) – Anfrage abgelehnt")
             self._error_json(400, f"Budget erschöpft ({BUDGET.text()}). Der Master hat dieser Sitzung diese Grenze gesetzt – "
                                   "bitte nichts Weiteres versuchen, die Arbeit ist beendet.")
@@ -1183,7 +1185,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 log(f"  → als Kontext-Überlauf an Claude Code gemeldet: {ctx_msg[:120]}")
                 self._fail(400, ctx_msg, sse)
                 return
-            if "balance_depleted" in body_text:
+            if "budget_exceeded" in body_text:
+                if BUDGET is not None:
+                    BUDGET.sperren()
+                self._fail(400, "Budget erschöpft – QuiteQue hat die Grenze dieser Sitzung erreicht (budget_exceeded). "
+                                "Der Master hat sie gesetzt; die Arbeit ist beendet, bitte nichts Weiteres versuchen.", sse)
+            elif "balance_depleted" in body_text:
                 self._fail(status,
                     "QuiteQue-Guthaben aufgebraucht. Bitte aufladen: "
                     + os.environ.get("OWL_BASE_URL", "http://11.0.0.13:7077").rstrip("/") + "/account", sse)
@@ -1651,6 +1658,11 @@ class ControlHandler(BaseHTTPRequestHandler):
                 global CLAW_COMPACT
                 CLAW_COMPACT = bool(d.get("aktiv", True))
                 self._send(200, {"claw": CLAW_COMPACT})
+            elif self.path.startswith("/budget"):
+                if BUDGET is None:
+                    self._send(409, {"fehler": "Diese Sitzung wurde ohne Budget gestartet – Aufstocken geht nur bei gesetztem Budget"})
+                else:
+                    self._send(200, BUDGET.aufstocken(d.get("usd"), d.get("tokens")))
             elif self.path.startswith("/trace"):
                 self._send(200, {"aktiv": AKT.setze(d.get("aktiv", True))} if AKT is not None else {"fehler": "nicht geladen"})
             else:
@@ -1670,7 +1682,8 @@ def _registrieren(port, ctl_port):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"port": port, "steuerung": ctl_port, "token": CTL_TOKEN, "pid": os.getpid(), "modell": OWL_MODEL,
                        "cwd": os.environ.get("OWL_REG_CWD") or os.getcwd(), "gestartet": time.time(),
-                       "esc_datei": os.environ.get("OWL_ESC_FILE", ""), "trace_datei": os.environ.get("OWL_TRACE_FILE", "")}, f)
+                       "esc_datei": os.environ.get("OWL_ESC_FILE", ""), "trace_datei": os.environ.get("OWL_TRACE_FILE", ""),
+                       "budget_id": BUDGET.basis_id if BUDGET is not None else ""}, f)
     except OSError:
         return
     import atexit
@@ -1686,7 +1699,7 @@ def main():
         extra += " routes=" + ",".join(f"{k}→{u}" for k, (u, _) in ROUTES.items())
     if THREADED or SLOT_LIMITS_SPEC:
         extra += f" routing=owl-<ID> threaded={THREADED} slots={SLOT_LIMITS_SPEC or '-'}"
-    if ESC is not None or AKT is not None:
+    if ESC is not None or AKT is not None or BUDGET is not None:
         ctl = ThreadingHTTPServer(("127.0.0.1", 0), ControlHandler)
         threading.Thread(target=ctl.serve_forever, daemon=True).start()
         _registrieren(port, ctl.server_address[1])

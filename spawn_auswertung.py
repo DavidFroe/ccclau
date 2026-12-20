@@ -126,6 +126,25 @@ def served_lesen(tn):
     return zeilen
 
 
+def budget_lesen(tn):
+    """Budget-Stand der Sitzung (Datei des Proxys <sid>.budget.json), auch im Sandbox-HOME; None ohne Budget."""
+    id8 = tn[5:]
+    wurzeln = [os.path.expanduser("~/.local/share/clau/usage")]
+    try:
+        info = json.load(open(os.path.join(SANDBOXDIR, id8 + ".json"), encoding="utf-8"))
+        if info.get("home"):
+            wurzeln.insert(0, os.path.join(info["home"], ".local", "share", "clau", "usage"))
+    except (OSError, ValueError):
+        pass
+    for w in wurzeln:
+        for f in glob.glob(os.path.join(w, id8 + "*.budget.json")):
+            try:
+                return json.load(open(f, encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+    return None
+
+
 def bedient_auswerten(zeilen, modell):
     """Angefordertes und tatsächlich antwortendes Modell, Triage, Engine. Fehlende Header → null, nie geraten."""
     bedient, engines, triage = {}, {}, []
@@ -285,6 +304,14 @@ def sitzung(wer, modell="", pfad=""):
     r["sitzung"] = tn
     r["protokoll"] = p
     r.update(bedient_auswerten(served_lesen(tn), m))
+    b = budget_lesen(tn)
+    if b:
+        r["budget"] = b
+        try:
+            import modelle_live
+            r["budget_quiteque"] = modelle_live.budget_stand(b.get("id") or "clau-" + tn[5:])
+        except Exception:
+            r["budget_quiteque"] = None
     if not r.get("engine") and (m or "").startswith("owl:"):      # Steckbrief: engine aus /v1/models, wenn QuiteQue sie meldet
         try:
             import modelle_live
@@ -324,6 +351,11 @@ def text(r):
             r["triage"] or "-", r.get("engine") or "-", "  ⚠ anderes Modell" if r.get("abweichung") else ""))
         if r.get("hinweis_bedient"):
             z.append("Hinweis   " + r["hinweis_bedient"])
+    if r.get("budget"):
+        b = r["budget"]
+        z.append("Budget    %s – %s%s%s" % (b.get("zustand"), ("%d von %d Tokens" % (b["tokens"], b["limit_tokens"])) if b.get("limit_tokens") else "%d Tokens" % b["tokens"],
+                                          (", %.4f von %.4f $" % (b["usd"], b["limit_usd"])) if b.get("limit_usd") else "",
+                                          "  (Runde %d)" % b["runde"] if b.get("runde") else ""))
     if r.get("hinweis_reasoning"):
         z.append("Hinweis   " + r["hinweis_reasoning"])
     return "\n".join(z)

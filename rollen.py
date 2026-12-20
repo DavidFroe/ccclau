@@ -151,10 +151,12 @@ def setzen(rolle, paare):
 
 
 PRESET_HARNESSE = ("pi", "claude")
-SANDBOX_FELDER = ("sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns")
+SANDBOX_FELDER = ("sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_tokens", "budget_usd")
 SANDBOX_PRUEFUNG = {"sandbox_mem": re.compile(r"^\d+[KMGT]?$"), "sandbox_cpu": re.compile(r"^\d+%$"),
-                    "sandbox_zeit": re.compile(r"^\d+$"), "max_turns": re.compile(r"^\d+$")}
-SANDBOX_HILFE = {"sandbox_mem": "z. B. 2G", "sandbox_cpu": "z. B. 100%", "sandbox_zeit": "Sekunden", "max_turns": "Anzahl Modell-Anfragen"}
+                    "sandbox_zeit": re.compile(r"^\d+$"), "max_turns": re.compile(r"^\d+$"),
+                    "budget_tokens": re.compile(r"^\d+$"), "budget_usd": re.compile(r"^\d+(\.\d+)?$")}
+SANDBOX_HILFE = {"sandbox_mem": "z. B. 2G", "sandbox_cpu": "z. B. 100%", "sandbox_zeit": "Sekunden", "max_turns": "Anzahl Modell-Anfragen",
+                 "budget_tokens": "ganze Zahl", "budget_usd": "z. B. 5 oder 2.5"}
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 
@@ -605,7 +607,7 @@ def assistent(aktion, a, erzwingen=False):
             return out
     paare = [("modell", modell), ("harness", harness)]
     for k_in, k_out in (("effort", "effort"), ("tools", "tools"), ("werkzeuge", "tools"), ("sandbox_mem", "sandbox_mem"),
-                        ("sandbox_cpu", "sandbox_cpu"), ("sandbox_zeit", "sandbox_zeit"), ("max_turns", "max_turns"), ("sandbox", "sandbox"), ("beschreibung", "info"),
+                        ("sandbox_cpu", "sandbox_cpu"), ("sandbox_zeit", "sandbox_zeit"), ("max_turns", "max_turns"), ("budget_tokens", "budget_tokens"), ("budget_usd", "budget_usd"), ("sandbox", "sandbox"), ("beschreibung", "info"),
                         ("info", "info"), ("prompt", "prompt"), ("nur_lesen", "nur_lesen"), ("pruefung_befehl", "pruefung")):
         if k_in in a and a[k_in] is not None:
             v = a[k_in]

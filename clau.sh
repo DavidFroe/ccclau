@@ -882,6 +882,10 @@ _start_owl_proxy() {
     threaded=1
     slot_limits="$(team_exec_model)=$(_team_exec_slots)"
   fi
+  local bpi="" bpo=""
+  if [[ -n "${_BUDGET_T:-}${_BUDGET_U:-}" && -n "${_BUDGET_ID:-}" ]]; then
+    read -r bpi bpo < <(python3 "$CLAU_DIR/modelle_live.py" preis "$owl_id" 2>/dev/null || echo "0 0")
+  fi
   local esc_t="${CLAU_ESC_TARGET:-}"; esc_t="${esc_t#owl:}"
   OWL_ESC="${CLAU_ESC:-0}" OWL_ESC_TARGET="$esc_t" OWL_ESC_TARGET_CTX="$([[ -n "$esc_t" ]] && owl_context_window "$esc_t")" \
   OWL_ESC_COMPACT_MAX="${CLAU_ESC_COMPACT:-3}" OWL_ESC_FEHLER_MAX="${CLAU_ESC_FEHLER:-5}" \
@@ -892,6 +896,8 @@ _start_owl_proxy() {
   OWL_PROXY_THREADED="$threaded" OWL_SLOT_LIMITS="$slot_limits" OWL_ROUTES="${CLAU_OWL_ROUTES:-}" \
   OWL_CLAW_COMPACT="$([[ "${CLAU_COMPACT_MODE:-harness}" == "harness" && "${CLAU_KOMPAKT:-0}" != "1" ]] && echo 0 || echo 1)" \
   OWL_FORGE="$([[ "${CLAU_FORGE:-0}" == "1" ]] && echo 1 || echo 0)" \
+  OWL_BUDGET_TOKENS="${_BUDGET_T:-}" OWL_BUDGET_USD="${_BUDGET_U:-}" OWL_BUDGET_ID="${_BUDGET_ID:-}" OWL_PRICE_IN="$bpi" OWL_PRICE_OUT="$bpo" \
+  OWL_BUDGET_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.budget.json" \
   OWL_SERVED_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.served.jsonl" OWL_TRIAGE_AUS="${CLAU_TRIAGE_AUS:-0}" \
   OWL_USAGE_FILE="${CLAU_USAGE_FILE:-}" OWL_STATUS_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.status.json" \
   OWL_PROXY_PORT="$port" OWL_MODEL="$owl_id" OWL_BASE_URL="${OWL_BASE_URL}/v1" OWL_PROXY_USER="$QQ_USER" \
@@ -4583,6 +4589,8 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
   clau --spawn … --preset NAME    Modell/Effort/Werkzeuge/Sandbox aus dem Preset (clau --rollen preset-assistent …)
+  clau --spawn … --budget-usd 5 --budget-tokens 200000   Verbrauchsgrenze (QuiteQue sperrt mit 403 budget_exceeded; nur owl-Modelle)
+  clau --spawn-budget <id8|Name> [--usd 5] [--tokens N]  Budget ansehen bzw. nach dem Stopp neu geben (frische Budget-ID) und „weiter“ schicken
   clau --spawn-result <id8|Name> [--json] [--wait [Sek]]   Auswertung: Status, Tokens, Werkzeuge, Fehler, Dauer, Kosten, Dateien
   clau --modelle [--json] [--filter lokal|gratis|online|text|vision|tools] [--anbieter N] [--auch-offline] [--id ID]
                                   alle Modelle live von QuiteQue (Cache nur als Rückfall)
@@ -7921,6 +7929,9 @@ _tmux_wrap() {
     [[ -z "${_START_PROMPT:-}" ]] || printf 'export CLAU_TMUX_START_PROMPT=%q\n' "$_START_PROMPT"
     [[ -z "${EFFORT_LEVEL:-}" ]] || printf 'export CLAU_TMUX_EFFORT=%q\n' "$EFFORT_LEVEL"
     [[ -z "${_SPAWN_TOOLS:-}" ]] || printf 'export CLAU_TMUX_TOOLS=%q\n' "$_SPAWN_TOOLS"
+    if [[ -n "${_BUDGET_TOKENS:-}${_BUDGET_USD:-}" ]]; then      # Verbrauchsgrenze: QuiteQue setzt sie durch (X-Budget-*-Header über den Proxy)
+      printf 'export CLAU_TMUX_BUDGET_TOKENS=%q CLAU_TMUX_BUDGET_USD=%q CLAU_TMUX_BUDGET_ID=%q\n' "${_BUDGET_TOKENS:-}" "${_BUDGET_USD:-}" "clau-${sid:0:8}"
+    fi
     if [[ "${_SANDBOX:-0}" == "1" ]]; then     # --sandbox: der ganze Lauf geht durch sandbox.py (systemd-run, eigener Benutzer)
       local _sbo=(run --ordner "$PWD" --id8 "${sid:0:8}")
       [[ -z "${_SB_MEM:-}" ]] || _sbo+=(--speicher "$_SB_MEM"); [[ -z "${_SB_CPU:-}" ]] || _sbo+=(--cpu "$_SB_CPU")
@@ -7971,9 +7982,12 @@ TMUXLOOP
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
 _spawn_cmd() {
   local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
+  local budget_t="" budget_u=""
   local sandbox=0 preset="" sb_mem="" sb_cpu="" sb_zeit="" sb_turns="" sb_erlaubt="" sb_user=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --budget-tokens) budget_t="${2:-}"; shift 2 ;;
+      --budget-usd) budget_u="${2:-}"; shift 2 ;;
       --sandbox) sandbox=1; shift ;;
       --sandbox-mem) sb_mem="${2:-}"; shift 2 ;;
       --sandbox-cpu) sb_cpu="${2:-}"; shift 2 ;;
@@ -8004,11 +8018,11 @@ _spawn_cmd() {
   if [[ -n "$preset" ]]; then              # Preset: Modell/Effort/Werkzeuge/Sandbox als Vorgabe (ausdrücklich Gesetztes geht vor)
     local _pj; _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
     [[ -n "$_pj" && "$_pj" != "{}" ]] || { echo "--spawn: kein Preset '$preset' (clau --rollen presets)" >&2; return 1; }
-    local _pm _pe _pt _ps _pmem _pcpu _pzeit _pturns
-    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; IFS= read -r _pmem; IFS= read -r _pcpu; IFS= read -r _pzeit; IFS= read -r _pturns; } < <(python3 -c '
+    local _pm _pe _pt _ps _pmem _pcpu _pzeit _pturns _pbt _pbu
+    { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; IFS= read -r _pmem; IFS= read -r _pcpu; IFS= read -r _pzeit; IFS= read -r _pturns; IFS= read -r _pbt; IFS= read -r _pbu; } < <(python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns"):
+for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", "sandbox_zeit", "max_turns", "budget_tokens", "budget_usd"):
     print(d.get(k, ""))' "$_pj")
     [[ -n "$model" || -z "$_pm" ]] || model="$_pm"
     [[ -n "$effort" || -z "$_pe" ]] || effort="$_pe"
@@ -8016,6 +8030,7 @@ for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", 
     [[ "$_ps" != "ja" ]] || sandbox=1
     [[ -n "$sb_mem" || -z "$_pmem" ]] || sb_mem="$_pmem"; [[ -n "$sb_cpu" || -z "$_pcpu" ]] || sb_cpu="$_pcpu"
     [[ -n "$sb_zeit" || -z "$_pzeit" ]] || sb_zeit="$_pzeit"; [[ -n "$sb_turns" || -z "$_pturns" ]] || sb_turns="$_pturns"
+    [[ -n "$budget_t" || -z "$_pbt" ]] || budget_t="$_pbt"; [[ -n "$budget_u" || -z "$_pbu" ]] || budget_u="$_pbu"
   fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
@@ -8031,6 +8046,8 @@ for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", 
   [[ "$tools" =~ ^[A-Za-z0-9_,:.*-]*$ ]] || { echo "--spawn: --tools erwartet Werkzeugnamen mit Komma (z. B. Read,Glob,Grep)" >&2; return 1; }
   [[ -d "$dir" ]] || { echo "--spawn: Ordner fehlt: $dir" >&2; return 1; }
   dir="$(cd "$dir" && pwd)"
+  [[ -z "$budget_t" || "$budget_t" =~ ^[0-9]+$ ]] || { echo "--spawn: --budget-tokens erwartet eine ganze Zahl" >&2; return 1; }
+  [[ -z "$budget_u" || "$budget_u" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "--spawn: --budget-usd erwartet eine Zahl (z. B. 5 oder 2.5)" >&2; return 1; }
   [[ "$effort" != "xhigh" ]] || effort="max"      # xhigh gilt als Alias für max
   case "$effort" in ""|low|medium|high|max) ;; *) echo "--spawn: --effort '$effort' ist nicht erlaubt – erlaubt sind low, medium, high, max (xhigh = max)" >&2; return 1 ;; esac
   if [[ -n "$pfile" ]]; then
@@ -8141,6 +8158,7 @@ PY
   [[ -z "$effort" ]] || EFFORT_LEVEL="$effort"
   _START_PROMPT="$prompt"
   _SPAWN_TOOLS="$tools"
+  _BUDGET_TOKENS="$budget_t"; _BUDGET_USD="$budget_u"
   _SANDBOX="$sandbox"; _SB_MEM="$sb_mem"; _SB_CPU="$sb_cpu"; _SB_ZEIT="$sb_zeit"; _SB_TURNS="$sb_turns"; _SB_ERLAUBT="$sb_erlaubt"; _SB_USER="$sb_user"
   _A2A_NAME="${name//[^A-Za-z0-9_-]/_}"; _A2A_NAME="${_A2A_NAME:0:40}"; _A2A_MODELL="${mdl:-$model}"
   _STUFEN_JOB="$stufen_job"
@@ -10335,6 +10353,10 @@ parse_args() {
         shift
         exec python3 "$CLAU_DIR/spawn_auswertung.py" "$@"
         ;;
+      --spawn-budget)                 # Budget ansehen/aufstocken: clau --spawn-budget <id8|Name> [--usd 5] [--tokens N]
+        shift
+        exec python3 "$CLAU_DIR/spawn_budget.py" "$@"
+        ;;
       --modelle)                      # Live-Modellliste der Middleware (Cache nur als Rückfall)
         shift
         exec python3 "$CLAU_DIR/modelle_live.py" modelle "$@"
@@ -10508,6 +10530,8 @@ for a in st.agenten():
         CLI_BACKEND_OVERRIDE="${CLAU_TMUX_CLI_BACKEND_OVERRIDE:-}"
         [[ -z "${CLAU_TMUX_START_PROMPT_FILE:-}" || ! -r "${CLAU_TMUX_START_PROMPT_FILE:-}" ]] || CLAU_TMUX_START_PROMPT="$(cat "$CLAU_TMUX_START_PROMPT_FILE")"   # Sandbox: Auftrag liegt als Datei bereit
         _START_PROMPT="${CLAU_TMUX_START_PROMPT:-}"
+        _BUDGET_T="${CLAU_TMUX_BUDGET_TOKENS:-}"; _BUDGET_U="${CLAU_TMUX_BUDGET_USD:-}"; _BUDGET_ID="${CLAU_TMUX_BUDGET_ID:-}"   # nur für den Proxy dieser Sitzung, nicht an Unter-Agenten vererben
+        unset CLAU_TMUX_BUDGET_TOKENS CLAU_TMUX_BUDGET_USD CLAU_TMUX_BUDGET_ID
         EFFORT_LEVEL="${CLAU_TMUX_EFFORT:-${EFFORT_LEVEL:-}}"
         # Werkzeugliste des Spawns (nur diese Built-in-Werkzeuge): Claude-Modelle --tools, owl-Modelle CLAU_OWL_TOOLS
         CLAU_SPAWN_TOOLS="${CLAU_TMUX_TOOLS:-}"

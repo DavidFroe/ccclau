@@ -263,6 +263,35 @@ def pruefen(modell_id, live=True):
             "einzel_session": einzel, "hinweise": hinweise, "quelle": d["quelle"], "modell": n}
 
 
+def preis(kennung):
+    """(Eingabe, Ausgabe) in $ je Mio Tokens aus der Modellliste; (0, 0) bei gratis, None wenn unbekannt."""
+    k = str(kennung)[4:] if str(kennung).startswith("owl:") else str(kennung)
+    try:
+        roh, _q, _a = holen(zeit=4)
+    except KeineListe:
+        return None
+    for m in roh:
+        if k in (str(m.get("numerical_id")), str(m.get("id"))):
+            p = m.get("pricing") or {}
+            return (0.0, 0.0) if p.get("is_free") else (p.get("input_per_mtok") or 0.0, p.get("output_per_mtok") or 0.0)
+    return None
+
+
+def budget_stand(budget_id, zeit=5):
+    """GET /v1/budget/<id> von QuiteQue als dict, sonst None (Endpunkt fehlt/nicht erreichbar)."""
+    import re as _re
+    url = _url()
+    if not _re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(budget_id)) or not url or "<" in url or "quiteque.example" in url:
+        return None
+    try:
+        req = urllib.request.Request(url + "/v1/budget/" + str(budget_id), headers=_kopf())
+        with urllib.request.urlopen(req, timeout=zeit) as r:
+            d = json.loads(r.read().decode("utf-8"))
+        return d if isinstance(d, dict) else None
+    except Exception:
+        return None
+
+
 def triage_zaehler(zeit=5):
     """QuiteQue /status: total_triage_hits und total_passthrough (None, wenn nicht abrufbar oder nicht gemeldet)."""
     leer = {"triage_treffer": None, "durchgereicht": None, "quelle": None}
@@ -346,6 +375,13 @@ def anbieter_tabelle(d):
 
 
 def main(argv):
+    if len(argv) == 2 and argv[0] == "preis":          # clau.sh: "<ein> <aus>" je Mio Tokens
+        p = preis(argv[1])
+        print("%s %s" % p if p else "0 0")
+        return 0
+    if len(argv) == 2 and argv[0] == "budget":
+        print(json.dumps(budget_stand(argv[1]), ensure_ascii=False))
+        return 0
     if not argv or argv[0] not in ("modelle", "anbieter"):
         print(__doc__, file=sys.stderr)
         return 2
