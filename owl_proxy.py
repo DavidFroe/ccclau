@@ -119,6 +119,13 @@ STATUS_FILE = os.environ.get("OWL_STATUS_FILE", "")
 # Pro Antwort eine Zeile: angefordertes Modell, tatsächlich antwortendes (X-Served-Model), Engine (X-Engine-Key), Triage (X-Triage).
 # Fehlt ein Header (QuiteQue liefert sie erst künftig), bleibt das Feld null – nie geraten.
 SERVED_FILE = os.environ.get("OWL_SERVED_FILE", "")
+import budget as _budget_modul      # Verbrauchsgrenze (OWL_BUDGET_TOKENS / OWL_BUDGET_USD); None = keine Grenze
+BUDGET = _budget_modul.Budget.aus_umgebung()
+
+
+def _budget_zaehlen(eingabe, ausgabe):
+    if BUDGET is not None:
+        BUDGET.zaehlen(eingabe, ausgabe)
 # Triage ausschalten (Benchmarks: das angeforderte Modell soll wirklich antworten). Name/Wert des Schalters legt QuiteQue fest;
 # bis dahin gilt diese Annahme und ist über OWL_TRIAGE_AUS_HEADER änderbar ("Name: Wert").
 TRIAGE_AUS = os.environ.get("OWL_TRIAGE_AUS", "0") == "1"
@@ -902,6 +909,7 @@ class StreamTranslator:
         self._akt_tools()
         if self.akt is not None:
             self.akt.ende(self.h, self.stop_reason or "end_turn", self.input_tokens, self.output_tokens)
+        _budget_zaehlen(self.input_tokens, self.output_tokens)
         out.append(self._evt("message_delta", {
             "type": "message_delta",
             "delta": {"stop_reason": self.stop_reason or "end_turn",
@@ -1003,6 +1011,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 self._error_json(400, clau_header.anzeigename(meldung) + " (Anfrage nicht ausgeführt, Details im Proxy-Log)")
 
     def _handle(self, req):
+        if BUDGET is not None and BUDGET.zustand() == "erschoepft":
+            log(f"✗ Budget erschöpft ({BUDGET.text()}) – Anfrage abgelehnt")
+            self._error_json(400, f"Budget erschöpft ({BUDGET.text()}). Der Master hat dieser Sitzung diese Grenze gesetzt – "
+                                  "bitte nichts Weiteres versuchen, die Arbeit ist beendet.")
+            return
         model_name = req.get("model", "claude-sonnet-4-6")
         target = resolve_model(model_name)
         if ESC is not None:
@@ -1038,6 +1051,10 @@ class ProxyHandler(BaseHTTPRequestHandler):
         if stream:
             oai_payload["stream_options"] = {"include_usage": True}
 
+        if BUDGET is not None and BUDGET.warnung_faellig():
+            oai_payload["messages"].append({"role": "user", "content": (
+                f"<system-reminder>Budget zu {int(_budget_modul.WARN * 100)} % verbraucht ({BUDGET.text()}). "
+                "Schließe die Arbeit jetzt ab und gib dein Ergebnis ab; beginne nichts Neues.</system-reminder>")})
         self._action = _is_new_action(req.get("messages", []))
         n_msgs = len(oai_payload["messages"])
         est_input_tokens = _estimate_input_tokens(oai_payload)
@@ -1259,6 +1276,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             body = json.dumps(ant).encode()
             log(f"  Messung (model={target}): antwort_token={ant['usage']['output_tokens']} "
                 f"finish={((owl_resp.json().get('choices') or [{}])[0]).get('finish_reason') or 'keins'} rettung=nein")
+            _budget_zaehlen(_u.get("prompt_tokens") or est_input_tokens, ant["usage"]["output_tokens"])
             _h = getattr(self, "_akt_h", None)
             if AKT is not None and _h is not None:
                 _m = ((owl_resp.json().get("choices") or [{}])[0]).get("message") or {}
