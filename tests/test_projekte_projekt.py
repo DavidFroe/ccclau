@@ -1,10 +1,13 @@
 """Tests für projekte/projekt.py (docs/PROJEKTE.md)."""
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
-from projekte import Fehler, im_prompt, listen, projekt
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from projekte import Fehler, im_prompt, listen, projekt  # noqa: E402
 
 
 class ProjektTest(unittest.TestCase):

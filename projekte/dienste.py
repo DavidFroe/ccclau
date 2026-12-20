@@ -109,7 +109,7 @@ def status():
     if not z["eingerichtet"]:
         return {"text": "Das Daten-Repo ist nicht eingerichtet. Erst clau --projekte einrichten <url> verwenden.",
                 "daten": z}
-    privat = {True: "privat", False: "öffentlich", None: "nicht feststellbar"}[z["privat"]]
+    privat = {True: "privat", False: "öffentlich", None: "seit über einer Stunde nicht geprüft (passiert vor dem nächsten Hochladen)"}[z["privat"]]
     zeilen = ["Ordner: %s" % z["ordner"],
               "Gegenstelle: %s" % (z["url"] or "keine"),
               "Die Gegenstelle ist %s." % privat,

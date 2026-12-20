@@ -1,10 +1,13 @@
 """Tests für projekte/listen.py (docs/PROJEKTE.md)."""
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
-from projekte import Fehler, listen
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from projekte import Fehler, listen  # noqa: E402
 
 
 class ListenTest(unittest.TestCase):

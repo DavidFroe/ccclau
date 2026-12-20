@@ -3,10 +3,11 @@
 Liefert einen Markdown-Text ohne Datum, ohne Pfade, Adressen oder Schlüssel. Was sich nicht
 ermitteln lässt, fehlt einfach. Netz nur für die Modellliste von QuiteQue (docs/PROJEKTE.md).
 """
+import json
 import os
 import re
 
-from projekte import REPO, Fehler, im_ordner, text_lesen
+from projekte import REPO, Fehler, im_ordner, schreiben, text_lesen
 
 _URL = re.compile(r"(?:https?|ftp|ssh|file)://\S+|\b(?:[\w-]+\.)+[a-z]{2,}(?::[0-9]{2,5})?\b")
 _PFAD = re.compile(r"(?:^|[\s(=:])/(?:[^\s:]+|\Z)")
@@ -124,12 +125,22 @@ def _presets():
 
 
 def modelle_holen():
-    """Die Modelle von QuiteQue mit Preis und Status, [] ohne Verbindung."""
+    """Die Modelle von QuiteQue mit Preis und Status. Ohne Verbindung die zuletzt gelesene Liste, sonst []."""
+    basis = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    merke = os.path.join(basis, "clau", "modelle-qq.json")
     try:
         from anbieter.quiteque import QuiteQue
-        return QuiteQue().modelle_roh(timeout=8)
+        modelle = QuiteQue().modelle_roh(timeout=20)
     except Exception:
-        return []
+        modelle = []
+    try:
+        if modelle:
+            schreiben(merke, json.dumps(modelle, ensure_ascii=False))
+        else:
+            modelle = json.loads(text_lesen(merke, "[]"))
+    except (OSError, ValueError):
+        pass
+    return modelle
 
 
 def _dauerhaft_weg(m):

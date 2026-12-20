@@ -4,12 +4,15 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-import plugins
-from projekte import REPO, Fehler, arsenal, listen, prompt
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import plugins  # noqa: E402
+from projekte import REPO, Fehler, arsenal, listen, prompt  # noqa: E402
 
 _ABS_PFAD = re.compile(r"(?:^|[\s(=])/[^\s]+/")
 
@@ -74,6 +77,15 @@ class ArsenalTest(unittest.TestCase):
         with open(os.path.join(ordner, "plugin.json"), "w", encoding="utf-8") as f:
             json.dump({"name": name, "titel": titel, "schalter": "CLAU_%s" % name.upper(),
                        "standard": standard, "mcp": "x_mcp.py", "persona": "persona.md"}, f)
+
+    def test_ohne_verbindung_gilt_die_letzte_modellliste(self):
+        from anbieter.quiteque import QuiteQue
+        with mock.patch.object(QuiteQue, "modelle_roh", lambda self, timeout=0: []):
+            self.assertEqual(arsenal.modelle_holen(), [])
+        with mock.patch.object(QuiteQue, "modelle_roh", lambda self, timeout=0: [{"id": "5", "name": "Fünf"}]):
+            arsenal.modelle_holen()
+        with mock.patch.object(QuiteQue, "modelle_roh", lambda self, timeout=0: []):
+            self.assertEqual(arsenal.modelle_holen(), [{"id": "5", "name": "Fünf"}])
 
     def rollen(self, d):
         ordner = os.path.join(os.environ["XDG_CONFIG_HOME"], "clau")
