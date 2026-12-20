@@ -1224,9 +1224,13 @@ Kalender, Aufgaben, Wünsche und Projekte liegen als Markdown in einem **private
 Projekt einen Prompt für ein großes Planungsmodell: Superprompt, Vorgaben, Prozesse, Anhänge, verfügbare Modelle und der
 heutige Stand. Der Handy-Bot kann dasselbe, aber nur für Admins.
 
+Zum Ansehen und Ändern gibt es ein Menü: im Hauptmenü Taste `a`. Dort öffnet eine Nummer das Projekt; Superprompt, Prozesse,
+Lage und Vorgaben gehen im Editor auf, `7` zeigt den fertigen Master-Prompt. Dasselbe auf der Kommandozeile:
+
 ```bash
 clau --projekte einrichten git@github.com:<konto>/<privates-repo>.git
 clau --projekte                                   # was steht an
+clau --projekte menue                             # das Menü direkt
 clau --projekte aufgabe_neu "Unterlagen abschicken" --prio 1 --frist 2026-12-22
 clau --projekte projekt_neu beispiel "Beispielprojekt"
 clau --projekte prompt beispiel --frage "Was zuerst?" > prompt.md

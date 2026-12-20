@@ -16,6 +16,7 @@ I18N_HI["clau.menu.main.new_session"]='   n) नया सत्र             
 I18N_HI["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_HI["clau.menu.main.plugins"]='   g) प्लगइन …                     (स्थापित, चालू/बंद, कॉन्फ़िगर, स्थापित करें)'
 I18N_HI["clau.menu.main.prompt"]='चुनें [%s]: '
+I18N_HI["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_HI["clau.menu.main.quit"]='   q) बाहर जाएँ'
 I18N_HI["clau.menu.main.reboot"]='   reboot) यह मशीन रीबूट करें       (तुरंत, पुष्टि के बिना)'
 I18N_HI["clau.menu.main.remote_menu"]='   f) फ्रंटएंड …                   (Telegram बॉट: उपयोगकर्ता, मॉडल, पेयरिंग)'

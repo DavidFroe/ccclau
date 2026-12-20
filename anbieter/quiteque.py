@@ -52,19 +52,15 @@ class QuiteQue(OpenAIKompatibel):
             self._cache = (jetzt, self.modelle_live())
         return self._cache[1]
 
-    def modelle_roh(self, timeout=10):
-        """Live-Liste mit allen Feldern von QuiteQue (Preis, Status, Kontext …); [] ohne Verbindung."""
+    def modelle_live(self):
+        """Live-Liste von QuiteQue (für CLI/Diagnose, tolerant)."""
         try:
             req = urllib.request.Request(self.base_url + MODELL_PFAD,
                                          headers=self._header(), method="GET")
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=10) as r:
                 data = json.loads(r.read().decode("utf-8"))
-            return [m for m in (data.get("data") or []) if isinstance(m, dict) and m.get("id")]
         except Exception:
             return []
-
-    def modelle_live(self):
-        """Live-Liste von QuiteQue (für CLI/Diagnose, tolerant)."""
         return [{"id": str(m.get("id")), "name": m.get("name") or str(m.get("id")),
                  "ctx": int(m.get("context_window") or self.ctx)}
-                for m in self.modelle_roh()]
+                for m in (data.get("data") or []) if m.get("id")]

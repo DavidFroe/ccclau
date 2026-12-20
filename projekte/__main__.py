@@ -24,7 +24,7 @@ def hilfe():
         ruf += ["<%s>" % p["name"] if p["pflicht"] else "[--%s]" % p["name"] for p in aktion["parameter"]]
         zeilen.append("%-44s %s" % (" ".join(ruf), aktion["beschreibung"]))
     zeilen += ["", "Jeder Befehl auch mit --json. Ein text als - kommt von der Standardeingabe.",
-               "Ohne Befehl wird heute gezeigt."]
+               "Ohne Befehl wird heute gezeigt, `menue` öffnet das Menü zum Ansehen und Ändern."]
     return "\n".join(zeilen)
 
 
@@ -68,6 +68,9 @@ def main(argv=None):
         if argv and argv[0] in ("-h", "--hilfe"):
             sys.stdout.write(hilfe() + "\n")
             return 0
+        if argv == ["menue"]:
+            from projekte import menue
+            return menue.starten()
         if not argv:
             argv = ["heute"]
         if argv[0].startswith("-"):

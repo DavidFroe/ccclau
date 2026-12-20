@@ -16,6 +16,7 @@ I18N_NL["clau.menu.main.new_session"]='   n) Nieuwe sessie                 [Ente
 I18N_NL["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_NL["clau.menu.main.plugins"]='   g) Plugins …                    (geïnstalleerd, aan/uit, instellen, installeren)'
 I18N_NL["clau.menu.main.prompt"]='Keuze [%s]: '
+I18N_NL["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_NL["clau.menu.main.quit"]='   q) Afsluiten'
 I18N_NL["clau.menu.main.reboot"]='   reboot) Deze computer herstarten       (direct, zonder bevestiging)'
 I18N_NL["clau.menu.main.remote_menu"]='   f) Frontend …                   (Telegram-bot: gebruikers, model, koppelen)'

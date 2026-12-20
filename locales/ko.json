@@ -14,6 +14,7 @@
   "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
   "clau.menu.main.plugins": "   g) 플러그인 …                   (설치됨, 켜기/끄기, 설정, 설치)",
   "clau.menu.main.prompt": "선택 [%s]: ",
+  "clau.menu.main.projects": "   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)",
   "clau.menu.main.quit": "   q) 종료",
   "clau.menu.main.reboot": "   reboot) 이 컴퓨터 재시작       (즉시, 확인 없이)",
   "clau.menu.main.remote_menu": "   f) 프론트엔드 …                 (텔레그램 봇: 사용자, 모델, 페어링)",

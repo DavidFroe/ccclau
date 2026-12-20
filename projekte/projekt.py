@@ -170,6 +170,19 @@ def anhang_datei(name, quelle):
     return os.path.basename(ziel)
 
 
+def datei_entfernen(name, datei):
+    """Löscht einen Prozess oder Anhang (`prozesse/x.md`, `anhang/y.txt`); im git-Verlauf bleibt er erhalten."""
+    ordner = _projekt_ordner(name)
+    _vorhanden(ordner)
+    unter, _, kurz = str(datei).partition("/")
+    if unter not in ("prozesse", "anhang") or not _ANHANG_RE.fullmatch(kurz):
+        raise Fehler("Löschen geht nur für prozesse/<name>.md und anhang/<datei>.")
+    pfad = im_ordner(ordner, unter, kurz)
+    if not os.path.isfile(pfad):
+        raise Fehler("%s gibt es in %s nicht." % (datei, name))
+    os.unlink(pfad)
+
+
 def notieren(name, art, text, datum):
     """Hängt einen Eintrag mit Datum an verlauf.md oder entscheidungen.md an."""
     if art not in ("verlauf", "entscheidungen"):

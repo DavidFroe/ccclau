@@ -14,6 +14,7 @@
   "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
   "clau.menu.main.plugins": "   g) プラグイン …                 (導入済み、オン/オフ、設定、インストール)",
   "clau.menu.main.prompt": "選択 [%s]: ",
+  "clau.menu.main.projects": "   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)",
   "clau.menu.main.quit": "   q) 終了",
   "clau.menu.main.reboot": "   reboot) このマシンを再起動       (即座に、確認なし)",
   "clau.menu.main.remote_menu": "   f) フロントエンド …             (Telegramボット: ユーザー、モデル、ペアリング)",

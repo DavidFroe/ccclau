@@ -9525,6 +9525,7 @@ interactive_start() {
   echo "$(t clau.menu.main.more_sessions "$nhere")"
   echo
   echo "$(t clau.menu.main.new_session)"
+  echo "$(t clau.menu.main.projects)"
   echo "$(t clau.menu.main.switch_model)"
   echo "$(t clau.menu.main.switch_user "$QQ_USER")"
   echo "$(t clau.menu.main.tools_menu)"
@@ -9539,7 +9540,7 @@ interactive_start() {
   echo "$(t clau.menu.main.daemon)"
   echo "$(t clau.menu.main.reboot)"
   echo "$(t clau.menu.main.quit)"
-  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n w u x h i p s g f k e d q reboot, Enter=n")"
+  printf "$(t clau.menu.main.prompt "$([[ ${#recent[@]} -gt 0 ]] && echo "Nr, ")m n a w u x h i p s g f k e d q reboot, Enter=n")"
   local c; read -r c
   case "${c:-n}" in
     [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9])
@@ -9551,6 +9552,7 @@ interactive_start() {
     m|M) _menu_run choose_sessions_browser; interactive_start ;;
     s|S) _subagenten_menu; interactive_start ;;
     g|G) _plugins_menu; interactive_start ;;
+    a|A) python3 "$CLAU_DIR/projekte/__main__.py" menue || true; interactive_start ;;
     w|W) choose_model_interactive; interactive_start ;;
     u|U) choose_user_interactive; interactive_start ;;
     x|X) choose_tools_menu; interactive_start ;;

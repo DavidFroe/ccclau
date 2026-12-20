@@ -16,6 +16,7 @@ I18N_PT["clau.menu.main.new_session"]='   n) Nova sessão                 [Enter
 I18N_PT["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_PT["clau.menu.main.plugins"]='   g) Plugins …                    (instalados, on/off, configurar, instalar)'
 I18N_PT["clau.menu.main.prompt"]='Escolha [%s]: '
+I18N_PT["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_PT["clau.menu.main.quit"]='   q) Sair'
 I18N_PT["clau.menu.main.reboot"]='   reboot) Reiniciar este computador       (imediatamente, sem confirmação)'
 I18N_PT["clau.menu.main.remote_menu"]='   f) Frontend …                   (bot Telegram: usuários, modelo, pareamento)'

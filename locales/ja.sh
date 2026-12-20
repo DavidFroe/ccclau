@@ -16,6 +16,7 @@ I18N_JA["clau.menu.main.new_session"]='   n) 新しいセッション           
 I18N_JA["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_JA["clau.menu.main.plugins"]='   g) プラグイン …                 (導入済み、オン/オフ、設定、インストール)'
 I18N_JA["clau.menu.main.prompt"]='選択 [%s]: '
+I18N_JA["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_JA["clau.menu.main.quit"]='   q) 終了'
 I18N_JA["clau.menu.main.reboot"]='   reboot) このマシンを再起動       (即座に、確認なし)'
 I18N_JA["clau.menu.main.remote_menu"]='   f) フロントエンド …             (Telegramボット: ユーザー、モデル、ペアリング)'

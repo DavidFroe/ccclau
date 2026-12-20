@@ -324,6 +324,15 @@ def anhang_datei(name, datei):
                      lambda e: "Anhang %s ist angelegt." % e["datei"])
 
 
+def datei_entfernen(name, datei):
+    """Prozess oder Anhang löschen; im git-Verlauf bleibt er erhalten."""
+    def weg():
+        projekt_ordner.datei_entfernen(name, datei)
+        return {"name": name, "datei": datei}
+
+    return _anderung("Datei aus %s entfernt" % name, weg, lambda e: "%s ist gelöscht." % e["datei"])
+
+
 def gemeinsam(datei, text=None):
     """lage.md oder vorgaben.md zeigen oder ganz neu schreiben."""
     if datei not in GEMEINSAM:
@@ -450,6 +459,9 @@ AKTIONEN = [
     {"name": "anhang_datei", "beschreibung": "Datei von der Festplatte in den Anhang-Ordner kopieren.",
      "parameter": [_NAME, _p("datei", TEXT, True, "Pfad der Quelldatei")],
      "funktion": anhang_datei, "im_bot": False},
+    {"name": "datei_entfernen", "beschreibung": "Prozess oder Anhang löschen; der git-Verlauf behält ihn.",
+     "parameter": [_NAME, _p("datei", TEXT, True, "prozesse/<name>.md oder anhang/<datei>")],
+     "funktion": datei_entfernen, "im_bot": False},
     {"name": "gemeinsam", "beschreibung": "lage.md oder vorgaben.md zeigen oder schreiben.",
      "parameter": [_p("datei", TEXT, True, "lage oder vorgaben"), _p("text", TEXT, False, _ZEIGEN)],
      "funktion": gemeinsam, "im_bot": True},

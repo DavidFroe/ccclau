@@ -16,6 +16,7 @@ I18N_RU["clau.menu.main.new_session"]='   n) Новая сессия            
 I18N_RU["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_RU["clau.menu.main.plugins"]='   g) Плагины …                    (установленные, вкл/выкл, настройка, установка)'
 I18N_RU["clau.menu.main.prompt"]='Выбор [%s]: '
+I18N_RU["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_RU["clau.menu.main.quit"]='   q) Выйти'
 I18N_RU["clau.menu.main.reboot"]='   reboot) Перезагрузить этот компьютер       (немедленно, без подтверждения)'
 I18N_RU["clau.menu.main.remote_menu"]='   f) Фронтенд …                   (Telegram-бот: пользователи, модель, сопряжение)'

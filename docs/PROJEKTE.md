@@ -143,6 +143,7 @@ Status außer `ok` und `unveraendert` steht verständlich in `text`.
 | `notiz` | `name`, `art` (`verlauf` oder `entscheidungen`), `text` | ja |
 | `anhang` | `name`, `dateiname`, `text` | ja |
 | `anhang_datei` | `name`, `datei` | nein |
+| `datei_entfernen` | `name`, `datei` (`prozesse/<name>.md` oder `anhang/<datei>`) | nein |
 | `gemeinsam` | `datei` (`lage` oder `vorgaben`), `text?` | ja |
 | `prompt` | `name`, `frage?`, `speichern`=nein | ja, ohne den vollen Text: Token je Block, Dateien, Warnungen, Ablageort |
 | `antwort` | `name`, `text` | ja |
@@ -155,6 +156,11 @@ gibt, ist das ein `Fehler` mit den vorhandenen Namen.
 Schalter wie `--trotzdem` ohne Wert. `text` als `-` liest von der Standardeingabe. `prompt` gibt den vollen Text auf stdout
 und die Zusammenfassung auf stderr aus. Ohne Befehl: `heute`. `--hilfe` zeigt alle Befehle aus `AKTIONEN`. `Fehler` erscheint als ein
 Satz auf stderr mit Exit 1, ohne Traceback.
+
+### Menü (`menue.py`)
+Hauptmenü `a` oder `clau --projekte menue`. Nummern wie in den übrigen Menüs: Nr öffnet, `d<Nr>` löscht, `e<Nr>` erledigt, `0` zurück.
+Nur Anzeige und Eingabe, jede Änderung läuft über `dienste.ausfuehren`. Texte öffnen im Editor (`EDITOR`, sonst nano). Hat sich
+der Text währenddessen woanders geändert, fragt das Menü, bevor es überschreibt; sonst bleibt die eigene Fassung als Datei liegen.
 
 ### Bot (`projekte_mcp.py`)
 Server `clau-projekte`, Aufbau wie `verwaltung_mcp.py`. Werkzeuge aus `AKTIONEN` mit `im_bot`. Inhalte aus Dateien

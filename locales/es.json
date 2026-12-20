@@ -14,6 +14,7 @@
   "clau.menu.main.panel": "   p) Panel                        (running sessions with progress)",
   "clau.menu.main.plugins": "   g) Plugins …                    (instalados, on/off, configurar, instalar)",
   "clau.menu.main.prompt": "Elección [%s]: ",
+  "clau.menu.main.projects": "   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)",
   "clau.menu.main.quit": "   q) Salir",
   "clau.menu.main.reboot": "   reboot) Reiniciar este equipo       (inmediatamente, sin confirmación)",
   "clau.menu.main.remote_menu": "   f) Frontend …                   (bot Telegram: usuarios, modelo, vinculación)",

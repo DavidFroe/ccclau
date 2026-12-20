@@ -16,6 +16,7 @@ I18N_UK["clau.menu.main.new_session"]='   n) Нова сесія                
 I18N_UK["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_UK["clau.menu.main.plugins"]='   g) Плагіни …                    (встановлені, увімк/вимк, налаштування, встановлення)'
 I18N_UK["clau.menu.main.prompt"]='Вибір [%s]: '
+I18N_UK["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_UK["clau.menu.main.quit"]='   q) Вийти'
 I18N_UK["clau.menu.main.reboot"]='   reboot) Перезавантажити цей комп'\''ютер       (негайно, без підтвердження)'
 I18N_UK["clau.menu.main.remote_menu"]='   f) Фронтенд …                   (Telegram-бот: користувачі, модель, сполучення)'

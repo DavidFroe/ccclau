@@ -78,14 +78,12 @@ class ArsenalTest(unittest.TestCase):
             json.dump({"name": name, "titel": titel, "schalter": "CLAU_%s" % name.upper(),
                        "standard": standard, "mcp": "x_mcp.py", "persona": "persona.md"}, f)
 
-    def test_ohne_verbindung_gilt_die_letzte_modellliste(self):
-        from anbieter.quiteque import QuiteQue
-        with mock.patch.object(QuiteQue, "modelle_roh", lambda self, timeout=0: []):
+    def test_modelle_kommen_aus_modelle_live(self):
+        import modelle_live
+        with mock.patch.object(modelle_live, "holen", lambda zeit=8: ([{"id": "5"}, {"name": "ohne id"}], "live", 0)):
+            self.assertEqual(arsenal.modelle_holen(), [{"id": "5"}])
+        with mock.patch.object(modelle_live, "holen", side_effect=modelle_live.KeineListe("weg")):
             self.assertEqual(arsenal.modelle_holen(), [])
-        with mock.patch.object(QuiteQue, "modelle_roh", lambda self, timeout=0: [{"id": "5", "name": "Fünf"}]):
-            arsenal.modelle_holen()
-        with mock.patch.object(QuiteQue, "modelle_roh", lambda self, timeout=0: []):
-            self.assertEqual(arsenal.modelle_holen(), [{"id": "5", "name": "Fünf"}])
 
     def rollen(self, d):
         ordner = os.path.join(os.environ["XDG_CONFIG_HOME"], "clau")

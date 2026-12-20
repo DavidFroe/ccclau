@@ -16,6 +16,7 @@ I18N_AR["clau.menu.main.new_session"]='   n) جلسة جديدة                
 I18N_AR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_AR["clau.menu.main.plugins"]='   g) الإضافات …                   (المثبتة، تشغيل/إيقاف، إعداد، تثبيت)'
 I18N_AR["clau.menu.main.prompt"]='الاختيار [%s]: '
+I18N_AR["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_AR["clau.menu.main.quit"]='   q) خروج'
 I18N_AR["clau.menu.main.reboot"]='   reboot) إعادة تشغيل هذا الجهاز       (فورا, دون تأكيد)'
 I18N_AR["clau.menu.main.remote_menu"]='   f) الواجهة …                    (بوت Telegram: المستخدمون، النموذج، الاقتران)'

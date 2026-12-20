@@ -14,6 +14,7 @@
   "clau.menu.main.panel": "   p) Panel                        (laufende Sitzungen mit Fortschritt)",
   "clau.menu.main.plugins": "   g) Plugins …                    (installiert, an/aus, einrichten, installieren)",
   "clau.menu.main.prompt": "Auswahl [%s]: ",
+  "clau.menu.main.projects": "   a) Projekte und Kalender …      (Master-Prompt, Aufgaben, Termine, Wünsche)",
   "clau.menu.main.quit": "   q) Beenden",
   "clau.menu.main.reboot": "   reboot) Rechner neu starten       (sofort, ohne Rückfrage)",
   "clau.menu.main.remote_menu": "   f) Frontend …                   (Telegram-Bot: Nutzer, Modell, Freischalten)",

@@ -16,6 +16,7 @@ I18N_TR["clau.menu.main.new_session"]='   n) Yeni oturum                 [Enter]
 I18N_TR["clau.menu.main.panel"]='   p) Panel                        (running sessions with progress)'
 I18N_TR["clau.menu.main.plugins"]='   g) Eklentiler …                 (kurulu, açık/kapalı, ayarla, kur)'
 I18N_TR["clau.menu.main.prompt"]='Seçim [%s]: '
+I18N_TR["clau.menu.main.projects"]='   a) Projects and calendar …      (master prompt, tasks, appointments, wishes)'
 I18N_TR["clau.menu.main.quit"]='   q) Çık'
 I18N_TR["clau.menu.main.reboot"]='   reboot) Bu makineyi yeniden başlat       (derhal, onay olmadan)'
 I18N_TR["clau.menu.main.remote_menu"]='   f) Ön yüz …                     (Telegram botu: kullanıcılar, model, eşleştirme)'
