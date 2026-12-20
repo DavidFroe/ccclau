@@ -102,9 +102,30 @@ class T(unittest.TestCase):
         self.addCleanup(setattr, sd, "frei_mb", alt)
         with self.assertRaises(sd.Fehler) as c:
             sd.rendern(self.o, "index.html")
-        self.assertIn("Arbeitsspeicher", str(c.exception))
+        m = str(c.exception)
+        self.assertIn("Arbeitsspeicher", m)
+        self.assertIn("100 MB verfügbar", m)          # genaue Zahl in der Meldung
+        self.assertIn("30", m)                        # Hinweis: in ~30 s erneut versuchen
 
-    @unittest.skipUnless(sd.chrome_pfad() and sd.isolation_moeglich() and sd.frei_mb() >= 450, "kein Chrome/root/systemd oder zu wenig Speicher")
+    @unittest.skipUnless(sd.chrome_pfad() and sd.isolation_moeglich(), "kein chrome-headless-shell/root/systemd")
+    def test_schwelle_250_und_umgebungsvariable(self):
+        # 300 MB frei: über der neuen Standard-Schwelle (250) → kein Speicherfehler (kann später an Chrome scheitern, nicht an der Schwelle)
+        alt = sd.frei_mb
+        sd.frei_mb = lambda: 300
+        self.addCleanup(setattr, sd, "frei_mb", alt)
+        os.environ.pop("CLAU_SCREENSHOT_MIN_MEM_MB", None)
+        try:
+            sd.rendern(self.o, "index.html")
+        except sd.Fehler as e:
+            self.assertNotIn("Arbeitsspeicher", str(e), "300 MB dürfen über der 250-MB-Schwelle nicht abgelehnt werden")
+        # neue Variable setzt die Schwelle herauf → 300 MB reichen dann nicht
+        os.environ["CLAU_SCREENSHOT_MIN_MEM_MB"] = "500"
+        self.addCleanup(os.environ.pop, "CLAU_SCREENSHOT_MIN_MEM_MB", None)
+        with self.assertRaises(sd.Fehler) as c:
+            sd.rendern(self.o, "index.html")
+        self.assertIn("500 MB", str(c.exception))
+
+    @unittest.skipUnless(sd.chrome_pfad() and sd.isolation_moeglich() and sd.frei_mb() >= 250, "kein Chrome/root/systemd oder zu wenig Speicher")
     def test_echter_lauf(self):
         open(os.path.join(self.o, "index.html"), "w").write("<body style='background:#c00'>hallo</body>")
         png, (b, h, w, rel) = sd.rendern(self.o, "index.html", 200, 640, 400)

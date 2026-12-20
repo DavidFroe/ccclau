@@ -14,8 +14,9 @@ Aufrufe je Lauf, bei zu wenig freiem Arbeitsspeicher wird abgelehnt statt den Re
   screenshot_dienst.py start <tmux-name> <ordner> [--max N]   startet den Dienst abgekoppelt, gibt die MCP-Adresse aus
   screenshot_dienst.py vision <modell-id>                     ja | nein | unbekannt (nach /v1/models)
   screenshot_dienst.py rendern <ordner> <pfad> [warte_ms] [breite] [hoehe] <ausgabe.png>   einmal rendern (zum Prüfen)
-Umgebung: CLAU_CHROME_SHELL (Pfad zu chrome-headless-shell), CLAU_SHOT_MIN_MB (freier Speicher, Standard 450),
-CLAU_SHOT_MEM (Speichergrenze, Standard 400M), CLAU_SHOT_ZEIT (Sekunden, Standard 30)."""
+Umgebung: CLAU_CHROME_SHELL (Pfad zu chrome-headless-shell), CLAU_SCREENSHOT_MIN_MEM_MB (freier Speicher, Standard 250;
+Alias CLAU_SHOT_MIN_MB), CLAU_SCREENSHOT_JS_MB (JS-Haus-Deckel, Standard 128), CLAU_SHOT_MEM (Speichergrenze, Standard 400M),
+CLAU_SHOT_ZEIT (Sekunden, Standard 30)."""
 import base64
 import fcntl
 import json
@@ -158,12 +159,16 @@ def rendern(ordner, pfad, warte_ms=1500, breite=1280, hoehe=800):
         raise Fehler("Screenshots brauchen root und systemd (abgeschottete Einheit für den fremden Seitencode) – hier nicht vorhanden")
     zeit = _zahl(os.environ.get("CLAU_SHOT_ZEIT"), 30, 5, 120)
     mem = os.environ.get("CLAU_SHOT_MEM") or "400M"
-    mindest = _zahl(os.environ.get("CLAU_SHOT_MIN_MB"), 450, 100, 100000)
+    # Schwelle für freien Speicher: kleinste Rechner (1,8 GB) laufen mit mehreren Subagenten/Sandboxen schnell unter 400 MB.
+    # Standard 250 MB; Chrome deckelt seinen JS-Haus zusätzlich (max-old-space-size), damit ein Lauf nicht alles frisst.
+    mindest = _zahl(os.environ.get("CLAU_SCREENSHOT_MIN_MEM_MB") or os.environ.get("CLAU_SHOT_MIN_MB"), 250, 100, 100000)
+    js_heap = _zahl(os.environ.get("CLAU_SCREENSHOT_JS_MB"), 128, 32, 2048)
     with Sperre():
         f = frei_mb()
         if f < mindest:
             raise Fehler("Zu wenig freier Arbeitsspeicher für Chrome (%d MB verfügbar, nötig %d MB). Der Screenshot wurde "
-                         "abgelehnt, damit der Rechner nicht in den Speicherengpass läuft; später erneut versuchen." % (f, mindest))
+                         "abgelehnt, damit der Rechner nicht in den Speicherengpass läuft. Versuche es in etwa 30 Sekunden "
+                         "noch einmal – meist geben andere Läufe oder pausierte Sitzungen dann Speicher frei." % (f, mindest))
         tmp = tempfile.mkdtemp(prefix="clau-shot.")
         try:
             os.chmod(tmp, 0o711)
@@ -183,6 +188,7 @@ def rendern(ordner, pfad, warte_ms=1500, breite=1280, hoehe=800):
                    "-p", "MemoryMax=" + mem, "-p", "MemorySwapMax=0", "-p", "TasksMax=200",
                    "-p", "RuntimeMaxSec=%d" % zeit,
                    chrome, "--no-sandbox", "--disable-dev-shm-usage", "--disable-extensions", "--no-first-run",
+                   "--js-flags=--max-old-space-size=%d" % js_heap,
                    "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--hide-scrollbars",
                    "--window-size=%d,%d" % (breite, hoehe), "--virtual-time-budget=%d" % warte_ms,
                    "--user-data-dir=/tmp/profil", "--screenshot=/out/s.png",
