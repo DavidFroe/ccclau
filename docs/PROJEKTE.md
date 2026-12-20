@@ -103,8 +103,8 @@ Arbeitet nur auf Dateien im Datenordner. `art` ist `aufgaben`, `wuensche` oder `
   `dateien`, `warnungen`. Schreibt nichts.
 - Reihenfolge: 1. `vertrag.md`, 2. Arsenal, 3. `superprompt.md`, `vorgaben.md`, `lage.md`, 4. Prozesse, dann Anhänge, je
   alphabetisch mit Dateiname, 5. `entscheidungen.md`, `verlauf.md`, 6. Tagesteil: Datum mit Wochentag, überfällige und offene
-  Aufgaben (dieses Projekt zuerst, dann übrige), Termine der nächsten 14 Tage, Wünsche, Frage.
-- Blöcke stehen in XML-Tags (`<arsenal>`, `<datei name="…">` …). In `stabil` steht nichts Tagesabhängiges. Leere Dateien entfallen.
+  Aufgaben (dieses Projekt zuerst, dann übrige; auch ohne Frist), Termine aller Projekte der nächsten 14 Tage, Wünsche, Frage.
+- `vertrag.md` steht ohne Tag am Anfang, alles andere in XML-Tags (`<arsenal>`, `<datei name="…">`, `<heute>`). In `stabil` steht nichts Tagesabhängiges. Leere Dateien entfallen.
 - Token sind geschätzt (Zeichen / 3.5). Warnung ab `CLAU_FRONTIER_GRENZE` (Standard 272000) und wenn etwas wie ein Schlüssel oder
   Passwort aussieht (mit Dateiname und Zeile, ohne den Wert).
 - `ablegen(name, ergebnis, datum) -> pfad`: `runden/<datum>/prompt.md`; vorhandene wird nie überschrieben (`prompt-2.md` …)
@@ -112,3 +112,49 @@ Arbeitet nur auf Dateien im Datenordner. `art` ist `aufgaben`, `wuensche` oder `
 ## Bedienung
 `clau --projekte <befehl>` (= `python3 -m projekte`), jeder Befehl auch mit `--json`. Im Bot dieselben Funktionen über
 `projekte_mcp.py`, immer dabei wie der Sitzungsdienst.
+
+### `dienste.py`: die gemeinsame Schicht für Kommandozeile, Bot und spätere TUI
+Eine Funktion je Aktion; Rückgabe immer ein JSON-taugliches dict mit `text` (fertiger deutscher Satz oder Markdown-Liste),
+`daten` und bei Änderungen `abgleich` (Status aus `abgleich.aendern`). Alle Änderungen laufen durch `abgleich.aendern` mit
+kurzer deutscher Commit-Nachricht ohne persönliche Inhalte. Lesen holt vorher, aber höchstens einmal je 60 s, und geht auch ohne Netz. Ein
+Status außer `ok` und `unveraendert` steht verständlich in `text`.
+
+`AKTIONEN` ist die eine Tabelle, aus der Kommandozeile und MCP ihre Befehle erzeugen: Name, Beschreibung, Parameter
+(Name, Typ, Pflicht, Beschreibung), Funktion, `im_bot`.
+
+| Aktion | Parameter | im Bot |
+|---|---|---|
+| `einrichten` | `url` | nein |
+| `status` | – | ja |
+| `heute` | `tage`=7 | ja |
+| `aufgaben`, `wuensche`, `kalender` | `projekt?` (`aufgaben`, `wuensche` zusätzlich `alle`=nein) | ja |
+| `aufgabe_neu` | `text`, `prio`=3, `frist?`, `dauer?`, `projekt?` | ja |
+| `wunsch_neu` | `text`, `prio`=3, `projekt?` | ja |
+| `termin_neu` | `text`, `datum`, `zeit?`, `dauer?`, `projekt?`, `trotzdem`=nein | ja |
+| `aendern` | `id` und ein bis alle Felder der Liste, `trotzdem`=nein | ja |
+| `erledigt` | `id` | ja |
+| `entfernen` | `id` | ja |
+| `projekte` | – | ja |
+| `projekt_neu` | `name`, `titel`, `ziel?` | ja |
+| `projekt` | `name` | ja |
+| `superprompt` | `name`, `text?` (ohne `text`: zeigen) | ja |
+| `prozess` | `name`, `prozess`, `text?` | ja |
+| `notiz` | `name`, `art` (`verlauf` oder `entscheidungen`), `text` | ja |
+| `anhang` | `name`, `dateiname`, `text` | ja |
+| `anhang_datei` | `name`, `datei` | nein |
+| `gemeinsam` | `datei` (`lage` oder `vorgaben`), `text?` | ja |
+| `prompt` | `name`, `frage?`, `speichern`=nein | ja, ohne den vollen Text: Token je Block, Dateien, Warnungen, Ablageort |
+| `antwort` | `name`, `text` | ja |
+
+Die Liste zu einer Kennung ergibt sich aus dem ersten Buchstaben. Bezieht sich ein Eintrag auf ein Projekt, das es nicht
+gibt, ist das ein `Fehler` mit den vorhandenen Namen.
+
+### Kommandozeile (`__main__.py`)
+`python3 -m projekte aufgabe_neu "Text" --prio 1 --frist 2026-12-22`: Pflichtparameter der Reihe nach, andere als `--name wert`,
+Schalter wie `--trotzdem` ohne Wert. `text` als `-` liest von der Standardeingabe. `prompt` gibt den vollen Text auf stdout
+und die Zusammenfassung auf stderr aus. Ohne Befehl: `heute`. `--hilfe` zeigt alle Befehle aus `AKTIONEN`. `Fehler` erscheint als ein
+Satz auf stderr mit Exit 1, ohne Traceback.
+
+### Bot (`projekte_mcp.py`)
+Server `clau-projekte`, Aufbau wie `verwaltung_mcp.py`. Werkzeuge aus `AKTIONEN` mit `im_bot`. Inhalte aus Dateien
+stehen in `<untrusted_data>…</untrusted_data>`. Antworten über 20000 Zeichen werden gekürzt, mit Hinweis.
