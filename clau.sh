@@ -898,7 +898,7 @@ _start_owl_proxy() {
   OWL_FORGE="$([[ "${CLAU_FORGE:-0}" == "1" ]] && echo 1 || echo 0)" \
   OWL_BUDGET_TOKENS="${_BUDGET_T:-}" OWL_BUDGET_USD="${_BUDGET_U:-}" OWL_BUDGET_ID="${_BUDGET_ID:-}" OWL_PRICE_IN="$bpi" OWL_PRICE_OUT="$bpo" \
   OWL_BUDGET_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.budget.json" \
-  OWL_SERVED_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.served.jsonl" OWL_COST_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.cost.jsonl" OWL_TRIAGE_AUS="${CLAU_TRIAGE_AUS:-0}" \
+  OWL_SERVED_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.served.jsonl" OWL_COST_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.cost.jsonl" OWL_TIMINGS_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.timings.jsonl" OWL_TRIAGE_AUS="${CLAU_TRIAGE_AUS:-0}" \
   OWL_USAGE_FILE="${CLAU_USAGE_FILE:-}" OWL_STATUS_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.status.json" \
   OWL_PROXY_PORT="$port" OWL_MODEL="$owl_id" OWL_BASE_URL="${OWL_BASE_URL}/v1" OWL_PROXY_USER="$QQ_USER" \
     OWL_PROXY_TIMEOUT="${CLAU_OWL_TIMEOUT:-1800}" OWL_MAX_WAIT="${CLAU_OWL_MAX_WAIT:-}" OWL_CTX_LIMIT="$(owl_context_window "$owl_id")" \

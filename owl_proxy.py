@@ -146,6 +146,36 @@ def _served_notieren(angefordert, resp):
 
 
 COST_FILE = os.environ.get("OWL_COST_FILE", "")
+TIMINGS_FILE = os.environ.get("OWL_TIMINGS_FILE", "")
+
+
+def _timings_notieren(oai, modell=""):
+    """QuiteQue-Zeitanteile (usage.timings) pro Anfrage in eine Neben-Datei schreiben.
+
+    QuiteQue liefert sie im LETZTEN Chunk (dem mit usage), wenn der Stream mit stream_options.include_usage läuft.
+    Claude Code schreibt sie nicht ins Protokoll – daher dieselbe Neben-Datei wie served/budget/cost.
+    Fehlt ein Wert oder ist er null, bleibt das Feld leer (nichts schätzen). Ohne timings (z. B. kein Stream) nichts schreiben."""
+    if not TIMINGS_FILE or not isinstance(oai, dict):
+        return
+    t = (oai.get("usage") or {}).get("timings") if isinstance(oai.get("usage"), dict) else None
+    if not isinstance(t, dict):
+        return
+    felder = ("queue_ms", "prefill_ms", "decode_ms", "prompt_tokens_per_s", "decode_tokens_per_s")
+    z = {"t": int(time.time()), "modell": str(modell)}
+    for k in felder:
+        if t.get(k) is not None:
+            z[k] = t[k]
+    if t.get("estimated") is not None:
+        z["estimated"] = bool(t["estimated"])
+    if t.get("source") is not None:
+        z["source"] = t["source"]
+    if len(z) <= 2:                     # nur Zeitstempel + Modell → keine echten Werte
+        return
+    try:
+        with open(TIMINGS_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(z, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
 
 
 def _strom_notieren(oai):
@@ -735,6 +765,7 @@ class StreamTranslator:
                 self.reasoning_tokens = _r
             self.cached_tokens = (data["usage"].get("prompt_tokens_details") or {}).get("cached_tokens")
         _strom_notieren(data)      # QuiteQue sendet cost meist im letzten Chunk neben usage; schreibt nur, wenn power_usd da ist
+        _timings_notieren(data, self.target)   # usage.timings im letzten Chunk (nur bei include_usage)
 
         if not choices:
             return ""
@@ -1302,6 +1333,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
         try:
             ant = oai_resp_to_ant(owl_resp.json(), model_name, est_input_tokens, getattr(self, "_skala", 1.0))
             _strom_notieren(owl_resp.json())
+            _timings_notieren(owl_resp.json(), target or OWL_MODEL)
             _u = owl_resp.json().get("usage") or {}
             record_usage(target or OWL_MODEL, _u.get("prompt_tokens") or est_input_tokens,
                          ant["usage"]["output_tokens"],

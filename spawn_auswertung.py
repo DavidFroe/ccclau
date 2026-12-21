@@ -226,6 +226,69 @@ def strom_lesen(tn):
     return None
 
 
+def timings_lesen(tn):
+    """QuiteQue-Zeitanteile der Sitzung (Neben-Datei <sid>.timings.jsonl des Proxys), auch im Sandbox-HOME.
+
+    QuiteQue liefert usage.timings im letzten Stream-Chunk (bei include_usage). Der Proxy notiert sie pro Anfrage.
+    Rückgabe: {anfragen_mit, anfragen_ohne, queue_ms_gesamt, prefill_ms_gesamt, decode_ms_gesamt, anteil_warten_prozent,
+    anteil_prefill_prozent, anteil_streaming_prozent, decode_tokens_per_s_durchschnitt, decode_tokens_per_s_maximum,
+    prompt_tokens_per_s_durchschnitt, prompt_tokens_per_s_maximum, hinweis} oder None, wenn keine Timings-Datei.
+    Die Anteile werden über die Summe aller Anfragen gebildet, nicht als Durchschnitt der Einzelwerte."""
+    id8 = tn[5:]
+    wurzeln = [os.path.expanduser("~/.local/share/clau/usage")]
+    try:
+        info = json.load(open(os.path.join(SANDBOXDIR, id8 + ".json"), encoding="utf-8"))
+        if info.get("home"):
+            wurzeln.insert(0, os.path.join(info["home"], ".local", "share", "clau", "usage"))
+    except (OSError, ValueError):
+        pass
+    for w in wurzeln:
+        for f in glob.glob(os.path.join(w, id8 + "*.timings.jsonl")):
+            q_summe, p_summe, d_summe = 0.0, 0.0, 0.0
+            decode_werte, prompt_werte = [], []
+            mit, ohne = 0, 0
+            try:
+                for z in open(f, encoding="utf-8"):
+                    try:
+                        o = json.loads(z)
+                    except ValueError:
+                        continue
+                    q, p, d = o.get("queue_ms"), o.get("prefill_ms"), o.get("decode_ms")
+                    if q is None and p is None and d is None:
+                        ohne += 1
+                        continue
+                    mit += 1
+                    if q is not None:
+                        q_summe += float(q)
+                    if p is not None:
+                        p_summe += float(p)
+                    if d is not None:
+                        d_summe += float(d)
+                    if o.get("decode_tokens_per_s") is not None:
+                        decode_werte.append(float(o["decode_tokens_per_s"]))
+                    if o.get("prompt_tokens_per_s") is not None:
+                        prompt_werte.append(float(o["prompt_tokens_per_s"]))
+            except OSError:
+                continue
+            gesamt = q_summe + p_summe + d_summe
+            r = {"anfragen_mit": mit, "anfragen_ohne": ohne,
+                 "queue_ms_gesamt": round(q_summe, 1), "prefill_ms_gesamt": round(p_summe, 1),
+                 "decode_ms_gesamt": round(d_summe, 1)}
+            if gesamt > 0:
+                r["anteil_warten_prozent"] = round(100 * q_summe / gesamt, 1)
+                r["anteil_prefill_prozent"] = round(100 * p_summe / gesamt, 1)
+                r["anteil_streaming_prozent"] = round(100 * d_summe / gesamt, 1)
+            if decode_werte:
+                r["decode_tokens_per_s_durchschnitt"] = round(sum(decode_werte) / len(decode_werte), 1)
+                r["decode_tokens_per_s_maximum"] = round(max(decode_werte), 1)
+            if prompt_werte:
+                r["prompt_tokens_per_s_durchschnitt"] = round(sum(prompt_werte) / len(prompt_werte), 1)
+                r["prompt_tokens_per_s_maximum"] = round(max(prompt_werte), 1)
+            r["hinweis"] = "prefill_ms enthält Wartezeit und Umladen bei owl und ist deshalb eine Obergrenze für die reine Prompt-Verarbeitung"
+            return r
+    return None
+
+
 def bedient_auswerten(zeilen, modell):
     """Angefordertes und tatsächlich antwortendes Modell, Triage, Engine. Fehlende Header → null, nie geraten."""
     bedient, engines, triage = {}, {}, []
@@ -392,6 +455,9 @@ def sitzung(wer, modell="", pfad=""):
         r["strom_usd"] = st["strom_usd"]
         r["strom_preis_usd_per_kwh"] = st["strom_preis_usd_per_kwh"]
         r["strom_geschaetzt"] = st["strom_geschaetzt"]
+    ti = timings_lesen(tn)
+    if ti:
+        r["timings"] = ti
     b = budget_lesen(tn)
     if b:
         r["budget"] = b
@@ -441,6 +507,21 @@ def text(r):
             z.append("Hinweis   " + r["hinweis_bedient"])
     if r.get("bilder_dateien") is not None:
         z.append("Bilddateien %d abgelegt" % len(r["bilder_dateien"]))
+    if r.get("strom_usd") is not None:
+        z.append("Strom     $%.4f%s%s" % (r["strom_usd"],
+                   ("  (%s $/kWh)" % r["strom_preis_usd_per_kwh"]) if r.get("strom_preis_usd_per_kwh") is not None else "",
+                   "  geschätzt" if r.get("strom_geschaetzt") else ""))
+    ti = r.get("timings")
+    if ti:
+        z.append("Zeit      %d Anfragen mit Timings, %d ohne" % (ti["anfragen_mit"], ti["anfragen_ohne"]))
+        if "anteil_warten_prozent" in ti:
+            z.append("          Warten %s%% · Prefill %s%% · Streaming %s%%" % (
+                ti["anteil_warten_prozent"], ti["anteil_prefill_prozent"], ti["anteil_streaming_prozent"]))
+        if "decode_tokens_per_s_durchschnitt" in ti:
+            z.append("          decode %s tok/s (max %s) · prompt %s tok/s (max %s)" % (
+                ti.get("decode_tokens_per_s_durchschnitt", "-"), ti.get("decode_tokens_per_s_maximum", "-"),
+                ti.get("prompt_tokens_per_s_durchschnitt", "-"), ti.get("prompt_tokens_per_s_maximum", "-")))
+        z.append("          Hinweis: " + ti["hinweis"])
     if r.get("budget"):
         b = r["budget"]
         z.append("Budget    %s – %s%s%s" % (b.get("zustand"), ("%d von %d Tokens" % (b["tokens"], b["limit_tokens"])) if b.get("limit_tokens") else "%d Tokens" % b["tokens"],
