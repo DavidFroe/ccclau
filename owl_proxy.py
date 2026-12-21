@@ -349,7 +349,7 @@ else:
 # kommt — ohne Keep-Alive hält claude CLI die Verbindung dann für tot.
 HEARTBEAT_INTERVAL = float(os.environ.get("OWL_PROXY_HEARTBEAT", "15"))
 
-# ── Modell-Routing + Slot-Sperre (Team-Modus) ─────────────────────────────────
+# ── Modell-Routing (Team-Modus) ─────────────────────────────────
 # Angefragter Modellname "owl-<ID>" → QuiteQue-Modell <ID>; alles andere
 # (z.B. "claude-sonnet-4-6" aus dem Normalbetrieb) → OWL_MODEL wie bisher.
 # Damit landen Subagenten mit eigenem Modell (ANTHROPIC_DEFAULT_SONNET_MODEL=
@@ -360,26 +360,6 @@ def resolve_model(requested):
     if isinstance(requested, str) and requested.startswith("owl-") and len(requested) > 4:
         return requested[4:]
     return OWL_MODEL
-
-
-# OWL_SLOT_LIMITS="121=3,126=1": höchstens so viele gleichzeitige Anfragen pro
-# Zielmodell, der Rest wartet hier im Proxy (mit SSE-Pings, damit claude CLI
-# nicht abbricht). Gilt nur innerhalb DIESES Proxy-Prozesses -- mehrere clau-
-# Instanzen teilen sich keine Sperre, die Verteil-Entscheidung trifft der
-# Teamleiter deshalb anhand von /slots (llm_status), das hier ist nur Schutz.
-def _parse_slot_limits(spec):
-    out = {}
-    for part in (spec or "").split(","):
-        if "=" not in part:
-            continue
-        k, v = part.split("=", 1)
-        try:
-            n = int(v.strip())
-        except ValueError:
-            continue
-        if k.strip() and n > 0:
-            out[k.strip()] = threading.BoundedSemaphore(n)
-    return out
 
 
 # OWL_ROUTES="120=http://127.0.0.1:8292/v1,121=http://127.0.0.1:8293/v1#qwen3.8-flash-next":
@@ -495,9 +475,6 @@ except Exception as _e:
     log(f"Aktivitaet nicht geladen: {_e!r}")
     AKT = None
 
-SLOT_LIMITS_SPEC = os.environ.get("OWL_SLOT_LIMITS", "")
-SLOT_SEMS = _parse_slot_limits(SLOT_LIMITS_SPEC)
-SLOT_WAIT_MAX = float(os.environ.get("OWL_SLOT_WAIT_MAX", str(REQUEST_TIMEOUT)))
 # Parallele Client-Requests: im Normalbetrieb bleibt der Proxy single-threaded
 # (bisheriges Verhalten), im Team-Modus müssen mehrere Agenten gleichzeitig
 # durch -- sonst stünden sie hier hintereinander an.
@@ -1031,7 +1008,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if "/health" in self.path:
             self._json(200, {"status": "ok", "proxy": "owl_proxy", "model": OWL_MODEL,
-                             "slot_limits": SLOT_LIMITS_SPEC, "threaded": THREADED})
+                             "threaded": THREADED})
         else:
             self.send_response(200)
             self.end_headers()
@@ -1124,44 +1101,18 @@ class ProxyHandler(BaseHTTPRequestHandler):
             for m in oai_payload["messages"]
         )
         requested = ""
-        if str(model_name).startswith("owl-") or SLOT_SEMS:
+        if str(model_name).startswith("owl-"):
             requested = f" (angefragt: {model_name})"
 
-        # Slot-Sperre: sind alle Slots des Zielmodells in diesem Proxy belegt,
-        # hier warten. Bei Streams schon jetzt den SSE-Kopf schicken und pingen,
-        # sonst hält claude CLI die stumme Verbindung für tot. Ist sofort ein
-        # Slot frei, ändert sich am Ablauf nichts.
-        sem = SLOT_SEMS.get(target)
+        # Nur Modell-ID und Anfrage senden. Karten-, Exemplar- und Lastverteilung macht allein der Propeller;
+        # bei 429/503 wiederholt _forward nach Retry-After.
         sse = None
-        if sem is not None and not sem.acquire(blocking=False):
-            t_wait = time.monotonic()
-            log(f"⏳ Slot-Sperre model={target}: alle Slots belegt, Anfrage wartet{requested}")
-            if stream:
-                sse = self._sse_open(model_name, est_input_tokens, target)
-            got = False
-            while time.monotonic() - t_wait < SLOT_WAIT_MAX:
-                if sem.acquire(timeout=1.0):
-                    got = True
-                    break
-                if sse is not None and sse["dead"].is_set():
-                    break
-            if not got:
-                if sse is not None and sse["dead"].is_set():
-                    log(f"  Client trennte Verbindung während des Wartens auf Slot ({time.monotonic()-t_wait:.1f}s)")
-                    sse["stop"].set()
-                    return
-                log(f"✗ Slot-Sperre model={target}: nach {SLOT_WAIT_MAX:.0f}s kein Slot frei")
-                self._fail(503, f"owl_proxy: kein freier Slot für Modell {target} nach {SLOT_WAIT_MAX:.0f}s", sse)
-                return
-            log(f"  Slot für model={target} frei nach {time.monotonic()-t_wait:.1f}s Wartezeit")
         try:
             log(f"→ POST {base}/chat/completions model={target}{requested} stream={stream} messages={n_msgs} [{roles_summary}]")
             self._forward(oai_payload, model_name, target, stream, est_input_tokens, sse, base)
             if not self._proxy_fehler:
                 melde_status("ruht", modell=target)
         finally:
-            if sem is not None:
-                sem.release()
             if sse is not None:
                 sse["stop"].set()
 
@@ -1322,7 +1273,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             self._single(resp, model_name, est_input_tokens, target)
 
     def _fail(self, status, message, sse):
-        # Ist der SSE-Kopf schon raus (Wartezeit an der Slot-Sperre), lässt
+        # Ist der SSE-Kopf schon raus (Wartezeit vor dem Stream), lässt
         # sich kein HTTP-Status mehr setzen -- dann als Text im Stream melden.
         if sse is not None:
             self._stream_abort(sse["tr"], f"[{message}]", sse["lock"])
@@ -1756,8 +1707,8 @@ def main():
     extra = ""
     if ROUTES:
         extra += " routes=" + ",".join(f"{k}→{u}" for k, (u, _) in ROUTES.items())
-    if THREADED or SLOT_LIMITS_SPEC:
-        extra += f" routing=owl-<ID> threaded={THREADED} slots={SLOT_LIMITS_SPEC or '-'}"
+    if THREADED:
+        extra += f" routing=owl-<ID> threaded={THREADED}"
     if ESC is not None or AKT is not None or BUDGET is not None:
         ctl = ThreadingHTTPServer(("127.0.0.1", 0), ControlHandler)
         threading.Thread(target=ctl.serve_forever, daemon=True).start()

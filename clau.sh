@@ -875,12 +875,10 @@ _start_owl_proxy() {
   # Datei schon hier öffnen: so kann sie gleich auf die PID des Proxys umbenannt werden (kein Wettlauf)
   local logfd; exec {logfd}>>"$logfile"
   _owl_activity_env "chat"
-  # Team-Modus: parallele Agent-Requests durchlassen, aber höchstens
-  # CLAU_TEAM_SLOTS_<ID> gleichzeitig ans Ausführer-Modell (Rest wartet im Proxy).
-  local threaded=0 slot_limits=""
+  # Team-Modus: parallele Agent-Requests durchlassen (Verteilung macht der Propeller).
+  local threaded=0
   if team_active; then
     threaded=1
-    slot_limits="$(team_exec_model)=$(_team_exec_slots)"
   fi
   local bpi="" bpo=""
   if [[ -n "${_BUDGET_T:-}${_BUDGET_U:-}" && -n "${_BUDGET_ID:-}" ]]; then
@@ -893,7 +891,7 @@ _start_owl_proxy() {
   OWL_ESC_FENSTER="${CLAU_ESC_FENSTER:-60}" OWL_ESC_ZURUECK_NACH="${CLAU_ESC_ZURUECK:-0}" \
   OWL_ESC_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.esc.jsonl" OWL_REG_CWD="$PWD" \
   OWL_TRACE="${CLAU_TRACE:-0}" OWL_TRACE_FILE="$(_usage_dir)/${CLAU_USAGE_SID:-run-$$}.trace.jsonl" \
-  OWL_PROXY_THREADED="$threaded" OWL_SLOT_LIMITS="$slot_limits" OWL_ROUTES="${CLAU_OWL_ROUTES:-}" \
+  OWL_PROXY_THREADED="$threaded" OWL_ROUTES="${CLAU_OWL_ROUTES:-}" \
   OWL_CLAW_COMPACT="$([[ "${CLAU_COMPACT_MODE:-harness}" == "harness" && "${CLAU_KOMPAKT:-0}" != "1" ]] && echo 0 || echo 1)" \
   OWL_FORGE="$([[ "${CLAU_FORGE:-0}" == "1" ]] && echo 1 || echo 0)" \
   OWL_BUDGET_TOKENS="${_BUDGET_T:-}" OWL_BUDGET_USD="${_BUDGET_U:-}" OWL_BUDGET_ID="${_BUDGET_ID:-}" OWL_PRICE_IN="$bpi" OWL_PRICE_OUT="$bpo" \
