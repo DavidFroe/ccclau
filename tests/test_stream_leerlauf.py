@@ -22,6 +22,16 @@ class Leerlauf(unittest.TestCase):
         for teil in ("nach {time.monotonic()-t0", "Zeilen", "Pings", "gedacht=", "messung(tr)", "Leerlauf-Limit"):
             self.assertIn(teil, SRC[i:i + 700])
 
+    def test_leerer_stream_ohne_ende_wird_wiederholt(self):
+        # Backend schliesst sauber, aber ohne Inhalt/finish (12:09-Fall, Modell 144): zaehlt als Abbruch, solange Wiederholungen uebrig sind
+        i = SRC.index("Stream leer und ohne Ende")
+        vor = SRC[i - 700:i]
+        for teil in ("tr.err_retries_left > 0", "not tr.fin_seen", "not tr.text_started", "not tr.tool_buffers", "not tr.thinking_started"):
+            self.assertIn(teil, vor)
+        self.assertIn("tr.err_pending = True", SRC[i:i + 250])
+        # ... und vor dem Abbruch-Zweig, der die Wiederholung ausfuehrt
+        self.assertLess(i, SRC.index("Stream-Abbruch (model={tr.target}) -- Wiederholung in"))
+
     def test_modul_laedt_und_wert_aus_umgebung(self):
         import subprocess
         r = subprocess.run([sys.executable, "-c", "import owl_proxy as p;print(p.STREAM_IDLE,p.STREAM_IDLE_PREFILL)"], cwd=REPO,

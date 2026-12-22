@@ -1477,6 +1477,13 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 if r is False:
                     return
                 n_lines = r
+                if (not tr.err_pending and retry_fn is not None and tr.err_retries_left > 0 and not tr.fin_seen
+                        and not tr.empty_pending and not tr.len_pending
+                        and not tr.text_started and not tr.tool_buffers and not tr.thinking_started):
+                    # Backend schloss den Stream sauber, aber ohne jeden Inhalt und ohne Ende (kein Denken, kein Text,
+                    # kein finish_reason): gilt wie ein Abbruch → mit den übrigen Wiederholungen neu anfragen
+                    log(f"  Stream leer und ohne Ende (model={tr.target}, {n_lines} Zeilen) -- Wiederholung folgt")
+                    tr.err_pending = True
                 if tr.err_pending and retry_fn is not None:
                     tr.err_pending = False
                     tr.err_retries_left -= 1
