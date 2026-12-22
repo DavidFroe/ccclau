@@ -185,6 +185,19 @@ def _timings_notieren(oai, modell="", gesehen=None):
         return False
 
 
+def _effort_aus_anfrage(req):
+    """output_config.effort (low|medium|high|xhigh|max) der Anthropic-Anfrage → reasoning_effort fürs Backend; sonst None.
+    max und xhigh werden zu "xhigh" (so heißt die höchste Stufe in clau für owl-Modelle)."""
+    oc = req.get("output_config") if isinstance(req, dict) else None
+    e = oc.get("effort") if isinstance(oc, dict) else None
+    if not isinstance(e, str):
+        return None
+    e = e.strip().lower()
+    if e in ("max", "xhigh"):
+        return "xhigh"
+    return e if e in ("low", "medium", "high") else None
+
+
 def _timings_leer(modell=""):
     """Anfrage mit usage, aber ohne timings: Zeile ohne Werte, damit die Auswertung "Anfragen ohne timings" zählen kann."""
     if not TIMINGS_FILE:
@@ -1100,6 +1113,12 @@ class ProxyHandler(BaseHTTPRequestHandler):
         # 2026-11-09: Denktiefe der lokalen Modelle (Karten-Tor/llama.cpp) per Umgebung drosseln: OWL_REASONING_EFFORT=low|medium|xhigh
         if os.environ.get("OWL_REASONING_EFFORT") and "reasoning_effort" not in oai_payload:
             oai_payload["reasoning_effort"] = os.environ["OWL_REASONING_EFFORT"]
+        # Claude Code schickt --effort als output_config.effort in der Anfrage (so auch bei clau --spawn --effort):
+        # ohne ausdrückliche Umgebungseinstellung der Sitzung wird sie auf reasoning_effort abgebildet
+        if "reasoning_effort" not in oai_payload:
+            _eff = _effort_aus_anfrage(req)
+            if _eff:
+                oai_payload["reasoning_effort"] = _eff
         # Session-Einstellung "Denken aus" (clau → Session → e), nur lokale Qwen-Modelle
         if os.environ.get("OWL_THINKING") == "off" and base == OWL_BASE and str(target) in QWEN_LOKAL:
             oai_payload["chat_template_kwargs"] = {"enable_thinking": False}

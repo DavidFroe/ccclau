@@ -7949,6 +7949,9 @@ _tmux_wrap() {
     else
       echo 'runner=()'
     fi
+    # Denktiefe des Masters (OWL_REASONING_EFFORT/OWL_THINKING) nicht an den Sub vererben: sonst schaltet z. B. low das Denken
+    # aller Subagenten ab. Der Sub bekommt seine Stufe über --effort (Anfrage output_config.effort → Proxy).
+    [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || echo 'unset OWL_REASONING_EFFORT OWL_THINKING'
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
     [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
     [[ -z "${_STUFEN_JOB:-}" ]] || printf 'export CLAU_STUFEN_JOB=%q\n' "$_STUFEN_JOB"
