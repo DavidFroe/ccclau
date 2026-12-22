@@ -7986,6 +7986,19 @@ TMUXLOOP
 # clau --spawn --name N [-m MODELL] [--effort low|medium|high|max] [-f ORDNER] (-p TEXT | --prompt-file DATEI | --agent NAME)
 #   --agent NAME → Auftrag "Lies subagenten/subagent_NAME.md und führe tracker/auftraege/NAME-<neuester>.md aus"
 # tmux-Name clau-<id8>, in tmux fixiert, Modell gemerkt → erscheint in der Sitzungsliste mit ⧉ und Modell.
+# Läuft der Aufrufer in einem normalen Terminal (kein tmux), ist der Master der nächste claude-Prozess im Prozessbaum.
+# Er trägt sich als "clau-pid<PID>" ein; das Panel zeigt ihn als eigene Zeile und rückt seine Subs darunter ein.
+_terminal_master_name() {
+  [[ -r /proc/$$/status ]] || return 0
+  local p="$$" i pp
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    pp="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null)"
+    [[ "$pp" =~ ^[0-9]+$ && "$pp" -gt 1 ]] || return 0
+    if [[ "$(cat "/proc/$pp/comm" 2>/dev/null)" == "claude" ]]; then echo "clau-pid$pp"; return 0; fi
+    p="$pp"
+  done
+}
+
 _spawn_cmd() {
   local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
   local budget_t="" budget_u="" shot=0 shot_max=""
@@ -8196,6 +8209,7 @@ PY
   _tn="$(_tmux_name "$sid")"
   if [[ -z "$_el" && -n "${TMUX_PANE:-}" ]]; then _el="$(tmux display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)"; fi
   if [[ -z "$_el" ]]; then _el="${CLAU_ELTERN:-}"; fi
+  if [[ -z "$_el" ]]; then _el="$(_terminal_master_name)"; fi        # Master im normalen Terminal (ohne tmux)
   if [[ "$_el" =~ ^clau-[A-Za-z0-9_-]+$ && "$_el" != "$_tn" ]]; then printf '%s\n' "$_el" > "$_edir/$_tn.eltern"; fi
   local bdir; bdir="$(_claude_projects_dir)/$(_project_hash_for)"
   python3 - "$bdir/.clau-session-meta.json" "$sid" "$mdl" <<'PY' 2>/dev/null || true
@@ -8281,7 +8295,7 @@ choose_panel() {
     [[ "$mit_tmux" -eq 1 ]] && mapfile -t sess < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort || true)
     # Baumreihenfolge: Subagenten stehen unter der Master-Sitzung, die sie gestartet hat
     local -A tiefe=() prow=() letzt=() kinder=() balken=()
-    if [[ "${#sess[@]}" -gt 1 ]]; then
+    if [[ "${#sess[@]}" -gt 0 ]]; then
       local _bn _bt _bl _bk; sess=()
       while IFS=$'\t' read -r _bn _bt _bl _bk; do [[ -n "$_bn" ]] && { sess+=("$_bn"); tiefe[$_bn]="$_bt"; letzt[$_bn]="$_bl"; kinder[$_bn]="$_bk"; }; done \
         < <(python3 "$CLAU_DIR/clau_fortschritt.py" baum $(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' | sort) 2>/dev/null || true)
@@ -8303,11 +8317,26 @@ choose_panel() {
     [[ -n "$sys" ]] && frame+="  ${sys}${el}${nl}"
     # Tabelle: Rohdaten sammeln, clau_panel.py zeichnet sie (Masternummer links, Subs ohne Nummer mit durchgehender Baumlinie, Farben)
     i=0; local _sum=0 _sek _tab="" _tl=$'\t' mast=()
-    local -A grp=()
-    local _cur=""
+    local -A grp=() vpid=() oinfo=()
+    local _cur="" _ohne _op
+    local o_name o_mdl o_ram o_sek o_st o_dir
+    _ohne="$(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)"      # Läufe ohne tmux, einmal je Bild
+    while IFS=$'\t' read -r _op _zl; do [[ -n "$_op" ]] && oinfo[$_op]="$_op"$'\t'"$_zl"; done <<< "$_ohne"
     for tn in "${sess[@]}"; do
       i=$((i+1))
-      if [[ "${tiefe[$tn]:-0}" -eq 0 ]]; then mast+=("$tn"); _cur="$tn"; else grp[$_cur]+=" $tn"; fi
+      if [[ "$tn" =~ ^clau-pid([0-9]+)$ ]]; then
+        # Master im normalen Terminal: eigene Zeile ohne Nummer, seine Subs hängen darunter (nicht per Taste ansprechbar)
+        local _vp="${BASH_REMATCH[1]}" _vi=""; vpid[$_vp]=1; _vi="${oinfo[$_vp]:-}"
+        if [[ -n "$_vi" ]]; then
+          IFS=$'\t' read -r _ _ o_name o_mdl o_ram o_sek o_st o_dir <<< "$_vi"
+          [[ "$o_sek" =~ ^[0-9]+$ ]] && _sum=$(( _sum + o_sek ))
+          _tab+="O${_tl}-${_tl}0${_tl}0${_tl}${o_st}${_tl}${o_name} (pid ${_vp})${_tl}${o_ram}${_tl}${o_sek}${_tl}${o_mdl}${_tl}${o_dir}"$'\n'
+        else
+          _tab+="O${_tl}-${_tl}0${_tl}0${_tl}läuft${_tl}Master (pid ${_vp})${_tl}-${_tl}-${_tl}${_tl}"$'\n'
+        fi
+        _cur=""; continue
+      fi
+      if [[ "${tiefe[$tn]:-0}" -eq 0 ]]; then mast+=("$tn"); _cur="$tn"; else [[ -z "$_cur" ]] || grp[$_cur]+=" $tn"; fi
       nm="$(_tmux_display_name "$tn" || true)"; nm="${nm:-$tn}"
       _sek="-"; _c="${dauer[$tn]%%|*}"; _a="${dauer[$tn]#*|}"
       if [[ "$_c" =~ ^[0-9]+$ ]]; then
@@ -8321,11 +8350,12 @@ choose_panel() {
     local o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir o_n=0
     while IFS=$'\t' read -r o_pid o_art o_name o_mdl o_ram o_sek o_st o_dir; do
       [[ -n "$o_pid" ]] || continue
+      [[ -z "${vpid[$o_pid]:-}" ]] || continue                       # schon als Master im Baum gezeigt
       [[ "$o_n" -gt 0 ]] || _tab+="H${_tl}$(t clau.panel.ohne_tmux)"$'\n'
       o_n=$((o_n+1))
       [[ "$o_sek" =~ ^[0-9]+$ ]] && _sum=$(( _sum + o_sek ))
       _tab+="O${_tl}-${_tl}0${_tl}0${_tl}${o_st}${_tl}${o_name} (${o_art}, pid ${o_pid})${_tl}${o_ram}${_tl}${o_sek}${_tl}${o_mdl}${_tl}${o_dir}"$'\n'
-    done < <(python3 "$CLAU_DIR/clau_proz.py" ohne-tmux 2>/dev/null || true)
+    done <<< "$_ohne"
     # pi-Subagenten-Aufträge (pi_sub_mcp / spawn.starten mit pi-Preset): laufen als Prozesse, nicht als tmux-Sitzung
     local pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir pj_n=0
     while IFS=$'\t' read -r pj_id pj_st pj_auf pj_mdl pj_ram pj_sek pj_dir; do
@@ -8398,7 +8428,7 @@ _spawn_list() {
     local _bn _bt _bl _bk _neu=()
     while IFS=$'\t' read -r _bn _bt _bl _bk; do [[ -n "$_bn" ]] && { _neu+=("$_bn"); tiefe[$_bn]="$_bt"; letzt[$_bn]="$_bl"; kinder[$_bn]="$_bk"; }; done \
       < <(python3 "$CLAU_DIR/clau_fortschritt.py" baum "${sess[@]}" 2>/dev/null || true)
-    [[ "${#_neu[@]}" -eq 0 ]] || sess=("${_neu[@]}")
+    [[ "${#_neu[@]}" -eq 0 ]] || { sess=(); for tn in "${_neu[@]}"; do [[ "$tn" == clau-pid* ]] || sess+=("$tn"); done; }   # Terminal-Master sind keine tmux-Sitzungen
   fi
   while IFS='|' read -r tn st; do [[ -n "$tn" ]] && state[$tn]="$st"; done < <(_tmux_states "${sess[@]}")
   if [[ "$json" -eq 1 ]]; then      # clau --spawn-list --json: tmux, zustand, name, fortschritt, still_min (für Planer-Skripte)

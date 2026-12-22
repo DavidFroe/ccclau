@@ -222,7 +222,7 @@ class Verdrahtung(unittest.TestCase):
         self.assertIn("clau_panel.py", panel)
         self.assertIn('${mast[$((k-1))]', panel)                                # Nummerntaste → Master
         self.assertIn("_panel_kick_gruppe", panel)
-        self.assertIn("beenden? [j/N]", panel)
+        self.assertNotIn("beenden? [j/N]", panel)
         self.assertIn("samt", panel)
         subprocess.run(["bash", "-n", REPO + "/clau.sh"], check=True)
 

@@ -109,9 +109,31 @@ def _eltern_zeit(tn):
         return 0
 
 
+TERMINAL_MASTER = re.compile(r"clau-pid([0-9]+)")
+
+
+def terminal_master_pid(tn):
+    """PID, wenn tn ein Master im normalen Terminal (ohne tmux) ist und noch lebt, sonst None.
+    Solche Master tragen sich beim Spawn als "clau-pid<PID>" in <sub>.eltern ein."""
+    m = TERMINAL_MASTER.fullmatch(tn or "")
+    if not m:
+        return None
+    try:
+        with open("/proc/%s/cmdline" % m.group(1), "rb") as f:
+            return int(m.group(1)) if b"claude" in f.read() else None
+    except OSError:
+        return None
+
+
 def baum2(namen):
     """[{"tn","tiefe","letzt","kinder"}] in Baumreihenfolge. Kinder je Master nach Startzeit (A, B, C …);
-    letzt = letztes Kind seines Masters (für ├ / └), kinder = Anzahl direkter Subagenten."""
+    letzt = letztes Kind seines Masters (für ├ / └), kinder = Anzahl direkter Subagenten.
+    Master ohne tmux (Terminal) erscheinen als "clau-pid<PID>", solange ihr Prozess läuft."""
+    namen = list(namen)
+    for n in list(namen):
+        e = eltern(n)
+        if e and e not in namen and terminal_master_pid(e):
+            namen.append(e)
     reihe = baum(namen)
     kinder = {}
     for n, t in reihe:

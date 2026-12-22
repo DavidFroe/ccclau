@@ -211,7 +211,8 @@ def tabelle(eintraege, farbe=True, zusatz=zusatz_status):
         except ValueError:
             zeit, zf = "-", None
         if tiefe == 0:
-            nr += 1
+            if art == "T":                      # nur tmux-Master tragen eine Nummer (Tasten 1-9 / x<Nr>)
+                nr += 1
             nrs, nm = (str(nr) if art == "T" else "-"), name[:nw]
         else:
             nrs = ""
