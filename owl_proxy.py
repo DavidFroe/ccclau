@@ -149,12 +149,13 @@ COST_FILE = os.environ.get("OWL_COST_FILE", "")
 TIMINGS_FILE = os.environ.get("OWL_TIMINGS_FILE", "")
 
 
-def _timings_notieren(oai, modell=""):
+def _timings_notieren(oai, modell="", gesehen=None):
     """QuiteQue-Zeitanteile (usage.timings) pro Anfrage in eine Neben-Datei schreiben.
 
     QuiteQue liefert sie im LETZTEN Chunk (dem mit usage), wenn der Stream mit stream_options.include_usage läuft.
     Claude Code schreibt sie nicht ins Protokoll – daher dieselbe Neben-Datei wie served/budget/cost.
-    Fehlt ein Wert oder ist er null, bleibt das Feld leer (nichts schätzen). Ohne timings (z. B. kein Stream) nichts schreiben."""
+    Fehlt ein Wert oder ist er null, bleibt das Feld leer (nichts schätzen). Ohne timings (z. B. kein Stream) nichts schreiben.
+    gesehen: Menge je Anfrage – sendet QuiteQue den usage-Block in zwei Chunks, wird derselbe Inhalt nur einmal geschrieben."""
     if not TIMINGS_FILE or not isinstance(oai, dict):
         return
     t = (oai.get("usage") or {}).get("timings") if isinstance(oai.get("usage"), dict) else None
@@ -171,6 +172,11 @@ def _timings_notieren(oai, modell=""):
         z["source"] = t["source"]
     if len(z) <= 2:                     # nur Zeitstempel + Modell → keine echten Werte
         return
+    if gesehen is not None:
+        schl = json.dumps({k: v for k, v in z.items() if k != "t"}, sort_keys=True)
+        if schl in gesehen:
+            return
+        gesehen.add(schl)
     try:
         with open(TIMINGS_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(z, ensure_ascii=False) + "\n")
@@ -178,7 +184,7 @@ def _timings_notieren(oai, modell=""):
         pass
 
 
-def _strom_notieren(oai):
+def _strom_notieren(oai, gesehen=None):
     """QuiteQue-Stromkosten (cost.power_usd / power_price_usd_per_kwh / is_estimate) in eine Neben-Datei schreiben.
 
     QuiteQue liefert sie im Antwortkörper (neben usage), Claude Code schreibt sie aber nicht ins Sitzungsprotokoll.
@@ -191,6 +197,11 @@ def _strom_notieren(oai):
         c = (oai.get("usage") or {}).get("cost") if isinstance(oai.get("usage"), dict) else None
     if not isinstance(c, dict) or c.get("power_usd") is None:
         return
+    if gesehen is not None:             # derselbe Block in zwei Chunks → nur einmal zählen
+        schl = json.dumps(c, sort_keys=True, default=str)
+        if schl in gesehen:
+            return
+        gesehen.add(schl)
     try:
         with open(COST_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": int(time.time()), "power_usd": c.get("power_usd"),
@@ -681,6 +692,8 @@ class StreamTranslator:
         self.tool_buffers = {}   # oai_index → {id, name, args, block_index}
         self.output_tokens = 0
         self.usage_seen = False
+        self._strom_gesehen = set()    # schon geschriebene cost-/timings-Blöcke dieser Anfrage (Doppelchunks)
+        self._zeit_gesehen = set()
         self.reasoning_tokens = None   # Denk-Tokens laut Backend (None = nicht gemeldet)
         self.reasoning_geschaetzt = None   # Flag "estimated" von QuiteQue (None = keins gemeldet)
         self.cached_tokens = None
@@ -741,8 +754,8 @@ class StreamTranslator:
             if _r is not None:
                 self.reasoning_tokens = _r
             self.cached_tokens = (data["usage"].get("prompt_tokens_details") or {}).get("cached_tokens")
-        _strom_notieren(data)      # QuiteQue sendet cost meist im letzten Chunk neben usage; schreibt nur, wenn power_usd da ist
-        _timings_notieren(data, self.target)   # usage.timings im letzten Chunk (nur bei include_usage)
+        _strom_notieren(data, self._strom_gesehen)      # QuiteQue sendet cost meist im letzten Chunk neben usage; schreibt nur, wenn power_usd da ist
+        _timings_notieren(data, self.target, self._zeit_gesehen)   # usage.timings im letzten Chunk (nur bei include_usage)
 
         if not choices:
             return ""
