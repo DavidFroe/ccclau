@@ -175,11 +175,23 @@ def _timings_notieren(oai, modell="", gesehen=None):
     if gesehen is not None:
         schl = json.dumps({k: v for k, v in z.items() if k != "t"}, sort_keys=True)
         if schl in gesehen:
-            return
+            return True
         gesehen.add(schl)
     try:
         with open(TIMINGS_FILE, "a", encoding="utf-8") as f:
             f.write(json.dumps(z, ensure_ascii=False) + "\n")
+        return True
+    except Exception:
+        return False
+
+
+def _timings_leer(modell=""):
+    """Anfrage mit usage, aber ohne timings: Zeile ohne Werte, damit die Auswertung "Anfragen ohne timings" zählen kann."""
+    if not TIMINGS_FILE:
+        return
+    try:
+        with open(TIMINGS_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(time.time()), "modell": str(modell), "ohne": True}, ensure_ascii=False) + "\n")
     except Exception:
         pass
 
@@ -694,6 +706,7 @@ class StreamTranslator:
         self.usage_seen = False
         self._strom_gesehen = set()    # schon geschriebene cost-/timings-Blöcke dieser Anfrage (Doppelchunks)
         self._zeit_gesehen = set()
+        self._zeit_da = False          # in dieser Anfrage timings gesehen? sonst am Ende eine Leerzeile ("ohne timings")
         self.reasoning_tokens = None   # Denk-Tokens laut Backend (None = nicht gemeldet)
         self.reasoning_geschaetzt = None   # Flag "estimated" von QuiteQue (None = keins gemeldet)
         self.cached_tokens = None
@@ -755,7 +768,8 @@ class StreamTranslator:
                 self.reasoning_tokens = _r
             self.cached_tokens = (data["usage"].get("prompt_tokens_details") or {}).get("cached_tokens")
         _strom_notieren(data, self._strom_gesehen)      # QuiteQue sendet cost meist im letzten Chunk neben usage; schreibt nur, wenn power_usd da ist
-        _timings_notieren(data, self.target, self._zeit_gesehen)   # usage.timings im letzten Chunk (nur bei include_usage)
+        if _timings_notieren(data, self.target, self._zeit_gesehen):   # usage.timings
+            self._zeit_da = True
 
         if not choices:
             return ""
@@ -922,6 +936,8 @@ class StreamTranslator:
         if self.ended:
             return ""
         self.ended = True
+        if self.usage_seen and not self._zeit_da:
+            _timings_leer(self.target)
         out = []
         if self.thinking_started and not self.thinking_closed:
             self.thinking_closed = True
@@ -1297,7 +1313,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
         try:
             ant = oai_resp_to_ant(owl_resp.json(), model_name, est_input_tokens, getattr(self, "_skala", 1.0))
             _strom_notieren(owl_resp.json())
-            _timings_notieren(owl_resp.json(), target or OWL_MODEL)
+            _j = owl_resp.json()
+            if not _timings_notieren(_j, target or OWL_MODEL) and isinstance(_j, dict) and _j.get("usage"):
+                _timings_leer(target or OWL_MODEL)
             _u = owl_resp.json().get("usage") or {}
             record_usage(target or OWL_MODEL, _u.get("prompt_tokens") or est_input_tokens,
                          ant["usage"]["output_tokens"],
