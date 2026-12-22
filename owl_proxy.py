@@ -534,7 +534,58 @@ def _strip_billing_header(text):
                      if not l.startswith("x-anthropic-billing-header:"))
 
 
-def messages_ant_to_oai(messages, system=None):
+_BILD_OK = {}
+
+
+def _bildsicht(modell):
+    """True, wenn Bilder an dieses Modell gehen sollen: Fähigkeit "vision" laut /v1/models, oder unbekannt (dann anbieten).
+    False nur, wenn QuiteQue Fähigkeiten meldet und "vision" fehlt. Aus dem Zwischenspeicher, kein Netz auf dem heißen Pfad."""
+    k = str(modell)
+    if k not in _BILD_OK:
+        ok = True
+        try:
+            import modelle_live
+            n = (modelle_live.modelle(kennung=k, live=False).get("modelle") or [None])[0]
+            f = [x for x in (n or {}).get("faehigkeiten") or [] if x not in ("denken", "tools")]
+            ok = (not f) or ("vision" in f)
+        except Exception:
+            ok = True
+        _BILD_OK[k] = ok
+    return _BILD_OK[k]
+
+
+def _bild_url(block):
+    """Anthropic-Bildblock → data:/https:-URL, sonst None."""
+    q = block.get("source") if isinstance(block, dict) else None
+    if not isinstance(q, dict):
+        return None
+    if q.get("type") == "base64" and q.get("data"):
+        return "data:%s;base64,%s" % (q.get("media_type") or "image/png", q["data"])
+    if q.get("type") == "url" and q.get("url"):
+        return q["url"]
+    return None
+
+
+def _bilder_in(content):
+    return [b for b in content if isinstance(b, dict) and b.get("type") == "image"] if isinstance(content, list) else []
+
+
+def _teile(content, bilder_ok, nur_bilder=False):
+    """OpenAI-Inhaltsteile aus Text- und Bildblöcken. Ohne Bildsicht ersetzt ein Hinweistext das Bild (nichts verschwindet still)."""
+    teile = []
+    for b in content if isinstance(content, list) else []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text" and not nur_bilder:
+            teile.append({"type": "text", "text": b.get("text", "")})
+        elif b.get("type") == "image":
+            u = _bild_url(b) if bilder_ok else None
+            teile.append({"type": "image_url", "image_url": {"url": u}} if u else
+                         {"type": "text", "text": "[Bild nicht übertragen: dieses Modell hat keine Bildsicht]"})
+    return teile
+
+
+def messages_ant_to_oai(messages, system=None, bilder=True):
     result = []
     if system:
         if isinstance(system, list):
@@ -585,17 +636,28 @@ def messages_ant_to_oai(messages, system=None):
 
         elif role == "user":
             if tool_result_blocks:
+                nachgereicht = []                       # OpenAI erlaubt in Tool-Nachrichten keine Bilder → danach als Nutzer-Nachricht
                 for tr in tool_result_blocks:
                     tr_content = tr.get("content", "")
                     if isinstance(tr_content, list):
+                        if _bilder_in(tr_content):
+                            nachgereicht += _teile(tr_content, bilder, nur_bilder=True)
                         tr_content = content_to_str(tr_content)
                     result.append({
                         "role": "tool",
                         "tool_call_id": tr["tool_use_id"],
-                        "content": tr_content or ""
+                        "content": tr_content or ("[Bild]" if nachgereicht else "")
                     })
-                if text_blocks:
-                    result.append({"role": "user", "content": content_to_str(text_blocks)})
+                if text_blocks or _bilder_in(content) or nachgereicht:
+                    teile = (([{"type": "text", "text": "Bild(er) aus dem Tool-Ergebnis oben:"}] + nachgereicht) if nachgereicht else [])
+                    teile += _teile([b for b in content if b.get("type") in ("text", "image")], bilder)
+                    if any(t["type"] == "image_url" for t in teile):
+                        result.append({"role": "user", "content": teile})
+                    elif text_blocks or teile:
+                        result.append({"role": "user", "content": content_to_str(text_blocks) if text_blocks and not nachgereicht
+                                       else "\n".join(t.get("text", "") for t in teile)})
+            elif _bilder_in(content):
+                result.append({"role": "user", "content": _teile(content, bilder)})
             else:
                 result.append({"role": "user", "content": content_to_str(content)})
 
@@ -1104,7 +1166,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
         base, backend_model = backend_for(target)
         oai_payload = {
             "model": backend_model,
-            "messages": messages_ant_to_oai(req.get("messages", []), req.get("system")),
+            "messages": messages_ant_to_oai(req.get("messages", []), req.get("system"), bilder=_bildsicht(backend_model)),
             "stream": stream,
             "temperature": _temperatur(req.get("temperature"), target),
         }
