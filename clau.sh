@@ -8039,6 +8039,7 @@ _spawn_cmd() {
       *) echo "--spawn: unbekannte Option: $1" >&2; return 1 ;;
     esac
   done
+  local rollen_prompt=""
   if [[ -n "$preset" ]]; then              # Preset: Modell/Effort/Werkzeuge/Sandbox als Vorgabe (ausdrücklich Gesetztes geht vor)
     local _pj; _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
     [[ -n "$_pj" && "$_pj" != "{}" ]] || { echo "--spawn: kein Preset '$preset' (clau --rollen presets)" >&2; return 1; }
@@ -8056,6 +8057,10 @@ for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", 
     [[ -n "$sb_zeit" || -z "$_pzeit" ]] || sb_zeit="$_pzeit"; [[ -n "$sb_turns" || -z "$_pturns" ]] || sb_turns="$_pturns"
     [[ -n "$budget_t" || -z "$_pbt" ]] || budget_t="$_pbt"; [[ -n "$budget_u" || -z "$_pbu" ]] || budget_u="$_pbu"
     [[ "$_psh" != "ja" ]] || shot=1; [[ -n "$shot_max" || -z "$_pshm" ]] || shot_max="$_pshm"
+    # Rollen-Prompt des Presets (mehrzeilig, darum eigener Aufruf statt read-Zeile): gehört immer dazu, wie im MCP-Weg
+    rollen_prompt="$(python3 -c '
+import json, sys
+print(json.loads(sys.argv[1]).get("prompt") or "")' "$_pj")"
   fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
@@ -8126,6 +8131,7 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   fi
   [[ -n "$name" ]] || name="spawn"
   [[ -n "$prompt" ]] || { echo "--spawn: Auftrag fehlt (-p, --prompt-file oder --agent)" >&2; return 1; }
+  [[ -z "$rollen_prompt" ]] || prompt="## Deine Rolle"$'\n'"$rollen_prompt"$'\n\n'"## Auftrag"$'\n'"$prompt"
   [[ "$sparsam" != "1" ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
   # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
   local self; self="$(readlink -f "${BASH_SOURCE[0]}")"

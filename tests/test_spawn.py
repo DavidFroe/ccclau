@@ -88,6 +88,26 @@ try:
         time.sleep(0.25)
     a3 = open(argsf).read() if os.path.exists(argsf) else ""
     pruefe("--tools erreicht claude", r.returncode == 0 and "--tools Read,Glob,Grep" in a3, r.stdout + r.stderr + a3)
+    # Preset mit Rollen-Prompt: "## Deine Rolle" + Prompt stehen VOR dem Auftrag; ohne prompt im Preset kein leerer Block
+    os.makedirs(os.path.join(home, ".config", "clau"), exist_ok=True)
+    json.dump({"subagent": {"presets": [
+        {"name": "mitrolle", "harness": "claude", "modell": "haiku", "prompt": "Du bist der Pruefer ROLLENTEXT-42."},
+        {"name": "ohnerolle", "harness": "claude", "modell": "haiku"}]}},
+        open(os.path.join(home, ".config", "clau", "rollen.json"), "w"))
+    for nm, pn in (("Rolle", "mitrolle"), ("OhneRolle", "ohnerolle")):
+        if os.path.exists(argsf): os.remove(argsf)
+        rr = clau("--spawn", "--name", nm, "--preset", pn, "-p", "AUFTRAGSTEXT-7")
+        for _ in range(40):
+            if os.path.exists(argsf): break
+            time.sleep(0.25)
+        ar = open(argsf).read() if os.path.exists(argsf) else ""
+        if pn == "mitrolle":
+            pruefe("Preset-Prompt: Rolle und Auftrag in den Argumenten",
+                   rr.returncode == 0 and "## Deine Rolle" in ar and "ROLLENTEXT-42" in ar and "AUFTRAGSTEXT-7" in ar, rr.stdout + rr.stderr + ar)
+            pruefe("Preset-Prompt: Rolle steht vor dem Auftrag", 0 <= ar.find("ROLLENTEXT-42") < ar.find("## Auftrag") < ar.find("AUFTRAGSTEXT-7"), ar)
+        else:
+            pruefe("Preset ohne Prompt: Auftrag da, kein Rollen-Block", rr.returncode == 0 and "AUFTRAGSTEXT-7" in ar and "## Deine Rolle" not in ar, rr.stdout + rr.stderr + ar)
+        clau("--spawn-stop", nm)
     pruefe("--tools mit Unsinn → Fehler", clau("--spawn", "--name", "Bad", "-m", "haiku", "-p", "x", "--tools", "Read;rm").returncode != 0)
     clau("--spawn-stop", "Lese")
     clau("--spawn-stop", "FM"); clau("--spawn-stop", "FMov")
