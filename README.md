@@ -759,7 +759,13 @@ clau --spawn --name <name> [-m owl:141] [--effort low|medium|high|max] [-f <ordn
        (-p "<Auftrag>" | --prompt-file <datei> | --agent <vorlage>)
 clau --spawn-list                 # laufende Subagenten + Status (Modell, Phase, Fortschritt)
 clau --spawn-stop <name|id8>      # beenden
+clau --spawn-send <name|id8> "<Text>"   # laufender Sitzung etwas schicken (Text "-" = von stdin)
 ```
+
+**Laufende Sitzungen anstoßen: immer `clau --spawn-send`, nie `tmux send-keys ... Enter` von Hand.** Ein Enter direkt nach dem
+Einfügen geht bei Claude Code oft verloren, der Auftrag bleibt dann in der Eingabezeile stehen. `--spawn-send` fügt den Text als
+Paste ein, schickt Enter, liest die Eingabezeile und wiederholt Enter (höchstens 3 Mal). Ausgang 0 = abgeschickt, 1 = hängt noch in
+der Eingabezeile, 2 = Sitzung nicht erreichbar. Der Overlord (`senden`) und das „weiter“ nach `--spawn-budget` nutzen denselben Weg.
 
 `--agent <vorlage>` nimmt eine Vorlage aus `subagenten/subagent_<vorlage>.md` (oder `team/agents/`): der Auftrag wird daraus
 zusammengesetzt und die passende Auftragsdatei `tracker/auftraege/<vorlage>-<datum>.md` mitgenommen.

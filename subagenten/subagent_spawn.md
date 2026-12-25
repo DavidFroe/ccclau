@@ -9,7 +9,7 @@ Dazu ein MCP-Werkzeug `spawn`, damit ein Hauptagent Subagenten selbst starten ka
 clau --spawn --name <name> [-m owl:141] [--effort low|medium|high|max] [-f <ordner>] (-p "<Auftrag>" | --prompt-file <datei>) [--agent <subagenten-name>]
 ```
 `--agent plugins` heißt: Auftrag = „Lies subagenten/subagent_plugins.md und führe tracker/auftraege/plugins-<datum>.md aus. Nicht committen.“
-Ausgabe: Session-ID, tmux-Name, Anhängen-Befehl (`tmux attach -t clau-<id8>`). Weitere Befehle: `--spawn-list` (laufende Subagenten + Status), `--spawn-stop <name|id8>`.
+Ausgabe: Session-ID, tmux-Name, Anhängen-Befehl (`tmux attach -t clau-<id8>`). Weitere Befehle: `--spawn-list` (laufende Subagenten + Status), `--spawn-stop <name|id8>`, `--spawn-send <name|id8> "<Text>"` (laufende Sitzung anstoßen; nie `tmux send-keys … Enter` von Hand, das Enter geht sonst verloren).
 
 ## Was von Hand schon nötig war (jetzt automatisch machen)
 1. **tmux-Name** muss `clau-<erste 8 Zeichen der Session-ID>` sein, sonst fehlt in der Sitzungsliste das ⧉ (`_tmux_name`, `_tmux_running` in `clau.sh`).
