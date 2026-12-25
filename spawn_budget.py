@@ -56,11 +56,8 @@ def aufstocken(tn, usd=None, tokens=None):
 
 
 def weiter(tn, text="Dein Budget wurde aufgestockt. Mach bitte da weiter, wo du aufgehört hast, und führe die Aufgabe zu Ende."):
-    env = {k: v for k, v in os.environ.items() if k != "TMUX"}
-    buf = "budget-" + tn
-    subprocess.run(["tmux", "load-buffer", "-b", buf, "-"], input=text, text=True, env=env, capture_output=True, timeout=10)
-    subprocess.run(["tmux", "paste-buffer", "-p", "-d", "-b", buf, "-t", "=" + tn], env=env, capture_output=True, timeout=10)
-    subprocess.run(["tmux", "send-keys", "-t", "=" + tn, "Enter"], env=env, capture_output=True, timeout=10)
+    import spawn_send
+    spawn_send.senden(tn, text)
 
 
 def stand(tn):

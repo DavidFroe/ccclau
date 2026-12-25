@@ -4587,6 +4587,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                       anmelden <id> --abo: per Abo (OAuth/Gerätecode, claude-CLI) statt API-Schlüssel
   clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
   clau --spawn-list [--json] | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen (mit „steht seit N min“) / eine beenden
+  clau --spawn-send <id8|Name> <Text|->   Text in eine Sitzung schicken und prüfen, dass das Enter ankam (sonst wiederholen)
   clau --spawn … --sandbox [--sandbox-mem 2G] [--sandbox-cpu 100%] [--sandbox-zeit Sek] [--max-turns N] [--sandbox-erlaubt host,…]
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
@@ -8495,6 +8496,19 @@ _spawn_stop() {  # $1 = clau-<id8> | <id8> | Anzeigename — beendet nur diese e
   tmux kill-session -t "=$hit" && echo "✓ Beendet: $hit"
 }
 
+_spawn_send() {  # $1 = clau-<id8> | <id8> | Anzeigename, $2 = Text ("-" = stdin) — schickt Text und prüft, dass das Enter ankam
+  local want="${1:-}" tn hit=""
+  [[ -n "$want" && $# -ge 2 ]] || { echo "--spawn-send erwartet: <id8|Name> <Text>" >&2; return 1; }
+  while IFS= read -r tn; do
+    if [[ "$tn" == "$want" || "$tn" == "clau-$want" || "$(_tmux_display_name "$tn")" == "$want" ]]; then
+      [[ -z "$hit" ]] || { echo "--spawn-send: '$want' ist nicht eindeutig ($hit, $tn)" >&2; return 1; }
+      hit="$tn"
+    fi
+  done < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
+  [[ -n "$hit" ]] || { echo "--spawn-send: keine Sitzung '$want'" >&2; return 1; }
+  python3 "$CLAU_DIR/spawn_send.py" "$hit" "$2"
+}
+
 # Sitzungsdienst als systemd-Userdienst verwalten: install | status | stop
 _sitzungen_dienst() {
   local aktion="${1:-}" unit="clau-sitzungen"
@@ -10407,6 +10421,10 @@ parse_args() {
         ;;
       --spawn-stop)
         _spawn_stop "${2:-}"
+        exit $?
+        ;;
+      --spawn-send)                   # Text sicher in eine Sitzung schicken: clau --spawn-send <id8|Name> <Text|->
+        _spawn_send "${2:-}" "${3-}"
         exit $?
         ;;
       --spawn-result)                 # Auswertung einer Spawn-Sitzung: clau --spawn-result <id8|Name> [--json] [--wait [Sek]]

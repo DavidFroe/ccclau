@@ -614,14 +614,11 @@ def agent_send(a):
     text = str(a.get("text") or "")
     if not sitz or not text:
         return {"ok": False, "fehler": "sitzung und text erforderlich"}
-    buf = f"overlord-{sitz}"
-    r = _tmux("load-buffer", "-b", buf, "-", input_text=text)
-    if r.returncode != 0:
-        return {"ok": False, "fehler": f"tmux: {r.stderr.strip()}"}
-    _tmux("paste-buffer", "-p", "-d", "-b", buf, "-t", "=" + sitz)
-    time.sleep(0.3)
-    _tmux("send-keys", "-t", "=" + sitz, "Enter")
-    return {"ok": True, "sitzung": sitz}
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    import spawn_send                    # Paste, Enter, prüfen, Enter wiederholen
+    ok, meld, _rc = spawn_send.senden(sitz, text)
+    return {"ok": ok, "sitzung": sitz, "meldung": meld}
 
 def agent_lesen(a):
     sitz = str(a.get("sitzung") or "")
