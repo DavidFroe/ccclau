@@ -367,10 +367,7 @@ def vision(modell):
         n = (d.get("modelle") or [None])[0]
     except Exception:
         return "unbekannt"
-    f = [x for x in (n or {}).get("faehigkeiten") or [] if x not in ("denken", "tools")]     # "denken"/"tools" sagen nichts über Bilder
-    if not f:
-        return "unbekannt"                                                                   # QuiteQue meldet es nicht → anbieten
-    return "ja" if "vision" in f else "nein"
+    return modelle_live.bildsicht(n)
 
 
 def main(argv):

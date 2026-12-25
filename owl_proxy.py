@@ -546,8 +546,7 @@ def _bildsicht(modell):
         try:
             import modelle_live
             n = (modelle_live.modelle(kennung=k, live=False).get("modelle") or [None])[0]
-            f = [x for x in (n or {}).get("faehigkeiten") or [] if x not in ("denken", "tools")]
-            ok = (not f) or ("vision" in f)
+            ok = modelle_live.bildsicht(n) != "nein"
         except Exception:
             ok = True
         _BILD_OK[k] = ok

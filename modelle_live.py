@@ -225,6 +225,23 @@ def herkunft_text(quelle, alter):
     return "Quelle: Zwischenspeicher (Alter %d min) – QuiteQue antwortet nicht" % ((alter or 0) // 60)
 
 
+def bildsicht(n):
+    """ja | nein | unbekannt für einen Modelleintrag (aus modelle()): Fähigkeitsliste zuerst, dann der Name.
+    "denken"/"tools" sagen nichts über Bilder. Manche Modelle (z. B. 144) melden nur "denken" und tragen „KEINE Vision“ nur im Namen."""
+    n = n or {}
+    f = [x for x in n.get("faehigkeiten") or [] if x not in ("denken", "tools")]
+    if "vision" in f:
+        return "ja"
+    name = str(n.get("name") or "")
+    if re.search(r"keine\s+vision", name, re.I):
+        return "nein"
+    if f:
+        return "nein"
+    if re.search(r"\bvision\b", name, re.I):
+        return "ja"
+    return "unbekannt"
+
+
 def modelle(filter_=(), anbieter="", auch_offline=False, kennung="", live=True):
     """Dict mit quelle, alter_s, modelle (normalisiert, gefiltert), gesamt."""
     roh, quelle, alter = holen(live=live)
