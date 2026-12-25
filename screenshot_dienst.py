@@ -231,10 +231,13 @@ class Zustand:
             if self.aufrufe >= self.max:
                 raise Fehler("Screenshot-Grenze erreicht (%d von %d Aufrufen in diesem Lauf). Mach mit dem, was du gesehen hast, weiter "
                              "oder schließe die Arbeit ab." % (self.aufrufe, self.max))
+        # Erst rendern, dann zaehlen: ein Versuch, der scheitert (zu wenig Speicher,
+        # Dienst nicht erreichbar, Zeitueberschreitung), verbraucht KEIN Kontingent.
+        png, (b, h, w, rel) = rendern(self.ordner, args.get("pfad"), args.get("warte_ms"), args.get("breite"), args.get("hoehe"))
+        with self.lock:
             self.aufrufe += 1
             n = self.aufrufe
             self.schreiben()
-        png, (b, h, w, rel) = rendern(self.ordner, args.get("pfad"), args.get("warte_ms"), args.get("breite"), args.get("hoehe"))
         return [{"type": "image", "data": base64.b64encode(png).decode("ascii"), "mimeType": "image/png"},
                 {"type": "text", "text": "Screenshot %d von höchstens %d: %s, %dx%d, %d ms gewartet" % (n, self.max, rel, b, h, w)}]
 
