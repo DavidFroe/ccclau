@@ -37,6 +37,19 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("ausgeschaltet", r.stderr)
 
+    def test_belegter_port_warnt_und_bleibt_aus(self):
+        import socket
+        sk = socket.socket(); sk.bind(("127.0.0.1", 0)); sk.listen(1)
+        self.addCleanup(sk.close)
+        r = self.clau("--webui", "on", "--port", str(sk.getsockname()[1]))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Warnung", r.stderr)
+        self.assertIn("AUS", r.stderr)
+        conf = os.path.join(self.t, ".clau.conf")
+        self.assertNotIn("CLAU_WEBUI=1", open(conf).read() if os.path.exists(conf) else "")
+        self.assertEqual(self.clau("--webui", "start").returncode, 1)         # bleibt ausgeschaltet
+        self.assertEqual(self.clau("--webui", "on", "--port", str(frei())).returncode, 0)   # freier Port geht
+
     def test_ablauf_mit_eigenem_port(self):
         port = str(frei())
         r = self.clau("--webui", "on", "--port", port)

@@ -974,7 +974,9 @@ clau --webui on            # erlaubt den Rahmen (Standardport 80); eigener Port:
 clau --webui start         # startet im Hintergrund;  stop | status | off
 ```
 Dann `http://127.0.0.1/` (bzw. der gewählte Port). Port 80 braucht unter Linux root oder eine Freigabe, unter Windows darf kein anderer
-Dienst (z. B. IIS) darauf lauschen; sonst bricht der Start mit einem Hinweis ab und du nimmst `--port 81`.
+Dienst (z. B. IIS) darauf lauschen. `clau --webui on` prüft den Port vorher: ist er belegt (z. B. von nginx) oder fehlen die Rechte,
+gibt es eine **Warnung und ccclauwebui bleibt aus** (Exit 1, nichts wird eingeschaltet); dann `clau --webui on --port 81`. Auch ein
+Start, der trotzdem scheitert, meldet es mit diesem Hinweis.
 
 - **Chat:** `CLAU_WEBUI_CHAT_URL=http://127.0.0.1:3001` (Adresse deines Open WebUI). Ohne Eintrag zeigt der Reiter eine Anleitung.
   Agenten aus Open WebUI steuern: `clau --tools-api` (siehe oben).

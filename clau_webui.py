@@ -15,6 +15,7 @@ oder eingebaut, nur eingebettet; so gibt es bei Updates keine Anpassungen.
 Sicherheit: bindet nur 127.0.0.1, außer mit --host; jede andere Adresse verlangt ein Passwort (CLAU_WEBUI_PASSWORT,
 HTTP-Basic, Benutzer „clau“). Host-Kopfzeile wird geprüft. Das Wiki ist nur lesbar; alles wird HTML-maskiert, Links nur http/https/mailto.
 Port unter 1024 braucht unter Linux root oder eine Freigabe — sonst --port 81 o. ä.
+Standard aus; `clau --webui on` (Standardport 80) prüft vorher, ob der Port frei ist: belegt → Warnung, ccclauwebui bleibt AUS.
 """
 import argparse
 import base64
@@ -408,6 +409,24 @@ def _ist_unser(port):
         return False
 
 
+def port_pruefen(host, port):
+    """(frei, Grund): kann ccclauwebui auf host:port lauschen? Läuft dort schon unser eigener Server, gilt der Port als frei."""
+    import socket
+    pid, p0 = _lies_pid()
+    if pid and pid_alive(pid) and p0 == port and _ist_unser(port):
+        return True, "läuft schon (PID %d)" % pid
+    s = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind((host, port))
+        return True, ""
+    except PermissionError:
+        return False, "Port %d braucht Rechte (root/Administrator oder Freigabe)" % port
+    except OSError as e:
+        return False, "Port %d ist belegt (%s)" % (port, e.strerror or e)
+    finally:
+        s.close()
+
+
 def status():
     pid, port = _lies_pid()
     if pid and pid_alive(pid):
@@ -478,7 +497,7 @@ def stop():
 
 def main():
     ap = argparse.ArgumentParser(description="ccclauwebui")
-    ap.add_argument("befehl", nargs="?", default="status", choices=["start", "stop", "status", "run"])
+    ap.add_argument("befehl", nargs="?", default="status", choices=["start", "stop", "status", "run", "pruefen"])
     ap.add_argument("--host", default=os.environ.get("CLAU_WEBUI_HOST") or "127.0.0.1")
     ap.add_argument("--port", type=int, default=int(os.environ.get("CLAU_WEBUI_PORT") or STANDARD_PORT))
     a = ap.parse_args()
@@ -488,6 +507,11 @@ def main():
         return start(a.host, a.port)
     if a.befehl == "stop":
         return stop()
+    if a.befehl == "pruefen":
+        frei, grund = port_pruefen(a.host, a.port)
+        if not frei:
+            print(grund, file=sys.stderr)
+        return 0 if frei else 1
     return status()
 
 

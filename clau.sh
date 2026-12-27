@@ -2028,12 +2028,16 @@ _webui_cmd() {
   done
   [[ "$port" =~ ^[0-9]{1,5}$ ]] || { echo "--webui: --port erwartet eine Zahl" >&2; return 1; }
   case "$sub" in
-    on)  CLAU_WEBUI=1; CLAU_WEBUI_PORT="$port"; save_config; echo "ccclauwebui erlaubt (Port $port). Starten: clau --webui start" ;;
+    on)
+      # Port belegt (z. B. von nginx auf 80) oder ohne Rechte: Warnung, ccclauwebui bleibt aus – nichts wird eingeschaltet
+      local _pg; _pg="$("$py" "$CLAU_DIR/clau_webui.py" pruefen --port "$port" ${host:+--host "$host"} 2>&1 >/dev/null)" || {
+        echo "Warnung: ccclauwebui bleibt AUS – ${_pg:-Port $port nicht nutzbar}. Anderen Port wählen: clau --webui on --port 81" >&2; return 1; }
+      CLAU_WEBUI=1; CLAU_WEBUI_PORT="$port"; save_config; echo "ccclauwebui erlaubt (Port $port). Starten: clau --webui start" ;;
     off) "$py" "$CLAU_DIR/clau_webui.py" stop || true; CLAU_WEBUI=0; save_config; echo "ccclauwebui ausgeschaltet." ;;
     start)
       [[ "${CLAU_WEBUI:-0}" == "1" ]] || { echo "ccclauwebui ist ausgeschaltet (Standard). Einschalten: clau --webui on [--port N]" >&2; return 1; }
       local args=(start --port "$port"); [[ -z "$host" ]] || args+=(--host "$host")
-      "$py" "$CLAU_DIR/clau_webui.py" "${args[@]}" ;;
+      "$py" "$CLAU_DIR/clau_webui.py" "${args[@]}" || { echo "Warnung: ccclauwebui konnte nicht starten (siehe oben). Anderen Port wählen: clau --webui on --port 81" >&2; return 1; } ;;
     stop|status) "$py" "$CLAU_DIR/clau_webui.py" "$sub" ;;
     *) echo "Aufruf: clau --webui on|off|start|stop|status [--port N] [--host ADRESSE]" >&2; return 1 ;;
   esac
