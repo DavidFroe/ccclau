@@ -978,6 +978,16 @@ Dienst (z. B. IIS) darauf lauschen. `clau --webui on` prüft den Port vorher: is
 gibt es eine **Warnung und ccclauwebui bleibt aus** (Exit 1, nichts wird eingeschaltet); dann `clau --webui on --port 81`. Auch ein
 Start, der trotzdem scheitert, meldet es mit diesem Hinweis.
 
+- **Sitzungen (Handyseite):** `http://<Rechner>:<Port>/sitzungen` (Kurzform `/m`, auch als Reiter „Sitzungen“). Eine für Daumen gebaute
+  Seite: Karten mit Name, Zustand, Fortschritt und „steht seit N min“; Tipp auf eine Sitzung zeigt den Bildschirm (aktualisiert sich alle
+  4 s), darunter ein Textfeld **Senden** (gleicher sicherer Weg wie `clau --spawn-send`: Paste, Enter, Kontrolle), **Datei** und **Foto**
+  (auf dem Handy öffnet das die Kamera). Dateien (bis 25 MB) landen unter `~/.cache/clau/eingang/<Sitzung>/` (nur dein Benutzer, Name
+  bereinigt), die Sitzung bekommt den Pfad gemeldet und liest die Datei mit ihren Werkzeugen (Sandbox-Subagenten sehen den Ordner nicht).
+  Es werden nur `clau-…`-tmux-Sitzungen gezeigt, nie fremde. Alle Schreib-Aufrufe brauchen den Header `X-Clau` (Schutz vor fremden Seiten),
+  10 falsche Anmeldungen in 5 Minuten sperren die Adresse. **Vom Handy aus erreichbar machen:** `CLAU_WEBUI_PASSWORT=… clau --webui start --host 0.0.0.0`
+  (Passwort ist dann Pflicht, Benutzer `clau`). HTTP-Basic läuft unverschlüsselt: nur im eigenen WLAN oder besser über ein VPN
+  (WireGuard/Tailscale) oder einen Reverse-Proxy mit TLS. Wer die Seite erreicht und das Passwort kennt, kann den Sitzungen Aufträge geben
+  und damit auf diesem Rechner arbeiten lassen: Passwort stark wählen, Port nicht ins Internet öffnen.
 - **Chat:** `CLAU_WEBUI_CHAT_URL=http://127.0.0.1:3001` (Adresse deines Open WebUI). Ohne Eintrag zeigt der Reiter eine Anleitung.
   Agenten aus Open WebUI steuern: `clau --tools-api` (siehe oben).
 - **Git:** die eigene Gitea-Instanz (Einstellungen → Gitea einschalten und installieren); der Rahmen hält sie am Leben. Eine andere Gitea:

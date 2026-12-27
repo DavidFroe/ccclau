@@ -128,7 +128,11 @@ class Offen(unittest.TestCase):
         req = urllib.request.Request("http://127.0.0.1:%d/wiki/Alpha" % self.port, method="POST", data=b"x")
         with self.assertRaises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req, timeout=10)
-        self.assertEqual(e.exception.code, 501)
+        self.assertEqual(e.exception.code, 403)          # ohne X-Clau (Schutz vor fremden Seiten)
+        req = urllib.request.Request("http://127.0.0.1:%d/wiki/Alpha" % self.port, method="POST", data=b"x", headers={"X-Clau": "1"})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req, timeout=10)
+        self.assertEqual(e.exception.code, 404)          # das Wiki nimmt nichts an; Schreib-Pfade gibt es nur für Sitzungen
 
 
 class Schutz(unittest.TestCase):

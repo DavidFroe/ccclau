@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
 from clau_plattform import WINDOWS, pid_alive  # noqa: E402
+import webui_sitzungen as ws  # noqa: E402
 
 IDENT = "clau-webui"
 THEMA_RE = re.compile(r"^[A-Za-z0-9ÄÖÜäöüß_.\- ]{1,120}$")
@@ -204,6 +205,65 @@ def _origin(url):
     return "%s://%s" % (u.scheme, u.netloc) if u.scheme in ("http", "https") and u.netloc else ""
 
 
+SITZUNGEN_CSS = (
+    "*{box-sizing:border-box}body{font:17px/1.4 system-ui,sans-serif;margin:0;background:#f3f4f6;color:#111}"
+    "header{position:sticky;top:0;z-index:2;display:flex;gap:.5rem;align-items:center;padding:.6rem .8rem;background:#1f2937;color:#fff}"
+    "header b{flex:1}header button{background:#374151;color:#fff;border:0;border-radius:.5rem;padding:.55rem .9rem;font-size:1rem}"
+    "main{padding:.6rem;max-width:44rem;margin:0 auto}.k{background:#fff;border-radius:.7rem;padding:.8rem;margin:.5rem 0;box-shadow:0 1px 2px #0002}"
+    ".k:active{background:#e5e7eb}.zl{display:flex;justify-content:space-between;gap:.5rem;align-items:center}.n{font-weight:600;word-break:break-all}"
+    ".m{color:#6b7280;font-size:.85rem}.b{font-size:.8rem;padding:.1rem .5rem;border-radius:1rem;background:#d1d5db;white-space:nowrap}"
+    ".b.laeuft,.b.arbeitet{background:#bbf7d0}.b.fertig{background:#bfdbfe}.b.wartet{background:#fde68a}"
+    ".bar{height:.4rem;background:#e5e7eb;border-radius:.2rem;margin-top:.4rem}.bar i{display:block;height:100%;background:#2563eb;border-radius:.2rem}"
+    "pre{background:#111827;color:#e5e7eb;padding:.6rem;border-radius:.6rem;overflow:auto;max-height:55vh;font:13px/1.35 ui-monospace,monospace;white-space:pre-wrap;word-break:break-word}"
+    "textarea{width:100%;min-height:5rem;font:inherit;padding:.6rem;border:1px solid #9ca3af;border-radius:.6rem}"
+    ".z{display:flex;gap:.5rem;margin:.5rem 0;flex-wrap:wrap}.z button,.z label{flex:1;min-width:8rem;text-align:center;border:0;border-radius:.6rem;"
+    "padding:.8rem;font-size:1.05rem;background:#2563eb;color:#fff}.z label{background:#4b5563}.z input{display:none}"
+    "#st{min-height:1.4rem;font-size:.9rem;color:#374151}.fehler{color:#b91c1c}")
+
+SITZUNGEN_JS = r"""
+const $=s=>document.querySelector(s);let aktiv=null,t1=null,t2=null;
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
+async function api(p,o){const r=await fetch(p,Object.assign({headers:{'X-Clau':'1'}},o||{}));const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.fehler||('Fehler '+r.status));return j;}
+function meld(t,f){const e=$('#st');e.textContent=t;e.className=f?'fehler':'';}
+async function liste(){
+  try{const d=await api('/api/sitzungen');const w=$('#liste');w.textContent='';
+    if(!d.length){w.appendChild(el('p','m','Keine Sitzungen.'));return;}
+    for(const s of d){const k=el('div','k');const z=el('div','zl');z.appendChild(el('span','n',s.name||s.tmux));
+      z.appendChild(el('span','b '+(s.zustand||''),s.zustand||'?'));k.appendChild(z);
+      let m=s.tmux+(s.still_min!=null?' · steht seit '+s.still_min+' min':'')+(s.eltern?' · Sub von '+s.eltern:'');k.appendChild(el('div','m',m));
+      if(s.fortschritt&&s.fortschritt.text)k.appendChild(el('div','m',(s.fortschritt.prozent!=null?s.fortschritt.prozent+' % · ':'')+s.fortschritt.text));
+      if(s.fortschritt&&s.fortschritt.prozent!=null){const b=el('div','bar');const i=el('i');i.style.width=Math.max(0,Math.min(100,+s.fortschritt.prozent))+'%';b.appendChild(i);k.appendChild(b);}
+      k.onclick=()=>oeffnen(s);w.appendChild(k);}
+  }catch(e){meld(e.message,1);}}
+async function lesen(){if(!aktiv)return;try{const d=await api('/api/sitzung/'+aktiv.tmux+'/lesen?n=60');const p=$('#aus');const unten=p.scrollTop+p.clientHeight>=p.scrollHeight-30;p.textContent=d.text||'';if(unten)p.scrollTop=p.scrollHeight;}catch(e){meld(e.message,1);}}
+function oeffnen(s){aktiv=s;$('#liste').hidden=true;$('#detail').hidden=false;$('#titel').textContent=s.name||s.tmux;$('#zurueck').hidden=false;meld('');lesen();clearInterval(t2);t2=setInterval(lesen,4000);}
+function zurueck(){aktiv=null;clearInterval(t2);$('#liste').hidden=false;$('#detail').hidden=true;$('#zurueck').hidden=true;$('#titel').textContent='Sitzungen';liste();}
+async function senden(){const x=$('#text');const t=x.value.trim();if(!t||!aktiv)return;meld('sende …');
+  try{const d=await api('/api/sitzung/'+aktiv.tmux+'/senden',{method:'POST',headers:{'X-Clau':'1','Content-Type':'application/json'},body:JSON.stringify({text:t})});x.value='';meld('✓ '+(d.meldung||'abgeschickt'));setTimeout(lesen,1500);}catch(e){meld(e.message,1);}}
+async function datei(inp){const f=inp.files[0];if(!f||!aktiv)return;meld('lade '+f.name+' hoch …');
+  try{const q='?name='+encodeURIComponent(f.name)+'&melden=1&text='+encodeURIComponent($('#text').value.trim());
+    const d=await api('/api/sitzung/'+aktiv.tmux+'/datei'+q,{method:'POST',headers:{'X-Clau':'1','X-Dateiname':encodeURIComponent(f.name)},body:f});
+    $('#text').value='';meld('✓ Datei übergeben: '+(d.name||f.name));setTimeout(lesen,1500);}catch(e){meld(e.message,1);}inp.value='';}
+$('#zurueck').onclick=zurueck;$('#neu').onclick=()=>aktiv?lesen():liste();$('#senden').onclick=senden;
+$('#datei').onchange=e=>datei(e.target);$('#foto').onchange=e=>datei(e.target);
+liste();t1=setInterval(()=>{if(!aktiv)liste();},6000);
+"""
+
+
+def sitzungen_seite(nonce):
+    innen = ('<header><button id="zurueck" hidden>←</button><b id="titel">Sitzungen</b><button id="neu">↻</button></header>'
+             '<main><div id="st"></div><div id="liste"></div><div id="detail" hidden><pre id="aus"></pre>'
+             '<textarea id="text" placeholder="Nachricht an die Sitzung …" maxlength="8000"></textarea>'
+             '<div class="z"><button id="senden">Senden</button>'
+             '<label>Datei<input type="file" id="datei"></label>'
+             '<label>Foto<input type="file" id="foto" accept="image/*" capture="environment"></label></div></div>'
+             '</main><script nonce="%s">%s</script>' % (nonce, SITZUNGEN_JS))
+    return ("<!doctype html><html lang=\"de\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">"
+            "<meta name=\"theme-color\" content=\"#1f2937\"><title>ccclau Sitzungen</title><style>%s</style></head><body>%s</body></html>"
+            % (SITZUNGEN_CSS, innen))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ccclauwebui/1.0"
 
@@ -221,8 +281,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy", csp or "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.end_headers()
+            self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                       # Gegenstelle hat die Verbindung schon geschlossen
 
     def _host_ok(self):
         h = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
@@ -241,11 +304,71 @@ class Handler(BaseHTTPRequestHandler):
             benutzer, _, kennwort = base64.b64decode(a[6:]).decode("utf-8", "replace").partition(":")
         except ValueError:
             return False
-        return hmac.compare_digest(benutzer, "clau") and hmac.compare_digest(kennwort, pw)
+        ok = hmac.compare_digest(benutzer, "clau") and hmac.compare_digest(kennwort, pw)
+        if not ok:
+            self.server.fehlversuch(self.client_address[0])
+        return ok
+
+    def _gesperrt(self):
+        return self.server.gesperrt(self.client_address[0])
+
+    def _json(self, code, obj):
+        self._senden(code, json.dumps(obj, ensure_ascii=False), "application/json; charset=utf-8")
+
+    def _api_ok(self):
+        """Gemeinsame Prüfung für die Sitzungs-API: Host, Sperre, Anmeldung. Gibt True zurück oder hat schon geantwortet."""
+        if not self._host_ok():
+            self._senden(403, "Host nicht erlaubt", "text/plain; charset=utf-8")
+            return False
+        if self._gesperrt():
+            self._senden(429, "Zu viele Anmeldeversuche, später erneut versuchen", "text/plain; charset=utf-8")
+            return False
+        if not self._auth_ok():
+            self._senden(401, "Anmeldung erforderlich", "text/plain; charset=utf-8",
+                         extra={"WWW-Authenticate": 'Basic realm="ccclauwebui", charset="UTF-8"'})
+            return False
+        return True
+
+    def do_POST(self):
+        if not self._api_ok():
+            return
+        if self.headers.get("X-Clau") != "1":                    # blockt Anfragen von fremden Seiten (kein Preflight für eigene Header)
+            return self._json(403, {"fehler": "Header X-Clau fehlt"})
+        u = urlparse(self.path)
+        m = re.match(r"^/api/sitzung/(clau-[A-Za-z0-9_-]{1,60})/(senden|datei)$", unquote(u.path))
+        if not m:
+            return self._json(404, {"fehler": "unbekannt"})
+        tn, was = m.groups()
+        try:
+            laenge = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            laenge = 0
+        if was == "senden":
+            if laenge <= 0 or laenge > 64 * 1024:
+                return self._json(400, {"fehler": "Text fehlt oder zu groß"})
+            try:
+                text = json.loads(self.rfile.read(laenge).decode("utf-8", "replace")).get("text", "")
+            except ValueError:
+                return self._json(400, {"fehler": "kein gültiges JSON"})
+            ok, meld = ws.senden(tn, text)
+            return self._json(200 if ok else 409, {"ok": ok, "meldung": meld, "fehler": "" if ok else meld})
+        q = parse_qs(u.query)
+        name = (q.get("name") or [self.headers.get("X-Dateiname") or "datei"])[0]
+        pfad, fehler = ws.datei_speichern(tn, name, self.rfile, laenge)
+        if not pfad:
+            return self._json(413 if "groß" in fehler else 400, {"fehler": fehler})
+        meld = ""
+        if (q.get("melden") or ["0"])[0] == "1":
+            ok, meld = ws.datei_melden(tn, pfad, (q.get("text") or [""])[0])
+            if not ok:
+                return self._json(409, {"ok": False, "name": os.path.basename(pfad), "fehler": "Datei gespeichert, aber nicht gemeldet: " + meld})
+        self._json(200, {"ok": True, "name": os.path.basename(pfad), "meldung": meld})
 
     def do_GET(self):
         if not self._host_ok():
             return self._senden(403, "Host nicht erlaubt", "text/plain; charset=utf-8")
+        if self._gesperrt():
+            return self._senden(429, "Zu viele Anmeldeversuche, später erneut versuchen", "text/plain; charset=utf-8")
         if not self._auth_ok():
             return self._senden(401, "Anmeldung erforderlich", "text/plain; charset=utf-8",
                                 extra={"WWW-Authenticate": 'Basic realm="ccclauwebui", charset="UTF-8"'})
@@ -253,6 +376,20 @@ class Handler(BaseHTTPRequestHandler):
         p = unquote(u.path)
         if p == "/":
             return self._rahmen(parse_qs(u.query))
+        if p in ("/sitzungen", "/sitzungen/", "/m"):
+            nonce = base64.urlsafe_b64encode(os.urandom(12)).decode("ascii")
+            return self._senden(200, sitzungen_seite(nonce), csp=("default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-%s'; "
+                                                           "connect-src 'self'; img-src 'self' data:; frame-ancestors 'self'" % nonce))
+        if p == "/api/sitzungen":
+            return self._json(200, ws.liste())
+        m = re.match(r"^/api/sitzung/(clau-[A-Za-z0-9_-]{1,60})/lesen$", p)
+        if m:
+            try:
+                n = int((parse_qs(u.query).get("n") or ["40"])[0])
+            except ValueError:
+                n = 40
+            text = ws.lesen(m.group(1), n)
+            return self._json(200, {"text": text}) if text is not None else self._json(404, {"fehler": "Sitzung nicht gefunden"})
         if p == "/api/status":
             return self._senden(200, json.dumps(self.server.status(), ensure_ascii=False), "application/json")
         if p.startswith("/hinweis/"):
@@ -266,13 +403,13 @@ class Handler(BaseHTTPRequestHandler):
     def _rahmen(self, q):
         s = self.server.status()
         chat, git = s["chat"], s["git"]
-        ziele = {"chat": chat or "/hinweis/chat", "git": git or "/hinweis/git", "wiki": "/wiki/"}
+        ziele = {"chat": chat or "/hinweis/chat", "git": git or "/hinweis/git", "wiki": "/wiki/", "sitzungen": "/sitzungen"}
         aktiv = (q.get("tab") or ["wiki"])[0]
         if aktiv not in ziele:
             aktiv = "wiki"
         src = ziele[aktiv]
         kopf = ("<header><b>ccclau</b>"
-                '<a href="/?tab=chat">Chat</a><a href="/?tab=git">Git</a><a href="/?tab=wiki">Wiki</a>'
+                '<a href="/?tab=chat">Chat</a><a href="/?tab=git">Git</a><a href="/?tab=wiki">Wiki</a><a href="/?tab=sitzungen">Sitzungen</a>'
                 '<span class="r"><a href="%s" target="_blank" rel="noopener">in eigenem Fenster ↗</a></span></header>' % html.escape(src, quote=True))
         frame = '<iframe name="inhalt" src="%s" title="%s"></iframe>' % (html.escape(src, quote=True), aktiv)
         frames = " ".join(x for x in ("'self'", _origin(chat), _origin(git)) if x)
@@ -339,6 +476,21 @@ class Server(ThreadingHTTPServer):
         super().__init__(adresse, Handler)
         self.passwort = passwort
         self.gitea_url = ""
+        self._fehl = {}
+        self._fehl_lock = threading.Lock()
+
+    def fehlversuch(self, ip):
+        with self._fehl_lock:
+            jetzt = time.time()
+            z = [t for t in self._fehl.get(ip, []) if jetzt - t < 300]
+            z.append(jetzt)
+            self._fehl[ip] = z
+
+    def gesperrt(self, ip):
+        """Ab 10 falschen Anmeldungen in 5 Minuten wird die Adresse bis zum Ablauf gesperrt (gilt nicht für loopback ohne Passwort)."""
+        with self._fehl_lock:
+            jetzt = time.time()
+            return len([t for t in self._fehl.get(ip, []) if jetzt - t < 300]) >= 10
 
     def status(self):
         git = os.environ.get("CLAU_WEBUI_GIT_URL") or self.gitea_url
