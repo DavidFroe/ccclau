@@ -38,11 +38,16 @@ def haengt(pane, text):
     return bool(erste) and inhalt.startswith(erste[:15])
 
 
-def senden(tn, text, versuche=3, warte=1.5, pause=0.3):
-    """-> (ok, Meldung). tn ist der Sitzungsname (clau-<id8>)."""
+def senden(tn, text, versuche=3, warte=1.5, pause=0.3, nur_wenn_leer=False):
+    """-> (ok, Meldung, Ausgang). tn ist der Sitzungsname (clau-<id8>).
+    nur_wenn_leer: nichts senden, solange in der Eingabezeile Text steht (sonst liefe es in das hinein, was jemand gerade tippt) → Ausgang 3."""
     ziel = "=" + tn + ":"                # mit Doppelpunkt: genau diese Sitzung, aktives Fenster/Feld
     if _tmux("has-session", "-t", "=" + tn).returncode != 0:
         return False, "Sitzung nicht erreichbar: " + tn, 2
+    if nur_wenn_leer:
+        vor = _tmux("capture-pane", "-p", "-t", ziel)
+        if vor.returncode == 0 and eingabezeile(vor.stdout):
+            return False, "Eingabezeile belegt: " + tn, 3
     puffer = "spsend-%d" % os.getpid()
     r = _tmux("load-buffer", "-b", puffer, "-", eingabe=text)
     if r.returncode != 0:

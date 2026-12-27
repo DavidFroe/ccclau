@@ -45,6 +45,8 @@ try:
     a = open(argsf).read() if os.path.exists(argsf) else ""
     pruefe("Auftrag als Startargument", "subagent_demo.md" in a and "demo-2026-12-06.md" in a, a)
     pruefe("Denktiefe low", "--effort low" in a, a)
+    sf = a.split("--settings ")[1].split()[0] if "--settings " in a else ""
+    pruefe("Meldehooks (Stop/Notification) gehen per --settings an claude", bool(sf) and os.path.exists(sf) and {"Stop", "Notification"} <= set(json.load(open(sf)).get("hooks", {})), a)
     pruefe("Modell haiku", "haiku" in a, a)
     m = {}
     for f in glob.glob(os.path.join(home, ".claude", "projects", "*", ".clau-session-meta.json")):

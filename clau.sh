@@ -2081,9 +2081,14 @@ print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") 
 # Hooks der Sparsam-Sitzung (PreToolUse: große Dateien ablehnen; PostToolUse: Stillstand + Kontextwarnung) per --settings.
 # Nicht, wenn die Fernsteuerung schon eigene Hook-Settings mitgibt (Claude Code nimmt nur eine --settings-Datei).
 _sparsam_claude_args() {
-  [[ "${CLAU_SPARSAM:-0}" == "1" && -f "$SPARSAM_HOOK_SCRIPT" ]] || return 0
   [[ -z "${CLAU_API_HOOK_SETTINGS:-}" ]] || return 0
-  local f; f="$(python3 "$SPARSAM_HOOK_SCRIPT" settings 2>/dev/null)" || return 0
+  local f
+  if [[ "${CLAU_SPAWN_NOTIFY:-0}" == "1" && -f "$CLAU_DIR/spawn_notify.py" ]]; then
+    f="$(python3 "$CLAU_DIR/spawn_notify.py" settings 2>/dev/null)" || return 0       # Meldehooks (Sub → Master), Sparsam-Hooks sind darin zusammengeführt
+  else
+    [[ "${CLAU_SPARSAM:-0}" == "1" && -f "$SPARSAM_HOOK_SCRIPT" ]] || return 0
+    f="$(python3 "$SPARSAM_HOOK_SCRIPT" settings 2>/dev/null)" || return 0
+  fi
   [[ -n "$f" ]] || return 0
   echo "--settings"
   echo "$f"
@@ -7954,6 +7959,7 @@ _tmux_wrap() {
     # aller Subagenten ab. Der Sub bekommt seine Stufe über --effort (Anfrage output_config.effort → Proxy).
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || echo 'unset OWL_REASONING_EFFORT OWL_THINKING'
     [[ "${CLAU_SPAWN_DETACH:-0}" != "1" ]] || printf 'export CLAU_SPAWN_SID=%q\n' "$sid"
+    [[ "${CLAU_SPAWN_DETACH:-0}" != "1" || "${_SANDBOX:-0}" == "1" ]] || echo 'export CLAU_SPAWN_NOTIFY=1'   # Meldehooks; in der Sandbox ist tmux nicht erreichbar
     [[ -z "${_A2A_NAME:-}" ]] || printf 'export CLAU_A2A_NAME=%q CLAU_A2A_MODELL=%q\n' "$_A2A_NAME" "${_A2A_MODELL:-}"
     [[ -z "${_STUFEN_JOB:-}" ]] || printf 'export CLAU_STUFEN_JOB=%q\n' "$_STUFEN_JOB"
     [[ "${_KOMPAKT:-0}" != "1" ]] || printf 'export CLAU_KOMPAKT=1\n'

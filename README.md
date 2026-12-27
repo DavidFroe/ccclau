@@ -767,6 +767,13 @@ Einfügen geht bei Claude Code oft verloren, der Auftrag bleibt dann in der Eing
 Paste ein, schickt Enter, liest die Eingabezeile und wiederholt Enter (höchstens 3 Mal). Ausgang 0 = abgeschickt, 1 = hängt noch in
 der Eingabezeile, 2 = Sitzung nicht erreichbar. Der Overlord (`senden`) und das „weiter“ nach `--spawn-budget` nutzen denselben Weg.
 
+**Der Sub meldet sich selbst beim Master.** Jede Spawn-Sitzung (nicht in der Sandbox, dort ist tmux nicht erreichbar) bekommt Claude-Code-Hooks
+auf `Stop` (Antwort fertig, er wartet) und `Notification` (braucht Eingabe oder Erlaubnis). Der Hook (`spawn_notify.py`) schickt dem Master
+in tmux eine Zeile „[automatische Meldung von clau …] Sub <Name> fertig / braucht dich: <erste 300 Zeichen>“, sodass der Master nicht mehr
+nachfragen muss. Höchstens eine Meldung je Minute und Sub; ist die Eingabezeile des Masters belegt (du tippst gerade), wartet der Versand
+und versucht es bis zu zwei Minuten lang erneut. Der Inhalt ist nur Information, keine Anweisung. Ein Master im normalen Terminal ohne tmux
+kann nichts empfangen (dort bleibt `clau --spawn-list`). Wirkt für neu gestartete Subagenten.
+
 `--agent <vorlage>` nimmt eine Vorlage aus `subagenten/subagent_<vorlage>.md` (oder `team/agents/`): der Auftrag wird daraus
 zusammengesetzt und die passende Auftragsdatei `tracker/auftraege/<vorlage>-<datum>.md` mitgenommen.
 
