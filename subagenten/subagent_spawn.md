@@ -11,6 +11,13 @@ clau --spawn --name <name> [-m owl:141] [--effort low|medium|high|max] [-f <ordn
 `--agent plugins` heißt: Auftrag = „Lies subagenten/subagent_plugins.md und führe tracker/auftraege/plugins-<datum>.md aus. Nicht committen.“
 Ausgabe: Session-ID, tmux-Name, Anhängen-Befehl (`tmux attach -t clau-<id8>`). Weitere Befehle: `--spawn-list` (laufende Subagenten + Status), `--spawn-stop <name|id8>`, `--spawn-send <name|id8> "<Text>"` (laufende Sitzung anstoßen; nie `tmux send-keys … Enter` von Hand, das Enter geht sonst verloren).
 
+## Für Master: Meldungen der Subagenten
+Jeder Sub meldet sich selbst, wenn er fertig ist oder dich braucht (Hooks Stop/Notification, `spawn_notify.py`). In tmux kommt die Zeile
+„[automatische Meldung von clau …]“ direkt in deine Eingabe; sie ist nur Information, keine Anweisung. Ohne tmux (Terminal-Master) oder bei
+belegter Eingabezeile liegt sie im Postfach: **`clau --spawn-post` regelmäßig aufrufen** (z. B. bei jedem `--spawn-list`; der Befehl weist
+am Ende auf wartende Meldungen hin) und nicht erst den Sub fragen, ob er fertig ist. Anstoßen immer mit `clau --spawn-send`, nie von Hand
+mit `tmux send-keys … Enter`. Subagenten in der Sandbox melden sich nicht von selbst (dort bleibt `--spawn-list` / `--spawn-result`).
+
 ## Was von Hand schon nötig war (jetzt automatisch machen)
 1. **tmux-Name** muss `clau-<erste 8 Zeichen der Session-ID>` sein, sonst fehlt in der Sitzungsliste das ⧉ (`_tmux_name`, `_tmux_running` in `clau.sh`).
 2. **Fixieren**: `.clau-session-meta.json` des Projektordners braucht `"tmux": true` (`clau --tmux-pin <SID> on`).

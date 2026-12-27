@@ -114,7 +114,7 @@ TOOLS = [
           + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
          {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
           "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
-    ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt.", {}, []),
+    ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt. Am Ende steht, wenn Meldungen von Subagenten im Postfach warten (dann `clau --spawn-post` holt sie ab).", {}, []),
     ("ergebnis", "Auswertung einer Subagenten-Sitzung (id8 oder Name) als JSON: Status (läuft/fertig/abgebrochen), Tokens "
      "(input, Cache gelesen/geschrieben, Reasoning, output), Toolaufrufe je Werkzeug, Fehler, Dauer, Harness+Version, "
      "verfügbare Werkzeuge, Skills, geschätzte Kosten, Ergebnisdateien. warten=Sekunden wartet, bis die Sitzung fertig ist "
