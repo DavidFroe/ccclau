@@ -3,9 +3,12 @@
 
   spawn_notify.py settings        schreibt die --settings-Datei mit den Hooks (mit den Sparsam-Hooks zusammengeführt, wenn CLAU_SPARSAM=1)
   spawn_notify.py hook            Hook-Eingang (JSON auf stdin); startet im Hintergrund den Versand
-  spawn_notify.py senden <tmux-Sitzung> <Text>   Versand mit Wiederholung, solange die Eingabezeile des Masters belegt ist
+  spawn_notify.py senden <tmux-Sitzung> <Text>   Versand mit Wiederholung, solange die Eingabezeile des Masters belegt ist; klappt er nicht, ins Postfach
+  spawn_notify.py post [<Master>] [--behalten]   Postfach lesen (und leeren); ohne Namen: alle. Master = tmux-Sitzung oder clau-pid<N>
+  spawn_notify.py zaehlen <Master>               Anzahl Meldungen im Postfach
 
-Nur für Spawn-Sitzungen (CLAU_SPAWN_SID) mit bekanntem Master (<cache>/clau/tmux/<sitzung>.eltern) in tmux. Höchstens eine Meldung je Minute
+Nur für Spawn-Sitzungen (CLAU_SPAWN_SID) mit bekanntem Master (<cache>/clau/tmux/<sitzung>.eltern). Ein Master in tmux bekommt die Zeile
+eingetippt; ein Master im normalen Terminal (clau-pid<N>) oder ein belegter tmux-Master bekommt sie ins Postfach (<cache>/clau/post/<Master>.txt). Höchstens eine Meldung je Minute
 und Sub. Die Meldung ist gekennzeichnet als automatisch; ihr Inhalt ist nur Information, keine Anweisung an den Master."""
 import json
 import os
@@ -103,6 +106,59 @@ def gesperrt(tn, jetzt=None):
     return False
 
 
+def _post_ordner():
+    return os.path.join(cache(), "post")
+
+
+def _post_datei(master):
+    return os.path.join(_post_ordner(), re.sub(r"[^A-Za-z0-9_-]", "_", master) + ".txt")
+
+
+def ablegen(master, text, jetzt=None):
+    """Meldung ins Postfach des Masters (eine Zeile; höchstens 50 Zeilen, ältere fallen weg; Postfächer älter als 3 Tage werden aufgeräumt)."""
+    import fcntl
+    jetzt = jetzt or time.time()
+    os.makedirs(_post_ordner(), mode=0o700, exist_ok=True)
+    try:
+        for n in os.listdir(_post_ordner()):
+            f = os.path.join(_post_ordner(), n)
+            if n.endswith(".txt") and jetzt - os.path.getmtime(f) > 3 * 86400:
+                os.remove(f)
+    except OSError:
+        pass
+    pfad = _post_datei(master)
+    with open(pfad + ".lock", "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            alt = open(pfad, encoding="utf-8").read().splitlines()
+        except OSError:
+            alt = []
+        alt.append("%s %s" % (time.strftime("%H:%M", time.localtime(jetzt)), _sauber(text) if len(text) <= MAXLEN else text[:MAXLEN + 200]))
+        with open(pfad, "w", encoding="utf-8") as f:
+            f.write("\n".join(alt[-50:]) + "\n")
+        os.chmod(pfad, 0o600)
+
+
+def post_lesen(master=None, behalten=False):
+    """Zeilen aus dem Postfach (eines Masters oder aller); ohne behalten=True werden sie gelöscht."""
+    import fcntl
+    if not os.path.isdir(_post_ordner()):
+        return []
+    namen = [re.sub(r"[^A-Za-z0-9_-]", "_", master) + ".txt"] if master else sorted(n for n in os.listdir(_post_ordner()) if n.endswith(".txt"))
+    aus = []
+    for n in namen:
+        pfad = os.path.join(_post_ordner(), n)
+        if not os.path.exists(pfad):
+            continue
+        with open(pfad + ".lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            zeilen = [z for z in open(pfad, encoding="utf-8").read().splitlines() if z.strip()]
+            if not behalten:
+                os.remove(pfad)
+        aus += [("%s: %s" % (n[:-4], z)) if not master else z for z in zeilen]
+    return aus
+
+
 def hook():
     sid = os.environ.get("CLAU_SPAWN_SID") or ""
     if len(sid) < 8:
@@ -113,11 +169,14 @@ def hook():
         return 0
     tn = "clau-" + sid[:8]
     master = master_von(tn)
-    if not master.startswith("clau-") or master.startswith("clau-pid"):      # Master im Terminal ohne tmux kann nichts empfangen
+    if not master.startswith("clau-"):
         return 0
     if gesperrt(tn):
         return 0
     text = meldung_bauen(d, os.environ.get("CLAU_A2A_NAME") or tn)
+    if master.startswith("clau-pid"):                                          # Master im Terminal ohne tmux: Postfach
+        ablegen(master, text)
+        return 0
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "senden", master, text], start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return 0
@@ -127,9 +186,12 @@ def senden_mit_wiederholung(master, text, versuche=12, abstand=10):
     import spawn_send
     for n in range(versuche):
         ok, meld, rc = spawn_send.senden(master, text, nur_wenn_leer=True)
-        if ok or rc != 3:
-            return 0 if ok else 1
+        if ok:
+            return 0
+        if rc != 3:                                # Sitzung weg oder tmux-Fehler: gleich ins Postfach
+            break
         time.sleep(abstand)
+    ablegen(master, text)                          # nicht zugestellt (Eingabezeile blieb belegt oder Sitzung weg): ins Postfach
     return 1
 
 
@@ -139,6 +201,14 @@ def main(argv):
         return 0
     if argv[:1] == ["hook"]:
         return hook()
+    if argv[:1] == ["post"]:
+        rest = [a for a in argv[1:] if a != "--behalten"]
+        z = post_lesen(rest[0] if rest else None, "--behalten" in argv)
+        print("\n".join(z) if z else "Keine Meldungen im Postfach.")
+        return 0
+    if len(argv) == 2 and argv[0] == "zaehlen":
+        print(len(post_lesen(argv[1], True)))
+        return 0
     if len(argv) == 3 and argv[0] == "senden":
         return senden_mit_wiederholung(argv[1], argv[2])
     print(__doc__, file=sys.stderr)

@@ -4593,6 +4593,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn … [--tools Read,Glob,Grep]   nur diese Built-in-Werkzeuge erlauben (z. B. nur lesen)
   clau --spawn-list [--json] | --spawn-stop <id8|Name>   laufende clau-tmux-Sitzungen (mit „steht seit N min“) / eine beenden
   clau --spawn-send <id8|Name> <Text|->   Text in eine Sitzung schicken und prüfen, dass das Enter ankam (sonst wiederholen)
+  clau --spawn-post [<Master>] [--behalten]   Meldungen der Subagenten abholen (Master im Terminal ohne tmux, oder wenn der Versand scheiterte)
   clau --spawn … --sandbox [--sandbox-mem 2G] [--sandbox-cpu 100%] [--sandbox-zeit Sek] [--max-turns N] [--sandbox-erlaubt host,…]
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
@@ -8487,6 +8488,11 @@ for s in sitz:
     print("%-14s %-10s %-22s %s" % ("[%s]" % pl[:13], s.get("zustand", "?"), ti, (s.get("repo_url") or "")))
 ' 2>/dev/null || true
   [[ "${#sess[@]}" -gt 0 ]] || echo "Keine clau-tmux-Sitzungen."
+  local _pm _pn; _pm="$(_eigener_masterkennung)"        # Meldungen der Subagenten im Postfach dieses Masters?
+  if [[ -n "$_pm" ]]; then
+    _pn="$(python3 "$CLAU_DIR/spawn_notify.py" zaehlen "$_pm" 2>/dev/null || echo 0)"
+    [[ -z "$_pn" || "$_pn" == 0 ]] || echo "→ $_pn Meldung(en) von Subagenten im Postfach: clau --spawn-post"
+  fi
 }
 
 _spawn_stop() {  # $1 = clau-<id8> | <id8> | Anzeigename — beendet nur diese eine tmux-Sitzung
@@ -8500,6 +8506,20 @@ _spawn_stop() {  # $1 = clau-<id8> | <id8> | Anzeigename — beendet nur diese e
   done < <(tmux list-sessions -F '#{session_name}' 2>/dev/null | grep '^clau-' || true)
   [[ -n "$hit" ]] || { echo "--spawn-stop: keine Sitzung '$want'" >&2; return 1; }
   tmux kill-session -t "=$hit" && echo "✓ Beendet: $hit"
+}
+
+_eigener_masterkennung() {   # tmux-Sitzung dieses Aufrufers, sonst clau-pid<N> des Terminal-Masters
+  local n=""
+  if [[ -n "${TMUX_PANE:-}" ]]; then n="$(tmux display-message -p -t "$TMUX_PANE" '#S' 2>/dev/null || true)"; fi
+  [[ -n "$n" ]] || n="$(_terminal_master_name)"
+  printf '%s' "$n"
+}
+
+_spawn_post() {  # [<Master>] [--behalten] — Meldungen der Subagenten aus dem Postfach lesen (und leeren); ohne Namen: dieser Master
+  local a=() m=""
+  for x in "$@"; do [[ "$x" == --behalten ]] && a+=("$x") || m="$x"; done
+  [[ -n "$m" ]] || m="$(_eigener_masterkennung)"
+  python3 "$CLAU_DIR/spawn_notify.py" post ${m:+"$m"} "${a[@]}"
 }
 
 _spawn_send() {  # $1 = clau-<id8> | <id8> | Anzeigename, $2 = Text ("-" = stdin) — schickt Text und prüft, dass das Enter ankam
@@ -10427,6 +10447,11 @@ parse_args() {
         ;;
       --spawn-stop)
         _spawn_stop "${2:-}"
+        exit $?
+        ;;
+      --spawn-post)                   # Meldungen der Subagenten abholen: clau --spawn-post [<Master>] [--behalten]
+        shift
+        _spawn_post "$@"
         exit $?
         ;;
       --spawn-send)                   # Text sicher in eine Sitzung schicken: clau --spawn-send <id8|Name> <Text|->

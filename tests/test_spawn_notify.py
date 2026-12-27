@@ -95,7 +95,13 @@ try:
     # Master im Terminal ohne tmux (clau-pid…): nichts senden, kein Fehler
     r = subprocess.run([sys.executable, os.path.join(WURZEL, "spawn_notify.py"), "hook"], env=dict(hook_env, CLAU_SPAWN_SID="sub00002-bbbb"),
                        capture_output=True, text=True, timeout=30, input=json.dumps({"hook_event_name": "Stop", "transcript_path": prot}))
-    pruefe("Master ohne tmux: still übergangen", r.returncode == 0 and not r.stderr.strip(), r.stderr)
+    pruefe("Master ohne tmux: kein Fehler", r.returncode == 0 and not r.stderr.strip(), r.stderr)
+    pruefe("Master ohne tmux: Meldung liegt im Postfach (Zähler 1)", sn.post_lesen("clau-pid4242", True) != [] and len(sn.post_lesen("clau-pid4242", True)) == 1, sn.post_lesen("clau-pid4242", True))
+    cli = lambda *a: subprocess.run([sys.executable, os.path.join(WURZEL, "spawn_notify.py"), *a], env=env, capture_output=True, text=True, timeout=30)
+    pruefe("zaehlen", cli("zaehlen", "clau-pid4242").stdout.strip() == "1")
+    po = cli("post", "clau-pid4242")
+    pruefe("post: zeigt Meldung mit Sub-Namen und leert danach", "Sub" in po.stdout and "automatische Meldung" in po.stdout and "Keine Meldungen" in cli("post", "clau-pid4242").stdout, po.stdout)
+    pruefe("Postfach: höchstens 50 Zeilen", (lambda: ([sn.ablegen("clau-pid9", "m%d" % i) for i in range(60)], len(sn.post_lesen("clau-pid9", True)))[1] == 50)())
     pruefe("Ohne CLAU_SPAWN_SID: nichts", subprocess.run([sys.executable, os.path.join(WURZEL, "spawn_notify.py"), "hook"], env={k: v for k, v in env.items() if k != "CLAU_SPAWN_SID"},
                                                          capture_output=True, text=True, timeout=30, input="{}").returncode == 0)
     # belegte Eingabezeile: es wird nichts hineingeschoben
@@ -104,6 +110,7 @@ try:
     rc = sn.senden_mit_wiederholung("clau-mast0002", "[automatische Meldung] Test", versuche=2, abstand=0.3)
     p2 = pane("clau-mast0002")
     pruefe("belegte Eingabezeile: nichts gesendet, Rückgabe 1", rc == 1 and "halbfertiger Satz" in p2 and "automatische" not in p2, p2)
+    pruefe("belegte Eingabezeile: Meldung stattdessen im Postfach", any("Test" in z for z in sn.post_lesen("clau-mast0002")), p2)
     tm("send-keys", "-t", "=clau-mast0002:", "C-u")
 finally:
     subprocess.run(["tmux", "-S", os.path.join(S, "tmux-%d" % os.getuid(), "default"), "kill-server"], env=env, capture_output=True)
