@@ -17,7 +17,7 @@
   "clau.menu.main.projects": "   a) Projekte und Kalender …      (Master-Prompt, Aufgaben, Termine, Wünsche)",
   "clau.menu.main.quit": "   q) Beenden",
   "clau.menu.main.reboot": "   reboot) Rechner neu starten       (sofort, ohne Rückfrage)",
-  "clau.menu.main.remote_menu": "   f) Frontend …                   (Telegram-Bot: Nutzer, Modell, Freischalten)",
+  "clau.menu.main.remote_menu": "   f) Frontend …                   (Telegram-Bot, Weboberfläche: Start, Nutzer, Passwort)",
   "clau.menu.main.settings": "   e) Einstellungen …              (Harness, Bot, Team, Update)",
   "clau.menu.main.subagents": "   s) Subagenten                   (Modell, Denktiefe, Presets, laufende)",
   "clau.menu.main.switch_backend": "   h) Harness wechseln             (%s: Claude Code / {NANO} / opencode / atomic / pi)",

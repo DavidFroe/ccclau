@@ -2018,7 +2018,7 @@ _overlord_claude_args() {
 _webui_cmd() {
   local sub="${1:-status}" py="${CLAU_PYTHON_EXE:-python3}"
   [[ $# -eq 0 ]] || shift
-  local port="${CLAU_WEBUI_PORT:-80}" host="" a
+  local port="" host="" a
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --port) port="${2:-}"; shift 2 || break ;;
@@ -2026,12 +2026,15 @@ _webui_cmd() {
       *) echo "--webui: unbekannte Option: $1" >&2; return 1 ;;
     esac
   done
+  local port_gesetzt=0; [[ -z "$port" ]] || port_gesetzt=1
+  [[ "$port_gesetzt" -eq 1 ]] || port="$("$py" "$CLAU_DIR/clau_webui.py" konfig wert port 2>/dev/null || echo 80)"   # gespeicherter Port (Menü), sonst CLAU_WEBUI_PORT, sonst 80
   [[ "$port" =~ ^[0-9]{1,5}$ ]] || { echo "--webui: --port erwartet eine Zahl" >&2; return 1; }
   case "$sub" in
     on)
       # Port belegt (z. B. von nginx auf 80) oder ohne Rechte: Warnung, ccclauwebui bleibt aus – nichts wird eingeschaltet
       local _pg; _pg="$("$py" "$CLAU_DIR/clau_webui.py" pruefen --port "$port" ${host:+--host "$host"} 2>&1 >/dev/null)" || {
         echo "Warnung: ccclauwebui bleibt AUS – ${_pg:-Port $port nicht nutzbar}. Anderen Port wählen: clau --webui on --port 81" >&2; return 1; }
+      [[ "$port_gesetzt" -eq 0 ]] || "$py" "$CLAU_DIR/clau_webui.py" konfig setzen port "$port" >/dev/null 2>&1 || true
       CLAU_WEBUI=1; CLAU_WEBUI_PORT="$port"; save_config; echo "ccclauwebui erlaubt (Port $port). Starten: clau --webui start" ;;
     off) "$py" "$CLAU_DIR/clau_webui.py" stop || true; CLAU_WEBUI=0; save_config; echo "ccclauwebui ausgeschaltet." ;;
     start)
@@ -9698,7 +9701,7 @@ interactive_start() {
     p|P) choose_panel; interactive_start ;;
     i|I) _menu_run choose_import_md_interactive; interactive_start ;;
     t|T) _menu_run choose_sessions_browser tmux; interactive_start ;;
-    f|F) choose_bot_menu; interactive_start ;;   # Frontend = der Telegram-Bot (nanobot)
+    f|F) choose_frontend_menu; interactive_start ;;   # Frontend: Telegram-Bot (nanobot) und Weboberfläche
     k|K) choose_endpoint_menu; interactive_start ;;
     e|E) choose_settings_menu; interactive_start ;;
     d|D) _daemon_restart; interactive_start ;;
@@ -9777,6 +9780,94 @@ _tg_nutzer_menu() {
 # Freischalten scharf = der Kopplungsprozess läuft noch (das tmux-Fenster allein sagt nichts)
 _koppeln_scharf() {
   pgrep -f "^python3 [^ ]*front_instanz\.py koppeln" >/dev/null 2>&1
+}
+
+# Frontend-Menü (Taste f): die Bedienoberflächen von außen – Telegram-Bot (nanobot) und Weboberfläche (ccclauwebui, auch Handyseite)
+choose_frontend_menu() {
+  local py="${CLAU_PYTHON_EXE:-python3}" c bs ws
+  while true; do
+    bs="$("$py" "$CLAU_DIR/front_instanz.py" status 2>/dev/null | head -1)"
+    ws="$("$py" "$CLAU_DIR/clau_webui.py" status 2>/dev/null | head -1)"
+    echo
+    echo "Frontend"
+    echo "  1) Telegram-Bot (nanobot)       ${bs:-nicht eingerichtet}"
+    echo "  2) Weboberfläche (ccclauwebui)  ${ws:-läuft nicht} · $([[ "${CLAU_WEBUI:-0}" == "1" ]] && echo erlaubt || echo "aus (Standard)")"
+    echo "  0) Zurück"
+    printf "Auswahl [0-2]: "
+    read -r c || return 0
+    case "$c" in
+      1) choose_bot_menu ;;
+      2) choose_webui_menu ;;
+      *) return 0 ;;
+    esac
+  done
+}
+
+# Weboberfläche (ccclauwebui) einstellen und starten – Einstellungen liegen in ~/.config/clau/webui.json (Passwort nur für diesen Benutzer lesbar)
+choose_webui_menu() {
+  local py="${CLAU_PYTHON_EXE:-python3}" w="$CLAU_DIR/clau_webui.py" c k host port pw st
+  while true; do
+    k="$("$py" "$w" konfig zeigen 2>/dev/null || echo '{}')"
+    host="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("host",""))' "$k" 2>/dev/null)"
+    port="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("port",""))' "$k" 2>/dev/null)"
+    pw="$("$py" -c 'import json,sys; print("gesetzt" if json.loads(sys.argv[1]).get("passwort") else "kein")' "$k" 2>/dev/null)"
+    st="$("$py" "$w" status 2>/dev/null | head -1)"
+    echo
+    echo "Frontend: Weboberfläche (ccclauwebui) – Sitzungen (auch als Handyseite), Wiki, Chat, Git"
+    echo "  Erlaubt: $([[ "${CLAU_WEBUI:-0}" == "1" ]] && echo ja || echo "nein (Standard: aus)") · ${st:-läuft nicht}"
+    echo "  Adresse: $host · Port: $port · Passwort: $pw"
+    echo "  1) $([[ "${CLAU_WEBUI:-0}" == "1" ]] && echo "Ausschalten (stoppt sie auch)" || echo "Einschalten (erlauben; prüft, ob der Port frei ist)")"
+    echo "  2) Starten / Stoppen"
+    echo "  3) Port ändern                  (Standard 80; belegt → Warnung)"
+    echo "  4) Erreichbar für …             (nur dieser Rechner, oder eine Adresse im VPN/WLAN – braucht ein Passwort)"
+    echo "  5) Passwort                     (setzen / zufällig erzeugen / löschen)"
+    echo "  6) Adresse für das Handy anzeigen"
+    echo "  0) Zurück"
+    printf "Auswahl [0-6]: "
+    read -r c || return 0
+    case "$c" in
+      1) if [[ "${CLAU_WEBUI:-0}" == "1" ]]; then _webui_cmd off || true; else _webui_cmd on || true; fi ;;
+      2) if [[ -n "$st" && "$st" == läuft:* ]]; then _webui_cmd stop || true
+         else
+           [[ "${CLAU_WEBUI:-0}" == "1" ]] || { echo "Erst einschalten (1)."; continue; }
+           _webui_cmd start || true
+         fi ;;
+      3) local np; printf "Neuer Port [%s]: " "$port"; read -r np
+         [[ -n "$np" ]] || continue
+         if [[ ! "$np" =~ ^[0-9]{1,5}$ ]]; then echo "Eine Zahl von 1 bis 65535."; continue; fi
+         if ! "$py" "$w" pruefen --port "$np" --host "$host"; then echo "Warnung: Port $np ist nicht nutzbar – nichts geändert." >&2; continue; fi
+         "$py" "$w" konfig setzen port "$np" || continue
+         echo "Port $np gespeichert.$([[ -n "$st" && "$st" == läuft:* ]] && echo " Wirkt nach Stoppen und Starten (2).")" ;;
+      4) local -a opts=("127.0.0.1") l a art ifc i=1 sel
+         echo "  1) nur dieser Rechner (127.0.0.1)"
+         while IFS=$'\t' read -r a art ifc; do
+           [[ -n "$a" && "$art" != lokal && "$art" != "öffentlich" ]] || continue
+           i=$((i+1)); opts+=("$a"); echo "  $i) $a  ($art, $ifc)"
+         done < <("$py" "$w" konfig adressen 2>/dev/null)
+         echo "  (Öffentliche Adressen werden hier nicht angeboten.)"
+         printf "Auswahl: "; read -r sel
+         [[ "$sel" =~ ^[0-9]+$ && "$sel" -ge 1 && "$sel" -le "${#opts[@]}" ]] || continue
+         "$py" "$w" konfig setzen host "${opts[$((sel-1))]}" || continue
+         echo "Gespeichert: ${opts[$((sel-1))]}.$([[ "${opts[$((sel-1))]}" != 127.0.0.1 && "$pw" != gesetzt ]] && echo " ⚠ Ohne Passwort (5) startet die Weboberfläche dort nicht.")$([[ -n "$st" && "$st" == läuft:* ]] && echo " Wirkt nach Stoppen und Starten (2).")" ;;
+      5) local pc newpw newpw2
+         echo "  1) eigenes Passwort setzen   2) zufälliges erzeugen (wird einmal angezeigt)   3) löschen"
+         printf "Auswahl: "; read -r pc
+         case "$pc" in
+           1) printf "Passwort (mind. 8 Zeichen, wird nicht angezeigt): "; read -rs newpw; echo
+              printf "Wiederholen: "; read -rs newpw2; echo
+              [[ "$newpw" == "$newpw2" ]] || { echo "Nicht gleich – nichts geändert."; continue; }
+              printf '%s\n' "$newpw" | "$py" "$w" konfig passwort && echo "Passwort gespeichert." ;;
+           2) local gen; gen="$("$py" "$w" konfig passwort-zufall)" && { echo "Neues Passwort (Benutzer clau): $gen"; echo "Jetzt notieren – es wird nicht noch einmal gezeigt."; } ;;
+           3) "$py" "$w" konfig passwort-loeschen && echo "Passwort gelöscht." ;;
+         esac
+         [[ -z "$st" || "$st" != läuft:* ]] || echo "Wirkt nach Stoppen und Starten (2)." ;;
+      6) local h="$host"; [[ "$h" != 0.0.0.0 ]] || h="<Adresse dieses Rechners>"
+         echo "  Handy/Browser:  http://$h:$port/sitzungen"
+         [[ "$host" != 127.0.0.1 ]] || echo "  (Die Adresse steht auf „nur dieser Rechner“ – für das Handy bei 4) eine VPN-/WLAN-Adresse wählen und bei 5) ein Passwort setzen.)"
+         echo "  Benutzer: clau · Verbindung ist unverschlüsselt (HTTP): nur im eigenen WLAN oder über VPN." ;;
+      *) return 0 ;;
+    esac
+  done
 }
 
 # Telegram-Bot: ein nanobot pro clau (front_instanz.py) — dasselbe wie clau --bot

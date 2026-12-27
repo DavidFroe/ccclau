@@ -968,6 +968,10 @@ Ein eigener kleiner Webserver (`clau_webui.py`, nur Python-Standardbibliothek, *
 mit Suche und Seitenansicht). Die Programme werden nicht verändert oder nachgebaut, nur eingebettet; Updates von Open WebUI und Gitea
 brauchen daher keine Anpassung hier.
 
+**Im Menü:** Taste `f` (Frontend) → **2) Weboberfläche**: Einschalten, Starten/Stoppen, Port, Erreichbar für (nur dieser Rechner oder eine
+VPN-/WLAN-Adresse; öffentliche Adressen werden nicht angeboten), Passwort (eigenes oder zufällig, wird nur einmal angezeigt) und die
+Handy-Adresse. Die Einstellungen stehen in `~/.config/clau/webui.json` (nur für deinen Benutzer lesbar). Der Telegram-Bot liegt im selben Menü unter 1).
+
 **Standard: aus.** Einschalten und starten:
 ```
 clau --webui on            # erlaubt den Rahmen (Standardport 80); eigener Port: clau --webui on --port 81

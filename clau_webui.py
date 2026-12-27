@@ -58,6 +58,103 @@ def pid_datei():
     return os.path.join(zustand(), "webui.pid")
 
 
+# ── Einstellungen (Menü „Frontend → Weboberfläche“): ~/.config/clau/webui.json, nur für diesen Benutzer lesbar ──
+
+def konfig_pfad():
+    if WINDOWS:
+        basis = os.environ.get("APPDATA") or os.path.expanduser("~")
+    else:
+        basis = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(basis, "clau", "webui.json")
+
+
+def konfig_lesen():
+    try:
+        with open(konfig_pfad(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def konfig_schreiben(d):
+    p = konfig_pfad()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".%d.tmp" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f, indent=1)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, p)
+
+
+def konfig_setzen(schluessel, wert):
+    d = konfig_lesen()
+    if schluessel == "port":
+        if not str(wert).isdigit() or not (1 <= int(wert) <= 65535):
+            raise ValueError("Port muss eine Zahl von 1 bis 65535 sein")
+        d["port"] = int(wert)
+    elif schluessel == "host":
+        wert = str(wert).strip()
+        if not re.match(r"^[0-9A-Za-z.:\-]{1,100}$", wert):
+            raise ValueError("ungültige Adresse")
+        d["host"] = wert
+    elif schluessel == "passwort":
+        if wert:
+            if len(wert) < 8:
+                raise ValueError("Passwort: mindestens 8 Zeichen")
+            d["passwort"] = wert
+        else:
+            d.pop("passwort", None)
+    else:
+        raise ValueError("unbekannte Einstellung: %s" % schluessel)
+    konfig_schreiben(d)
+
+
+def wirksam_host():
+    return os.environ.get("CLAU_WEBUI_HOST") or konfig_lesen().get("host") or "127.0.0.1"
+
+
+def wirksam_port():
+    k = konfig_lesen().get("port")
+    return int(os.environ.get("CLAU_WEBUI_PORT") or k or STANDARD_PORT)
+
+
+def wirksam_passwort():
+    return os.environ.get("CLAU_WEBUI_PASSWORT") or konfig_lesen().get("passwort") or ""
+
+
+def lokale_adressen():
+    """[(Adresse, Art, Schnittstelle)] der eigenen IPv4-Adressen; Art: lokal | vpn | privat | öffentlich.
+    VPN = Schnittstelle wg*/tun*/tap*/tailscale*/zt*/ppp* (WireGuard-Netze wie 11.0.0.x sind keine RFC-1918-Adressen, aber nicht öffentlich erreichbar).
+    Öffentliche Adressen bietet das Menü nicht an."""
+    import ipaddress
+    paare = []
+    try:
+        r = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5)
+        paare = re.findall(r"^\d+:\s+(\S+)\s+inet (\d+\.\d+\.\d+\.\d+)", r.stdout, re.M)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if not paare:
+        import socket
+        try:
+            paare = [("?", x[4][0]) for x in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+        except OSError:
+            paare = []
+    aus, gesehen = [], set()
+    for iface, a in paare:
+        if a in gesehen:
+            continue
+        gesehen.add(a)
+        ip = ipaddress.ip_address(a)
+        art = ("lokal" if ip.is_loopback else "vpn" if re.match(r"^(wg|tun|tap|tailscale|zt|ppp)", iface)
+               else "privat" if ip.is_private else "öffentlich")
+        aus.append((a, art, iface))
+    return aus
+
+
 # ── Wiki ───────────────────────────────────────────────────────────────────
 
 def wiki_ordner():
@@ -515,7 +612,7 @@ def loopback(host):
 
 
 def run(host, port):
-    pw = os.environ.get("CLAU_WEBUI_PASSWORT") or ""
+    pw = wirksam_passwort()
     if not loopback(host) and not pw:
         print("Abbruch: Für %s ist ein Passwort nötig (CLAU_WEBUI_PASSWORT). Ohne Passwort nur 127.0.0.1." % host, file=sys.stderr)
         return 2
@@ -647,11 +744,46 @@ def stop():
     return 0
 
 
+def konfig_befehl(argv):
+    """clau_webui.py konfig zeigen | wert host|port|passwort-da | setzen host|port <W> | passwort (Kennwort von stdin) | passwort-zufall | passwort-loeschen | adressen"""
+    w = argv[0] if argv else "zeigen"
+    try:
+        if w == "zeigen":
+            k = konfig_lesen()
+            print(json.dumps({"host": wirksam_host(), "port": wirksam_port(), "passwort": bool(wirksam_passwort()),
+                              "gespeichert": {x: (k[x] if x != "passwort" else True) for x in k}}, ensure_ascii=False))
+        elif w == "wert" and len(argv) == 2 and argv[1] in ("host", "port"):
+            print(wirksam_host() if argv[1] == "host" else wirksam_port())
+        elif w == "setzen" and len(argv) == 3 and argv[1] in ("host", "port"):
+            konfig_setzen(argv[1], argv[2])
+        elif w == "passwort":
+            konfig_setzen("passwort", sys.stdin.readline().rstrip("\n"))
+        elif w == "passwort-zufall":
+            import secrets
+            pw = secrets.token_urlsafe(12)
+            konfig_setzen("passwort", pw)
+            print(pw)
+        elif w == "passwort-loeschen":
+            konfig_setzen("passwort", "")
+        elif w == "adressen":
+            for a, art, iface in lokale_adressen():
+                print("%s\t%s\t%s" % (a, art, iface))
+        else:
+            print(konfig_befehl.__doc__, file=sys.stderr)
+            return 2
+    except ValueError as e:
+        print("Fehler: %s" % e, file=sys.stderr)
+        return 1
+    return 0
+
+
 def main():
+    if sys.argv[1:2] == ["konfig"]:
+        return konfig_befehl(sys.argv[2:])
     ap = argparse.ArgumentParser(description="ccclauwebui")
     ap.add_argument("befehl", nargs="?", default="status", choices=["start", "stop", "status", "run", "pruefen"])
-    ap.add_argument("--host", default=os.environ.get("CLAU_WEBUI_HOST") or "127.0.0.1")
-    ap.add_argument("--port", type=int, default=int(os.environ.get("CLAU_WEBUI_PORT") or STANDARD_PORT))
+    ap.add_argument("--host", default=wirksam_host())
+    ap.add_argument("--port", type=int, default=wirksam_port())
     a = ap.parse_args()
     if a.befehl == "run":
         return run(a.host, a.port)
