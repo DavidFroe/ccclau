@@ -9850,7 +9850,7 @@ choose_webui_menu() {
          printf "Auswahl: "; read -r sel
          [[ "$sel" =~ ^[0-9]+$ && "$sel" -ge 1 && "$sel" -le "${#opts[@]}" ]] || continue
          "$py" "$w" konfig setzen host "${opts[$((sel-1))]}" || continue
-         echo "Gespeichert: ${opts[$((sel-1))]}.$([[ "${opts[$((sel-1))]}" != 127.0.0.1 && "$pw" != gesetzt ]] && echo " ⚠ Ohne Passwort (5) startet die Weboberfläche dort nicht.")$([[ -n "$st" && "$st" == läuft:* ]] && echo " Wirkt nach Stoppen und Starten (2).")" ;;
+         echo "Gespeichert: ${opts[$((sel-1))]}.$([[ "${opts[$((sel-1))]}" != 127.0.0.1 && "$pw" != gesetzt ]] && echo " ⚠ Ohne Passwort startet sie dort nur, wenn bei 7) ein Netz eingetragen ist.")$([[ -n "$st" && "$st" == läuft:* ]] && echo " Wirkt nach Stoppen und Starten (2).")" ;;
       5) local pc newpw newpw2
          echo "  1) eigenes Passwort setzen   2) zufälliges erzeugen (wird einmal angezeigt)   3) löschen"
          printf "Auswahl: "; read -r pc
@@ -9876,10 +9876,7 @@ choose_webui_menu() {
          [[ -n "$nn" ]] || continue
          [[ "$nn" != "-" ]] || nn=""
          "$py" "$w" konfig setzen netze "$nn" || continue
-         echo "Gespeichert: ${nn:-keine Einschränkung}."
-         if [[ -n "$nn" && "$("$py" "$w" konfig zeigen 2>/dev/null | "$py" -c 'import json,sys; print(json.load(sys.stdin).get("passwort"))')" != True ]]; then
-           local gen; gen="$("$py" "$w" konfig passwort-zufall)" && echo "Passwort war noch leer – neu erzeugt (Benutzer clau): $gen   (jetzt notieren, wird nicht noch einmal gezeigt)"
-         fi
+         echo "Gespeichert: ${nn:-keine Einschränkung}.$([[ -n "$nn" && "$pw" != gesetzt ]] && echo " Ohne Passwort: jeder in diesem Netz kommt hinein (Passwort bei 5, wenn du das willst).")"
          [[ -z "$st" || "$st" != läuft:* ]] || echo "Wirkt nach Stoppen und Starten (2)." ;;
       *) return 0 ;;
     esac

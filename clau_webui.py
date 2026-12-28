@@ -706,11 +706,22 @@ def loopback(host):
     return host in ("127.0.0.1", "localhost", "::1")
 
 
+def ohne_passwort_erlaubt(host, netze):
+    """Ohne Passwort nur, wenn ein Netz eingetragen ist (Zugriff nur von dort) und die Seite an einer eigenen, nicht öffentlichen Adresse lauscht
+    (nie 0.0.0.0/::, nie die öffentliche Adresse)."""
+    if not netze or host in ("0.0.0.0", "::", ""):
+        return False
+    return any(a == host and art in ("vpn", "privat") for a, art, _i in lokale_adressen())
+
+
 def run(host, port):
     pw = wirksam_passwort()
     if not loopback(host) and not pw:
-        print("Abbruch: Für %s ist ein Passwort nötig (CLAU_WEBUI_PASSWORT). Ohne Passwort nur 127.0.0.1." % host, file=sys.stderr)
-        return 2
+        if not ohne_passwort_erlaubt(host, erlaubte_netze()):
+            print("Abbruch: Für %s ist ein Passwort nötig (CLAU_WEBUI_PASSWORT) – oder ein Netz eintragen (Menü Frontend → Weboberfläche → 7) "
+                  "und eine VPN-/WLAN-Adresse wählen. Ohne beides nur 127.0.0.1." % host, file=sys.stderr)
+            return 2
+        print("Hinweis: ohne Passwort, Zugriff nur aus %s" % ", ".join(erlaubte_netze()), file=sys.stderr)
     try:
         srv = Server((host, port), pw)
     except PermissionError:

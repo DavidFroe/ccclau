@@ -989,7 +989,7 @@ Start, der trotzdem scheitert, meldet es mit diesem Hinweis.
   bereinigt), die Sitzung bekommt den Pfad gemeldet und liest die Datei mit ihren Werkzeugen (Sandbox-Subagenten sehen den Ordner nicht).
   Es werden nur `clau-…`-tmux-Sitzungen gezeigt, nie fremde. Alle Schreib-Aufrufe brauchen den Header `X-Clau` (Schutz vor fremden Seiten),
   10 falsche Anmeldungen in 5 Minuten sperren die Adresse. **Vom Handy aus erreichbar machen:** `CLAU_WEBUI_PASSWORT=… clau --webui start --host 0.0.0.0`
-  (Passwort ist dann Pflicht, Benutzer `clau`). HTTP-Basic läuft unverschlüsselt: nur im eigenen WLAN oder besser über ein VPN
+  (Passwort ist dann Pflicht, Benutzer `clau` – außer ein Netz ist eingetragen, siehe Menü Frontend → Weboberfläche → 7: dann geht es auch ohne Passwort, aber nur aus diesem Netz und nur an einer nicht öffentlichen Adresse). HTTP-Basic läuft unverschlüsselt: nur im eigenen WLAN oder besser über ein VPN
   (WireGuard/Tailscale) oder einen Reverse-Proxy mit TLS. Wer die Seite erreicht und das Passwort kennt, kann den Sitzungen Aufträge geben
   und damit auf diesem Rechner arbeiten lassen: Passwort stark wählen, Port nicht ins Internet öffnen.
 - **Chat:** `CLAU_WEBUI_CHAT_URL=http://127.0.0.1:3001` (Adresse deines Open WebUI). Ohne Eintrag zeigt der Reiter eine Anleitung.
