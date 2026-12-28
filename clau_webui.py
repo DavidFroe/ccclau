@@ -706,10 +706,20 @@ def loopback(host):
     return host in ("127.0.0.1", "localhost", "::1")
 
 
+def netze_alle_privat(netze):
+    import ipaddress
+    return bool(netze) and all(ipaddress.ip_network(n, strict=False).is_private for n in netze)
+
+
 def ohne_passwort_erlaubt(host, netze):
-    """Ohne Passwort nur, wenn ein Netz eingetragen ist (Zugriff nur von dort) und die Seite an einer eigenen, nicht öffentlichen Adresse lauscht
-    (nie 0.0.0.0/::, nie die öffentliche Adresse)."""
-    if not netze or host in ("0.0.0.0", "::", ""):
+    """Ohne Passwort nur, wenn ein Netz eingetragen ist (Zugriff nur von dort) und die Seite entweder an einer eigenen, nicht öffentlichen Adresse
+    lauscht oder auf allen Adressen (0.0.0.0) – Letzteres nur, wenn alle Netze private Bereiche sind (10.x, 172.16–31.x, 192.168.x): aus dem
+    Internet kommt keine Verbindung mit so einer Absenderadresse zustande. Nie ohne Netz, nie an der öffentlichen Adresse."""
+    if not netze:
+        return False
+    if host == "0.0.0.0":
+        return netze_alle_privat(netze)
+    if host in ("::", ""):
         return False
     return any(a == host and art in ("vpn", "privat") for a, art, _i in lokale_adressen())
 
@@ -863,12 +873,19 @@ def konfig_befehl(argv):
         elif w == "setzen" and len(argv) == 3 and argv[1] in ("host", "port", "netze"):
             konfig_setzen(argv[1], argv[2])
             if argv[1] == "netze" and konfig_lesen().get("netze") and loopback(wirksam_host()):
-                h = host_fuer_netze(konfig_lesen()["netze"])         # die Seite muss dort lauschen, wo das Netz sie erreicht
+                netze = konfig_lesen()["netze"]
+                h = host_fuer_netze(netze)                           # die Seite muss dort lauschen, wo das Netz sie erreicht
                 if h:
                     konfig_setzen("host", h)
                     print("Adresse der Seite: %s" % h)
+                elif netze_alle_privat(netze):
+                    konfig_setzen("host", "0.0.0.0")                 # Netz nicht direkt am Rechner (z. B. hinter einem Router/VPN-Gegenstellen)
+                    print("Adresse der Seite: alle Adressen (0.0.0.0), angenommen werden nur Anfragen aus %s" % ", ".join(netze))
                 else:
-                    print("Hinweis: Dieser Rechner hat keine Adresse in diesem Netz; Adresse mit „Erreichbar für …“ wählen.", file=sys.stderr)
+                    d = konfig_lesen(); d.pop("netze", None); konfig_schreiben(d)
+                    print("Fehler: %s sieht öffentlich aus und liegt an keiner Adresse dieses Rechners – so könnte die Seite aus dem Internet erreichbar werden. "
+                          "Nichts gespeichert. Für ein VPN-Netz an diesem Rechner (z. B. wg1) stimmt die Eingabe meist, wenn der Rechner dort eine Adresse hat." % ", ".join(netze), file=sys.stderr)
+                    return 1
         elif w == "netze":
             print("\n".join(erlaubte_netze()))
         elif w == "netz-vorschlaege":
