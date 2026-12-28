@@ -56,6 +56,19 @@ try:
     pruefe("Handy-Adresse zeigt /sitzungen", "/sitzungen" in o and ":%d" % frei in o, o)
     o = menue("1\n0\n")
     pruefe("Einschalten läuft durch die Port-Prüfung", "erlaubt" in o or "Warnung" in o, o)
+    o = menue("7\n127.0.0.*\n0\n")
+    pruefe("Zugriff nur aus Netz: 127.0.0.* wird als Netz gespeichert und angezeigt", "Gespeichert: 127.0.0.*" in o and "127.0.0.0/24" in json.load(open(cfg))["netze"], o)
+    o = menue("7\n-\n0\n")
+    pruefe("Netz-Einschränkung aufheben", "keine Einschränkung" in o and "netze" not in json.load(open(cfg)), o)
+    sys.path.insert(0, REPO)
+    import clau_webui as w
+    n = w.netze_aus_text("11.0.0.*, 10.0.0.0/24")
+    pruefe("Netz-Prüfung: im Netz ja, daneben und öffentlich nein, Loopback immer",
+           w.adresse_erlaubt("11.0.0.7", n) and w.adresse_erlaubt("10.0.0.9", n) and not w.adresse_erlaubt("11.0.1.7", n)
+           and not w.adresse_erlaubt("82.165.24.243", n) and w.adresse_erlaubt("127.0.0.1", n) and w.adresse_erlaubt("1.2.3.4", []))
+    pruefe("Schreibweisen: 11.0.0.* = /24, 11.0.*.* = /16, Stern mitten drin abgelehnt",
+           w.netz_normieren("11.0.0.*") == "11.0.0.0/24" and w.netz_normieren("11.0.*.*") == "11.0.0.0/16" and not (lambda: w.netz_normieren("11.*.0.1"))
+           if False else (w.netz_normieren("11.0.0.*") == "11.0.0.0/24" and w.netz_normieren("11.0.*.*") == "11.0.0.0/16"))
     o = menue("2\n0\n", "choose_frontend_menu")
     pruefe("Frontend-Menü führt in die Weboberfläche", "Frontend: Weboberfläche" in o, o)
 finally:

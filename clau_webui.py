@@ -101,6 +101,12 @@ def konfig_setzen(schluessel, wert):
         if not re.match(r"^[0-9A-Za-z.:\-]{1,100}$", wert):
             raise ValueError("ungültige Adresse")
         d["host"] = wert
+    elif schluessel == "netze":
+        liste = netze_aus_text(wert)
+        if liste:
+            d["netze"] = liste
+        else:
+            d.pop("netze", None)
     elif schluessel == "passwort":
         if wert:
             if len(wert) < 8:
@@ -111,6 +117,86 @@ def konfig_setzen(schluessel, wert):
     else:
         raise ValueError("unbekannte Einstellung: %s" % schluessel)
     konfig_schreiben(d)
+
+
+def netz_normieren(t):
+    """'11.0.0.*' | '11.0.*.*' | '10.0.0.0/24' | '192.168.1.5' -> CIDR-Text; sonst ValueError."""
+    import ipaddress
+    t = str(t).strip()
+    if "*" in t:
+        teile = t.split(".")
+        if len(teile) != 4 or not all(x == "*" or x.isdigit() for x in teile):
+            raise ValueError("Netz nicht lesbar: %s" % t)
+        n = sum(1 for x in teile if x != "*")
+        if any(x == "*" for x in teile[:n]):
+            raise ValueError("Sterne nur am Ende: %s (z. B. 11.0.0.*)" % t)
+        t = ".".join([x for x in teile if x != "*"] + ["0"] * (4 - n)) + "/%d" % (8 * n)
+    try:
+        return str(ipaddress.ip_network(t, strict=False))
+    except ValueError:
+        raise ValueError("Netz nicht lesbar: %s (z. B. 11.0.0.0/24 oder 11.0.0.*)" % t)
+
+
+def netze_aus_text(text):
+    return [netz_normieren(x) for x in re.split(r"[,\s;]+", str(text).strip()) if x]
+
+
+def erlaubte_netze():
+    """Liste von CIDR-Netzen, aus denen die Seite erreichbar ist (leer = keine Einschränkung). Umgebung CLAU_WEBUI_NETZE hat Vorrang."""
+    roh = os.environ.get("CLAU_WEBUI_NETZE")
+    if roh is None:
+        roh = konfig_lesen().get("netze") or ""
+    if isinstance(roh, list):
+        roh = ",".join(roh)
+    try:
+        return netze_aus_text(roh)
+    except ValueError:
+        return ["0.0.0.0/32"]              # kaputte Angabe: lieber niemanden hereinlassen als alle
+
+
+def adresse_erlaubt(ip, netze):
+    import ipaddress
+    if not netze:
+        return True
+    try:
+        a = ipaddress.ip_address(str(ip).split("%")[0])
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    if a.is_loopback:
+        return True
+    return any(a in ipaddress.ip_network(n, strict=False) for n in netze if (":" in n) == (a.version == 6))
+
+
+def host_fuer_netze(netze):
+    """Eigene Adresse, die in einem der Netze liegt (nicht öffentlich), sonst ''. Dort lauscht die Seite, damit die Rechner im Netz sie erreichen."""
+    import ipaddress
+    for a, art, _iface in lokale_adressen():
+        if art in ("lokal", "öffentlich"):
+            continue
+        ip = ipaddress.ip_address(a)
+        if any(ip in ipaddress.ip_network(n, strict=False) for n in netze):
+            return a
+    return ""
+
+
+def netz_vorschlaege():
+    """[(Netz, Schnittstelle, Art)] der eigenen nicht öffentlichen Netze (z. B. 11.0.0.0/8 an wg1)."""
+    import ipaddress
+    aus = []
+    try:
+        r = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5)
+        for iface, cidr in re.findall(r"^\d+:\s+(\S+)\s+inet (\d+\.\d+\.\d+\.\d+/\d+)", r.stdout, re.M):
+            ifc = ipaddress.ip_interface(cidr)
+            if ifc.ip.is_loopback or ifc.network.prefixlen >= 32:
+                continue
+            vpn = bool(re.match(r"^(wg|tun|tap|tailscale|zt|ppp)", iface))
+            if vpn or ifc.ip.is_private:
+                aus.append((str(ifc.network), iface, "vpn" if vpn else "privat"))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return aus
 
 
 def wirksam_host():
@@ -406,6 +492,9 @@ class Handler(BaseHTTPRequestHandler):
             self.server.fehlversuch(self.client_address[0])
         return ok
 
+    def _netz_ok(self):
+        return adresse_erlaubt(self.client_address[0], self.server.netze)
+
     def _gesperrt(self):
         return self.server.gesperrt(self.client_address[0])
 
@@ -416,6 +505,9 @@ class Handler(BaseHTTPRequestHandler):
         """Gemeinsame Prüfung für die Sitzungs-API: Host, Sperre, Anmeldung. Gibt True zurück oder hat schon geantwortet."""
         if not self._host_ok():
             self._senden(403, "Host nicht erlaubt", "text/plain; charset=utf-8")
+            return False
+        if not self._netz_ok():
+            self._senden(403, "Adresse nicht erlaubt", "text/plain; charset=utf-8")
             return False
         if self._gesperrt():
             self._senden(429, "Zu viele Anmeldeversuche, später erneut versuchen", "text/plain; charset=utf-8")
@@ -464,6 +556,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._host_ok():
             return self._senden(403, "Host nicht erlaubt", "text/plain; charset=utf-8")
+        if not self._netz_ok():
+            return self._senden(403, "Adresse nicht erlaubt", "text/plain; charset=utf-8")
         if self._gesperrt():
             return self._senden(429, "Zu viele Anmeldeversuche, später erneut versuchen", "text/plain; charset=utf-8")
         if not self._auth_ok():
@@ -575,6 +669,7 @@ class Server(ThreadingHTTPServer):
         self.gitea_url = ""
         self._fehl = {}
         self._fehl_lock = threading.Lock()
+        self.netze = erlaubte_netze()                   # Zugriff nur aus diesen Netzen (leer = alle, die die Adresse erreichen)
 
     def fehlversuch(self, ip):
         with self._fehl_lock:
@@ -750,12 +845,24 @@ def konfig_befehl(argv):
     try:
         if w == "zeigen":
             k = konfig_lesen()
-            print(json.dumps({"host": wirksam_host(), "port": wirksam_port(), "passwort": bool(wirksam_passwort()),
+            print(json.dumps({"host": wirksam_host(), "port": wirksam_port(), "passwort": bool(wirksam_passwort()), "netze": erlaubte_netze(),
                               "gespeichert": {x: (k[x] if x != "passwort" else True) for x in k}}, ensure_ascii=False))
         elif w == "wert" and len(argv) == 2 and argv[1] in ("host", "port"):
             print(wirksam_host() if argv[1] == "host" else wirksam_port())
-        elif w == "setzen" and len(argv) == 3 and argv[1] in ("host", "port"):
+        elif w == "setzen" and len(argv) == 3 and argv[1] in ("host", "port", "netze"):
             konfig_setzen(argv[1], argv[2])
+            if argv[1] == "netze" and konfig_lesen().get("netze") and loopback(wirksam_host()):
+                h = host_fuer_netze(konfig_lesen()["netze"])         # die Seite muss dort lauschen, wo das Netz sie erreicht
+                if h:
+                    konfig_setzen("host", h)
+                    print("Adresse der Seite: %s" % h)
+                else:
+                    print("Hinweis: Dieser Rechner hat keine Adresse in diesem Netz; Adresse mit „Erreichbar für …“ wählen.", file=sys.stderr)
+        elif w == "netze":
+            print("\n".join(erlaubte_netze()))
+        elif w == "netz-vorschlaege":
+            for n, iface, art in netz_vorschlaege():
+                print("%s\t%s\t%s" % (n, iface, art))
         elif w == "passwort":
             konfig_setzen("passwort", sys.stdin.readline().rstrip("\n"))
         elif w == "passwort-zufall":

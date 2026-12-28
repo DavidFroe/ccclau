@@ -9812,6 +9812,7 @@ choose_webui_menu() {
     port="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("port",""))' "$k" 2>/dev/null)"
     pw="$("$py" -c 'import json,sys; print("gesetzt" if json.loads(sys.argv[1]).get("passwort") else "kein")' "$k" 2>/dev/null)"
     st="$("$py" "$w" status 2>/dev/null | head -1)"
+    local nz; nz="$("$py" "$w" konfig netze 2>/dev/null | paste -sd, -)"
     echo
     echo "Frontend: Weboberfläche (ccclauwebui) – Sitzungen (auch als Handyseite), Wiki, Chat, Git"
     echo "  Erlaubt: $([[ "${CLAU_WEBUI:-0}" == "1" ]] && echo ja || echo "nein (Standard: aus)") · ${st:-läuft nicht}"
@@ -9822,8 +9823,9 @@ choose_webui_menu() {
     echo "  4) Erreichbar für …             (nur dieser Rechner, oder eine Adresse im VPN/WLAN – braucht ein Passwort)"
     echo "  5) Passwort                     (setzen / zufällig erzeugen / löschen)"
     echo "  6) Adresse für das Handy anzeigen"
+    echo "  7) Zugriff nur aus diesem Netz …  (z. B. 11.0.0.* für das WireGuard-Netz; jetzt: ${nz:-keine Einschränkung})"
     echo "  0) Zurück"
-    printf "Auswahl [0-6]: "
+    printf "Auswahl [0-7]: "
     read -r c || return 0
     case "$c" in
       1) if [[ "${CLAU_WEBUI:-0}" == "1" ]]; then _webui_cmd off || true; else _webui_cmd on || true; fi ;;
@@ -9865,6 +9867,20 @@ choose_webui_menu() {
          echo "  Handy/Browser:  http://$h:$port/sitzungen"
          [[ "$host" != 127.0.0.1 ]] || echo "  (Die Adresse steht auf „nur dieser Rechner“ – für das Handy bei 4) eine VPN-/WLAN-Adresse wählen und bei 5) ein Passwort setzen.)"
          echo "  Benutzer: clau · Verbindung ist unverschlüsselt (HTTP): nur im eigenen WLAN oder über VPN." ;;
+      7) local nv nn; nv="$("$py" "$w" konfig netz-vorschlaege 2>/dev/null)"
+         echo "  Aus welchem Netz darf die Seite erreichbar sein? Mehrere mit Komma. Schreibweisen: 11.0.0.*  oder  11.0.0.0/24"
+         if [[ -n "$nv" ]]; then
+           echo "  Deine Netze:"; while IFS=$'\t' read -r _n _i _a; do [[ -z "$_n" ]] || echo "    $_n  ($_a, $_i)"; done <<< "$nv"
+         fi
+         printf "  Netz(e) [Enter = unverändert, - = Einschränkung aufheben]: "; read -r nn
+         [[ -n "$nn" ]] || continue
+         [[ "$nn" != "-" ]] || nn=""
+         "$py" "$w" konfig setzen netze "$nn" || continue
+         echo "Gespeichert: ${nn:-keine Einschränkung}."
+         if [[ -n "$nn" && "$("$py" "$w" konfig zeigen 2>/dev/null | "$py" -c 'import json,sys; print(json.load(sys.stdin).get("passwort"))')" != True ]]; then
+           local gen; gen="$("$py" "$w" konfig passwort-zufall)" && echo "Passwort war noch leer – neu erzeugt (Benutzer clau): $gen   (jetzt notieren, wird nicht noch einmal gezeigt)"
+         fi
+         [[ -z "$st" || "$st" != läuft:* ]] || echo "Wirkt nach Stoppen und Starten (2)." ;;
       *) return 0 ;;
     esac
   done
