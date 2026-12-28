@@ -9786,8 +9786,8 @@ _koppeln_scharf() {
 choose_frontend_menu() {
   local py="${CLAU_PYTHON_EXE:-python3}" c bs ws
   while true; do
-    bs="$("$py" "$CLAU_DIR/front_instanz.py" status 2>/dev/null | head -1)"
-    ws="$("$py" "$CLAU_DIR/clau_webui.py" status 2>/dev/null | head -1)"
+    bs="$("$py" "$CLAU_DIR/front_instanz.py" status 2>/dev/null | head -1)" || true
+    ws="$("$py" "$CLAU_DIR/clau_webui.py" status 2>/dev/null | head -1)" || true
     echo
     echo "Frontend"
     echo "  1) Telegram-Bot (nanobot)       ${bs:-nicht eingerichtet}"
@@ -9807,12 +9807,12 @@ choose_frontend_menu() {
 choose_webui_menu() {
   local py="${CLAU_PYTHON_EXE:-python3}" w="$CLAU_DIR/clau_webui.py" c k host port pw st
   while true; do
-    k="$("$py" "$w" konfig zeigen 2>/dev/null || echo '{}')"
-    host="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("host",""))' "$k" 2>/dev/null)"
-    port="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("port",""))' "$k" 2>/dev/null)"
-    pw="$("$py" -c 'import json,sys; print("gesetzt" if json.loads(sys.argv[1]).get("passwort") else "kein")' "$k" 2>/dev/null)"
-    st="$("$py" "$w" status 2>/dev/null | head -1)"
-    local nz; nz="$("$py" "$w" konfig netze 2>/dev/null | paste -sd, -)"
+    k="$("$py" "$w" konfig zeigen 2>/dev/null || echo '{}')" || true
+    host="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("host",""))' "$k" 2>/dev/null)" || true
+    port="$("$py" -c 'import json,sys; print(json.loads(sys.argv[1]).get("port",""))' "$k" 2>/dev/null)" || true
+    pw="$("$py" -c 'import json,sys; print("gesetzt" if json.loads(sys.argv[1]).get("passwort") else "kein")' "$k" 2>/dev/null)" || true
+    st="$("$py" "$w" status 2>/dev/null | head -1)" || true
+    local nz; nz="$("$py" "$w" konfig netze 2>/dev/null | paste -sd, -)" || true
     echo
     echo "Frontend: Weboberfläche (ccclauwebui) – Sitzungen (auch als Handyseite), Wiki, Chat, Git"
     echo "  Erlaubt: $([[ "${CLAU_WEBUI:-0}" == "1" ]] && echo ja || echo "nein (Standard: aus)") · ${st:-läuft nicht}"
@@ -9859,7 +9859,7 @@ choose_webui_menu() {
               printf "Wiederholen: "; read -rs newpw2; echo
               [[ "$newpw" == "$newpw2" ]] || { echo "Nicht gleich – nichts geändert."; continue; }
               printf '%s\n' "$newpw" | "$py" "$w" konfig passwort && echo "Passwort gespeichert." ;;
-           2) local gen; gen="$("$py" "$w" konfig passwort-zufall)" && { echo "Neues Passwort (Benutzer clau): $gen"; echo "Jetzt notieren – es wird nicht noch einmal gezeigt."; } ;;
+           2) local gen; gen="$("$py" "$w" konfig passwort-zufall)" || gen=""; [[ -z "$gen" ]] || { echo "Neues Passwort (Benutzer clau): $gen"; echo "Jetzt notieren – es wird nicht noch einmal gezeigt."; } ;;
            3) "$py" "$w" konfig passwort-loeschen && echo "Passwort gelöscht." ;;
          esac
          [[ -z "$st" || "$st" != läuft:* ]] || echo "Wirkt nach Stoppen und Starten (2)." ;;
@@ -9867,7 +9867,7 @@ choose_webui_menu() {
          echo "  Handy/Browser:  http://$h:$port/sitzungen"
          [[ "$host" != 127.0.0.1 ]] || echo "  (Die Adresse steht auf „nur dieser Rechner“ – für das Handy bei 4) eine VPN-/WLAN-Adresse wählen und bei 5) ein Passwort setzen.)"
          echo "  Benutzer: clau · Verbindung ist unverschlüsselt (HTTP): nur im eigenen WLAN oder über VPN." ;;
-      7) local nv nn; nv="$("$py" "$w" konfig netz-vorschlaege 2>/dev/null)"
+      7) local nv nn; nv="$("$py" "$w" konfig netz-vorschlaege 2>/dev/null)" || true
          echo "  Aus welchem Netz darf die Seite erreichbar sein? Mehrere mit Komma. Schreibweisen: 11.0.0.*  oder  11.0.0.0/24"
          if [[ -n "$nv" ]]; then
            echo "  Deine Netze:"; while IFS=$'\t' read -r _n _i _a; do [[ -z "$_n" ]] || echo "    $_n  ($_a, $_i)"; done <<< "$nv"

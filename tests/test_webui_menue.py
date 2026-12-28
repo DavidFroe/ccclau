@@ -19,7 +19,7 @@ def fn(name):
     return m.group(0)
 funktionen = "\n".join(fn(x) for x in ("_webui_cmd", "choose_frontend_menu", "choose_webui_menu"))
 skript = os.path.join(T, "m.sh")
-open(skript, "w").write("save_config() { :; }\nask_yes_no() { return 0; }\n" + funktionen +
+open(skript, "w").write("set -euo pipefail\nsave_config() { :; }\nask_yes_no() { return 0; }\n" + funktionen +
                         '\nCLAU_DIR="%s"; CLAU_WEBUI="${CLAU_WEBUI:-0}"\n"$@"\n' % REPO)
 env = dict(os.environ, XDG_CONFIG_HOME=os.path.join(T, "cfg"), CLAU_WEBUI_STATE=os.path.join(T, "st"), XDG_STATE_HOME=os.path.join(T, "st2"),
            XDG_DATA_HOME=os.path.join(T, "d"), HOME=T)
