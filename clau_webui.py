@@ -785,7 +785,8 @@ def port_pruefen(host, port):
         s.bind((host, port))
         return True, ""
     except PermissionError:
-        return False, "Port %d braucht Rechte (root/Administrator oder Freigabe)" % port
+        return False, ("Port %d ist NICHT belegt, aber dieser Benutzer darf ihn nicht öffnen (Ports unter 1024 brauchen root). "
+                       "Nimm einen Port ab 1024, z. B. 8080 (Menü Weboberfläche → 3)" % port)
     except OSError as e:
         return False, "Port %d ist belegt (%s)" % (port, e.strerror or e)
     finally:
