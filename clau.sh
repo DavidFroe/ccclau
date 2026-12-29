@@ -4604,6 +4604,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn … --sandbox [--sandbox-mem 2G] [--sandbox-cpu 100%] [--sandbox-zeit Sek] [--max-turns N] [--sandbox-erlaubt host,…]
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
+  clau --spawn … --slot-warten [MIN]   ist das Modell voll (Preset-Feld slots / spawn_slots.py setzen), einreihen statt abbrechen (Standard 30 min)
   clau --spawn … --preset NAME    Modell/Effort/Werkzeuge/Sandbox aus dem Preset (clau --rollen preset-assistent …)
   clau --spawn … --screenshot [--screenshot-max N]       Werkzeug screenshot (HTML aus dem Arbeitsordner rendern, Bild zurück); Standard unbegrenzt (0)
   clau --spawn … --budget-usd 5 --budget-tokens 200000   Verbrauchsgrenze (QuiteQue sperrt mit 403 budget_exceeded; nur owl-Modelle)
@@ -8025,12 +8026,13 @@ _terminal_master_name() {
 
 _spawn_cmd() {
   local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
-  local budget_t="" budget_u="" shot=0 shot_max=""
+  local budget_t="" budget_u="" shot=0 shot_max="" slot_warten=""
   local sandbox=0 preset="" sb_mem="" sb_cpu="" sb_zeit="" sb_turns="" sb_erlaubt="" sb_user=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --budget-tokens) budget_t="${2:-}"; shift 2 ;;
       --budget-usd) budget_u="${2:-}"; shift 2 ;;
+      --slot-warten) slot_warten=30; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then slot_warten="$2"; shift; fi; shift ;;
       --screenshot) shot=1; shift ;;
       --screenshot-max) shot=1; shot_max="${2:-}"; shift 2 ;;
       --sandbox) sandbox=1; shift ;;
@@ -8236,6 +8238,9 @@ PY
   # QuiteQue-Schalter (:cc / :forge) gelten nur für owl-Modelle, bei allen anderen Modellen wirkungslos
   _KOMPAKT=0; _FORGE=0
   if [[ "${mdl:-$model}" == owl:* ]]; then _KOMPAKT="$kompakt"; _FORGE="$forge"; fi
+  # Ein-Slot-Regel (Preset-Feld slots oder Modellvorgabe): voll → abbrechen bzw. mit --slot-warten einreihen
+  python3 "$CLAU_DIR/spawn_slots.py" nehmen "${mdl:-$model}" "$(_tmux_name "$sid")" ${preset:+--preset "$preset"} ${slot_warten:+--warten "$slot_warten"} >&2 \
+    || { echo "--spawn: nicht gestartet (kein freier Platz für dieses Modell)" >&2; return 1; }
   CLAU_SPAWN_DETACH=1 _tmux_wrap new "$sid" "$name" >/dev/null || { echo "--spawn: tmux-Start fehlgeschlagen" >&2; return 1; }
   _session_tmux_set "$sid" 1
   # Wer hat diesen Subagenten gestartet? → tmux-Sitzung des Aufrufers (für die Baumanzeige im Panel)

@@ -527,6 +527,18 @@ def _schleife_standard(tn):
         return None
 
 
+def _kalt_standard(tn):
+    try:
+        import clau_fortschritt
+        return clau_fortschritt.anfrage_kalt(tn)
+    except Exception:
+        return False
+
+
+class SlotVoll(StufenFehler):
+    """Das Modell hat keinen freien Platz (Ein-Slot-Regel): später noch einmal versuchen, nicht abbrechen."""
+
+
 def _sitzung_lebt(tn):
     return subprocess.run(["tmux", "has-session", "-t", "=" + tn], capture_output=True).returncode == 0
 
@@ -552,6 +564,8 @@ def _starten(s, prompt):
     cmd += ["--stufen-job", s["job"], "--stufen-stufe", st["id"], "--stufen-master", s["master"]] + list(s.get("extra") or [])
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=s["ordner"])
     m = re.search(r"tmux:\s+(clau-[0-9a-f]{8})", r.stdout or "")
+    if r.returncode != 0 and "kein freier Platz" in (r.stderr or ""):
+        raise SlotVoll("Modell voll")
     if r.returncode != 0 or not m:
         raise StufenFehler("Start fehlgeschlagen: %s" % ((r.stderr or r.stdout or "").strip()[-300:]))
     return m.group(1)
@@ -561,10 +575,12 @@ class Lauf:
     """Aufsicht über einen Auftrag. tick() = ein Durchlauf (testbar); lauf() wiederholt ihn bis zum Ende."""
 
     def __init__(self, job, jetzt=_jetzt, still=_still_standard, lebt=_sitzung_lebt, beenden=_sitzung_beenden, starten=_starten, melden=a2a_melden,
-                 schleife=_schleife_standard):
+                 schleife=_schleife_standard, kalt=_kalt_standard):
+        self.kalt = kalt
         self.job, self.jetzt, self.still, self.lebt, self.beenden, self.starten, self.melden = job, jetzt, still, lebt, beenden, starten, melden
         self.schleife = schleife
         self.hang_min = 20.0
+        self.kalt_faktor = 3.0          # Kaltstart (Modell lädt, noch kein Token): so viel länger warten
         self.schleife_n = 15            # Aufrufe in Folge mit gleichem Ergebnis (schleife.SCHWELLEN["neustart"])
 
     def _ende(self, zustand, text):
@@ -605,9 +621,12 @@ class Lauf:
                 neustart = "Die vorige Sitzung dieser Stufe ist weggebrochen; mache dort weiter, wo die Übergabe aufhört."
             elif e["zustand"] == "arbeitet" or e["zustand"] == "bereit":
                 m = self.still(s["tn"])
-                if m is not None and m >= self.hang_min:
+                grenze = self.hang_min * (self.kalt_faktor if self.kalt(s["tn"]) else 1)
+                if m is not None and m >= grenze:
                     self.beenden(s["tn"])
                     neustart = "Die vorige Sitzung hing %d min ohne Token und wurde neu gestartet; prüfe zuerst, was schon geändert ist." % m
+                    self.melden("stufen-" + s["name"], s["master"], "Stufe %s: Schweigen seit %d min – Sitzung neu gestartet (Neustart %d von %d)." % (
+                        st["id"], m, s["neustarts"] + 1, plan["max_neustarts"]))
                 else:
                     sl = self.schleife(s["tn"])
                     if sl and sl["n"] >= self.schleife_n:
@@ -629,6 +648,8 @@ class Lauf:
             uebergabe_schreiben(s)
             try:
                 tn = self.starten(s, stufen_prompt(s, neustart))
+            except SlotVoll:
+                return True                          # Ein-Slot-Regel: nächster Durchlauf versucht es erneut
             except (StufenFehler, subprocess.TimeoutExpired, OSError) as ex:
                 self._ende("abgebrochen", "Stufe %s: %s" % (st["id"], ex))
                 return False

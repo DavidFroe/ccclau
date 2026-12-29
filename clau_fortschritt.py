@@ -261,6 +261,18 @@ def anfrage_still(kennung):
         return None
     return None
 
+def anfrage_kalt(kennung):
+    """Läuft eine Modellanfrage, zu der noch KEIN Token kam (Kaltstart: Modell wird geladen)? → True/False."""
+    k = kennung.replace("clau-", "")
+    try:
+        import clau_phase
+        for sid, st in clau_phase.alle_status().items():
+            if sid.startswith(k) and st.get("zustand") in _IN_ARBEIT:
+                return float(st.get("token") or 0) <= float(st.get("seit") or 0) and not int(st.get("tokens") or 0)
+    except Exception:
+        return False
+    return False
+
 def still_min(kennung):
     """Minuten seit der letzten Aktivität einer Sitzung: jüngster von Werkzeugstempel (PostToolUse-Hook, sparsam)
     und Verlauf; Sitzungen ohne beides (pi in tmux) über die tmux-Aktivität. None = unbekannt."""

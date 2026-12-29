@@ -186,7 +186,7 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "screenshot", "werkzeuge") + SANDBOX_FELDER:
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "screenshot", "werkzeuge", "slots") + SANDBOX_FELDER:
             raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools, sandbox, screenshot, sandbox_mem, sandbox_cpu, sandbox_zeit, max_turns, budget_tokens, budget_usd oder screenshot_max sein, nicht %r" % feld)
         if feld == "werkzeuge":
             feld = "tools"
@@ -212,6 +212,14 @@ def preset_setzen(name, paare):
             continue
         if feld == "sparsam" and v not in ("", "auto", "ja", "nein"):
             raise ValueError("sparsam muss auto, ja oder nein sein, nicht %r" % v)
+        if feld == "slots":
+            if v and not re.fullmatch(r"\d{1,2}", v):
+                raise ValueError("slots erwartet eine Zahl (gleichzeitige Subagenten je Modell, 0 = unbegrenzt), nicht %r" % v)
+            if v and int(v) > 0:
+                neu["slots"] = str(int(v))
+            else:
+                neu.pop("slots", None)
+            continue
         if feld in ("kompakt", "forge"):
             if v not in ("", "ja", "nein"):
                 raise ValueError("%s muss ja oder nein sein, nicht %r" % (feld, v))

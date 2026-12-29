@@ -203,6 +203,34 @@ class Aufsicht(Basis):
         self.assertIn("Übergabe", starts[1])
         self.assertEqual(stufen.laden(job)["neustarts"], 1)
 
+    def test_kaltstart_wartet_laenger_und_neustart_wird_gemeldet(self):
+        job = self.neu()
+        starts, beendet, meldungen = [], [], []
+        z = {"m": None, "kalt": True}
+        l = stufen.Lauf(job, starten=lambda s, p: (starts.append(p), "clau-0000000%d" % len(starts))[1], lebt=lambda tn: True,
+                        beenden=lambda tn: beendet.append(tn), melden=lambda *a: meldungen.append(a),
+                        still=lambda tn: z["m"], kalt=lambda tn: z["kalt"])
+        l.tick()
+        z["m"] = 25                                           # 25 min still, aber Kaltstart: Grenze 20 x 3 = 60 min
+        l.tick()
+        self.assertEqual(beendet, [])
+        z["m"] = 61
+        l.tick()
+        self.assertEqual(beendet, ["clau-00000001"])
+        self.assertTrue(any("Schweigen seit 61 min" in a[2] for a in meldungen))   # Master erfaehrt es sofort
+        self.assertEqual(len(starts), 2)                      # Neustart beendet und startet im selben Durchlauf
+        z.update(m=25, kalt=False)                            # warmes Modell: schon 20 min reichen
+        l.tick()
+        self.assertEqual(beendet, ["clau-00000001", "clau-00000002"])
+
+    def test_slot_voll_bricht_nicht_ab(self):
+        job = self.neu()
+        def voll(s, p):
+            raise stufen.SlotVoll("Modell voll")
+        l = stufen.Lauf(job, starten=voll, lebt=lambda tn: True, beenden=lambda tn: None, melden=lambda *a: None, still=lambda tn: None)
+        self.assertTrue(l.tick())
+        self.assertEqual(stufen.laden(job)["zustand"], "laeuft")     # wartet, statt "abgebrochen"
+
     def test_zu_viele_neustarts_brechen_ab(self):
         job = self.neu(plan(max_neustarts=1))
         n = {"i": 0}

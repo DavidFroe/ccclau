@@ -55,3 +55,19 @@ und die Team-Vorlagen `team/agents/{planer,ausfuehrer,tester}.md`. Sie sollen ü
 6. Von David später recherchierte Standard-Prompts (T-005) landen als normale `subagent_<name>.md` in `subagenten/` und werden dadurch automatisch gefunden.
 Tests: Liste (Titel/Kurzbeschreibung/Kopfzeile), Standardwerte gegen Befehlszeile, Vorlage ohne Kopfzeile, `vorlage_anlegen` (neu, vorhanden, ungültiger Name), `mcp:` setzt nur Sitzungswerkzeuge.
 7. Fremdvorlagen liegen unter `subagenten/vorlagen/<quelle>/` (unverändert, Lizenz in `LIZENZEN.md`) und Personas unter `personas/`. `agenten_liste()` zeigt sie getrennt über das Feld `art`: bisherige Startvorlagen als `art: “subagent”`, Fremdvorlagen (`subagenten/vorlagen/voltagent/subagent_*.md`, `subagenten/vorlagen/fabric/*.md`) als `art: “vorlage”` und Personas (`personas/*.md` ohne `_haertung.md`/`README.md`) als `art: “persona”` (nur Verweis: `datei`, Titel, erster Satz). Gestartet werden nur Einträge aus `subagenten/` und `team/agents/`.
+
+## Ein Platz je Modell (Slots)
+
+Manche Modelle (z. B. Strata/144) liefern bei gleichzeitigen Anfragen leere Antworten. Dafür gibt es eine einstellbare Grenze
+„höchstens N Subagenten gleichzeitig je Modell“ (Standard: unbegrenzt):
+
+- Im Preset: `clau --rollen preset NAME harness=claude modell=owl:144 slots=1`
+- Als Vorgabe für ein Modell: `python3 spawn_slots.py setzen owl:144 1` (0 = unbegrenzt); Anzeige: `spawn_slots.py status`
+- Ist das Modell voll, startet `clau --spawn` nicht (Meldung „kein freier Platz“). Mit `--slot-warten [MIN]` reiht sich der Start ein
+  (Standard 30 min). Die Stufenarbeit (`stufen.py`) wartet von selbst und bricht deshalb nicht ab.
+- Belegt ist ein Platz, solange die Sitzung eine laufende Modellanfrage hat (Proxy-Status) oder höchstens 5 Minuten vorher reserviert wurde.
+
+Kaltstart: Hat die laufende Anfrage noch keinen einzigen Token geliefert (Modell lädt), gilt in der Stufenarbeit das Dreifache der
+Schweigezeit (20 min → 60 min), bevor neu gestartet wird. Jeder Neustart wird dem Master sofort gemeldet.
+
+Beendete Subs: Stürzt ein abgekoppelter Sub ab, schließt sich sein Fenster nach `CLAU_SPAWN_ENDE_WARTEN` Sekunden (Standard 120).
