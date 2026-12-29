@@ -7984,7 +7984,13 @@ while true; do
   [[ "$rc" -eq 0 ]] && break
   echo
   printf '── Claude Code beendet (Exit %s). Enter = Session "%s" wieder fortsetzen, q = Fenster schließen\n' "$rc" "${name:-$sid}"
-  read -r a || break
+  # Abgekoppelter Sub (--spawn): niemand drückt Enter → nach CLAU_SPAWN_ENDE_WARTEN Sekunden (Standard 120) Fenster schließen,
+  # sonst bliebe die tote Sitzung als "fehler" für immer im Panel. Der Wächter hat den Abbruch dem Master schon gemeldet.
+  if [[ -n "${CLAU_SPAWN_SID:-}" && "${CLAU_SPAWN_ENDE_WARTEN:-120}" =~ ^[0-9]+$ ]]; then
+    read -r -t "${CLAU_SPAWN_ENDE_WARTEN:-120}" a || break
+  else
+    read -r a || break
+  fi
   [[ "$a" == q || "$a" == Q ]] && break
 done
 TMUXLOOP
