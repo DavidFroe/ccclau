@@ -4605,7 +4605,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
   clau --spawn … --preset NAME    Modell/Effort/Werkzeuge/Sandbox aus dem Preset (clau --rollen preset-assistent …)
-  clau --spawn … --screenshot [--screenshot-max N]       Werkzeug screenshot (HTML aus dem Arbeitsordner rendern, Bild zurück); Standard 10 Aufrufe
+  clau --spawn … --screenshot [--screenshot-max N]       Werkzeug screenshot (HTML aus dem Arbeitsordner rendern, Bild zurück); Standard unbegrenzt (0)
   clau --spawn … --budget-usd 5 --budget-tokens 200000   Verbrauchsgrenze (QuiteQue sperrt mit 403 budget_exceeded; nur owl-Modelle)
   clau --spawn-budget <id8|Name> [--usd 5] [--tokens N]  Budget ansehen bzw. nach dem Stopp neu geben (frische Budget-ID) und „weiter“ schicken
   clau --spawn-result <id8|Name> [--json] [--wait [Sek]]   Auswertung: Status, Tokens, Werkzeuge, Fehler, Dauer, Kosten, Dateien
@@ -8218,8 +8218,12 @@ PY
       echo "Hinweis: Modell $_vm meldet keine Bild-Fähigkeit (vision) – das Screenshot-Werkzeug wird nicht angeboten." >&2
     else
       local _sp; _sp="$(python3 "$CLAU_DIR/screenshot_dienst.py" pruefen 2>&1)" || { echo "--spawn: --screenshot nicht möglich: $_sp" >&2; return 1; }
-      _SHOT_URL="$(python3 "$CLAU_DIR/screenshot_dienst.py" start "clau-${sid:0:8}" "$dir" --max "${shot_max:-10}")" || { echo "--spawn: Screenshot-Dienst startete nicht" >&2; return 1; }
-      prompt+=$'\n\nDu hast das Werkzeug screenshot (mcp__screenshot__screenshot): es rendert eine HTML-Datei aus deinem Arbeitsordner (Parameter pfad relativ zum Arbeitsordner, optional warte_ms, breite, hoehe) und zeigt dir das Bild. Sieh dir dein Ergebnis damit an und bessere nach. Aufrufe sind auf '"${shot_max:-10}"$' begrenzt.'
+      _SHOT_URL="$(python3 "$CLAU_DIR/screenshot_dienst.py" start "clau-${sid:0:8}" "$dir" --max "${shot_max:-0}")" || { echo "--spawn: Screenshot-Dienst startete nicht" >&2; return 1; }
+      if [[ "${shot_max:-0}" == "0" ]]; then
+        prompt+=$'\n\nDu hast das Werkzeug screenshot (mcp__screenshot__screenshot): es rendert eine HTML-Datei aus deinem Arbeitsordner (Parameter pfad relativ zum Arbeitsordner, optional warte_ms, breite, hoehe) und zeigt dir das Bild. Sieh dir dein Ergebnis damit an und bessere nach. Du kannst es so oft nutzen, wie du willst.'
+      else
+        prompt+=$'\n\nDu hast das Werkzeug screenshot (mcp__screenshot__screenshot): es rendert eine HTML-Datei aus deinem Arbeitsordner (Parameter pfad relativ zum Arbeitsordner, optional warte_ms, breite, hoehe) und zeigt dir das Bild. Sieh dir dein Ergebnis damit an und bessere nach. Aufrufe sind auf '"${shot_max}"$' begrenzt.'
+      fi
     fi
   fi
   _START_PROMPT="$prompt"

@@ -227,8 +227,9 @@ class Zustand:
     def aufruf(self, args):
         """Ergebnis-Inhalt (Liste Blöcke) oder Fehler."""
         pfad_pruefen(self.ordner, args.get("pfad"))              # Fehlaufrufe verbrauchen kein Kontingent
+        # max=0 heisst unbegrenzt (Standard); mit --max N gilt die Grenze weiter.
         with self.lock:
-            if self.aufrufe >= self.max:
+            if self.max > 0 and self.aufrufe >= self.max:
                 raise Fehler("Screenshot-Grenze erreicht (%d von %d Aufrufen in diesem Lauf). Mach mit dem, was du gesehen hast, weiter "
                              "oder schließe die Arbeit ab." % (self.aufrufe, self.max))
         # Erst rendern, dann zaehlen: ein Versuch, der scheitert (zu wenig Speicher,
@@ -239,7 +240,7 @@ class Zustand:
             n = self.aufrufe
             self.schreiben()
         return [{"type": "image", "data": base64.b64encode(png).decode("ascii"), "mimeType": "image/png"},
-                {"type": "text", "text": "Screenshot %d von höchstens %d: %s, %dx%d, %d ms gewartet" % (n, self.max, rel, b, h, w)}]
+                {"type": "text", "text": ("Screenshot %d von höchstens %d: " % (n, self.max) if self.max > 0 else "Screenshot %d: " % n) + "%s, %dx%d, %d ms gewartet" % (rel, b, h, w)}]
 
 
 def antwort(z, msg):
@@ -378,9 +379,9 @@ def vision(modell):
 
 def main(argv):
     if len(argv) >= 3 and argv[0] == "start":
-        m = 10
+        m = 0                      # 0 = unbegrenzt (Standard)
         if "--max" in argv:
-            m = _zahl(argv[argv.index("--max") + 1] if argv.index("--max") + 1 < len(argv) else 10, 10, 1, 1000)
+            m = _zahl(argv[argv.index("--max") + 1] if argv.index("--max") + 1 < len(argv) else 0, 0, 0, 100000)
         try:
             print(starten(argv[1], os.path.realpath(argv[2]), m))
         except Fehler as e:

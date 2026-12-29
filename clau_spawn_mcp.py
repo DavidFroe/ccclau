@@ -106,7 +106,7 @@ TOOLS = [
       "speicher": {"type": "string", "description": "Nur mit Sandbox: RAM-Grenze, z. B. 2G"},
       "zeit_s": {"type": "integer", "description": "Nur mit Sandbox: höchste Laufzeit in Sekunden"},
       "screenshot": {"type": "boolean", "description": "Dem Subagenten das Werkzeug screenshot geben (rendert HTML aus seinem Arbeitsordner, liefert das Bild; braucht ein Vision-Modell)"},
-      "screenshot_max": {"type": "integer", "description": "Höchstzahl Screenshots je Lauf (Standard 10)"},
+      "screenshot_max": {"type": "integer", "description": "Höchstzahl Screenshots je Lauf (0 oder weggelassen = unbegrenzt)"},
       "budget_usd": {"type": "number", "description": "Verbrauchsgrenze in Dollar (nur owl-Modelle; QuiteQue sperrt danach)"},
       "budget_tokens": {"type": "integer", "description": "Verbrauchsgrenze in Tokens (nur owl-Modelle)"},
       **({"preset": {"type": "string", "enum": list(PRESETS), "description":
