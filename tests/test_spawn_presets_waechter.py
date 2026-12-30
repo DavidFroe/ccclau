@@ -223,5 +223,27 @@ class PanelLoeschenOhneFrage(unittest.TestCase):
         self.assertIn("_panel_kick_gruppe", block)          # wird direkt aufgerufen
 
 
+class ToteAufraeumen(unittest.TestCase):
+    def test_frist_dann_schliessen(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)) + "/..")
+        import spawn_waechter as w
+        zu = []
+        alt = (w._fenster_tot, w._tmux)
+        w._tmux = lambda *a: zu.append(a)
+        try:
+            w._fenster_tot = lambda tn: True
+            seit, z = w.tote_aufraeumen("clau-x", None, 1000.0, 10)
+            self.assertEqual((seit, z), (1000.0, False))                 # erst merken
+            self.assertEqual(w.tote_aufraeumen("clau-x", 1000.0, 1500.0, 10)[1], False)   # 8 min: noch warten
+            self.assertEqual(w.tote_aufraeumen("clau-x", 1000.0, 1601.0, 10)[1], True)    # > 10 min: schliessen
+            self.assertEqual(zu[-1][0], "kill-session")
+            w._fenster_tot = lambda tn: False                            # lebt wieder (Enter gedrückt) → Zähler zurück
+            self.assertEqual(w.tote_aufraeumen("clau-x", 1000.0, 1700.0, 10), (None, False))
+            w._fenster_tot = lambda tn: True
+            self.assertEqual(w.tote_aufraeumen("clau-x", 1000.0, 9999.0, 0), (None, False))   # 0 = nie
+        finally:
+            w._fenster_tot, w._tmux = alt
+
+
 if __name__ == "__main__":
     unittest.main()

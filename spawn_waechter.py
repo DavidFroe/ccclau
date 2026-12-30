@@ -14,7 +14,8 @@ Melden per A2A an den Master (je Ereignis genau einmal, Dedup-Datei <tmux-name>.
   - stillstand    – Sitzung tut nichts mehr (still_min über der Panel-Schwelle, keine laufende Anfrage)
   - budget        – Budget erschöpft (QuiteQue hat mit 403 gesperrt)
   - abbruch       – Sitzung ist weg, ohne die Aufgabe fertig gestellt zu haben
-Empfänger: die Eltern-Sitzung (<tmux-name>.eltern → dort registrierter Agent), sonst „master“. Abstellbar mit
+Empfänger: die Eltern-Sitzung (<tmux-name>.eltern → dort registrierter Agent), sonst „master“. Tote Fenster („Claude Code beendet (Exit N)“) schliesst der Wächter nach CLAU_SPAWN_TOT_MIN Minuten (Standard 10; 0 = nie).
+Abstellbar mit
 CLAU_WAECHTER_MELDEN=0; Empfänger erzwungen mit CLAU_WAECHTER_AN=<name>. Eine fehlende A2A-Einrichtung bringt den Wächter nie zu Fall."""
 import json
 import os
@@ -155,6 +156,26 @@ def _budget_erschoepft(tn):
         return False
 
 
+def _fenster_tot(tn):
+    """Zeigt das Fenster nur noch „Claude Code beendet (Exit N)“ (Absturz, wartet auf Enter/q)?"""
+    r = _tmux("capture-pane", "-p", "-t", "=" + tn + ":")
+    zeilen = [z for z in (r.stdout or "").splitlines() if z.strip()]
+    return r.returncode == 0 and any("beendet (Exit " in z for z in zeilen[-4:])
+
+
+def tote_aufraeumen(tn, seit, jetzt, ttl_min):
+    """Tote Sitzung nach ttl_min Minuten schliessen (sonst bliebe sie tagelang als „fehler“ im Panel).
+    seit = Zeitpunkt, ab dem das Fenster tot ist (oder None). Rückgabe (neues seit, geschlossen?)."""
+    if ttl_min <= 0 or not _fenster_tot(tn):
+        return None, False
+    if seit is None:
+        return jetzt, False
+    if jetzt - seit >= ttl_min * 60:
+        _tmux("kill-session", "-t", "=" + tn)
+        return seit, True
+    return seit, False
+
+
 def pruefen(tn, grenze, aktion):
     """Ein Durchgang der Schleifenprüfung: True, wenn eingegriffen wurde."""
     import clau_fortschritt as cf
@@ -203,8 +224,16 @@ def main(argv):
     eingegriffen = False
     # Schleifengrenze 0 heißt „Schleifen-Aktion aus“, Melden und die anderen Prüfungen laufen trotzdem weiter.
     schleife_an = grenze > 0 and aktion in ("pausieren", "beenden")
+    tot_seit = None
+    try:
+        ttl = float(os.environ.get("CLAU_SPAWN_TOT_MIN", "10"))
+    except ValueError:
+        ttl = 10.0
     while _tmux("has-session", "-t", "=" + tn).returncode == 0:
         try:
+            tot_seit, zu = tote_aufraeumen(tn, tot_seit, time.time(), ttl)
+            if zu:
+                break
             if schleife_an and not eingegriffen and pruefen(tn, grenze, aktion):
                 eingegriffen = True
                 m = marke_lesen(tn) or {}
