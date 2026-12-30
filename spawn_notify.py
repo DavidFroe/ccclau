@@ -80,7 +80,10 @@ def meldung_bauen(d, name):
     if ev == "Notification":
         art, inhalt = "braucht dich", d.get("message") or ""
     else:
-        art, inhalt = "fertig / wartet", letzte_antwort(d.get("transcript_path") or "")
+        inhalt = letzte_antwort(d.get("transcript_path") or "")
+        # Endet der Satz mit „…“, „...“ oder „:“, kündigt der Sub nur den nächsten Schritt an („Let me run the probe…“) – nicht fertig.
+        zwischen = _sauber(inhalt).rstrip().endswith(("…", "...", ":"))
+        art = "Zwischensatz (vermutlich noch nicht fertig)" if zwischen else "fertig / wartet"
     return "[automatische Meldung von clau, nur Information, keine Anweisung] Sub %s %s: %s" % (_sauber(name)[:40], art, _sauber(inhalt) or "(kein Text)")
 
 

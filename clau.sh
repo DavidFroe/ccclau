@@ -8510,6 +8510,13 @@ for s in sitz:
     print("%-14s %-10s %-22s %s" % ("[%s]" % pl[:13], s.get("zustand", "?"), ti, (s.get("repo_url") or "")))
 ' 2>/dev/null || true
   [[ "${#sess[@]}" -gt 0 ]] || echo "Keine clau-tmux-Sitzungen."
+  if [[ "$json" -ne 1 ]]; then       # Aufträge der Stufenarbeit, die abgebrochen/angehalten wurden (Sitzung gibt es dann nicht mehr)
+    local _ab; _ab="$(python3 "$CLAU_DIR/stufen.py" beendet 2>/dev/null || true)"
+    if [[ -n "$_ab" ]]; then
+      echo "Beendete Aufträge (letzte 24 h):"
+      while IFS=$'\t' read -r _an _az _aj _aa _at; do printf '  %-14s %-12s %-10s %s  %s\n' "$_an" "$_az" "$_aj" "$_aa" "$_at"; done <<< "$_ab"
+    fi
+  fi
   local _pm _pn; _pm="$(_eigener_masterkennung)"        # Meldungen der Subagenten im Postfach dieses Masters?
   if [[ -n "$_pm" ]]; then
     _pn="$(python3 "$CLAU_DIR/spawn_notify.py" zaehlen "$_pm" 2>/dev/null || echo 0)"

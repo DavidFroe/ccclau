@@ -231,6 +231,26 @@ class Aufsicht(Basis):
         self.assertTrue(l.tick())
         self.assertEqual(stufen.laden(job)["zustand"], "laeuft")     # wartet, statt "abgebrochen"
 
+    def test_meldung_ohne_a2a_empfaenger_geht_an_eltern_sitzung(self):
+        job = self.neu(eltern="clau-pid4242")
+        os.environ["XDG_CACHE_HOME"] = self.o + "/cache"
+        import spawn_notify
+        gemeldet = []
+        alt = spawn_notify.ablegen
+        spawn_notify.ablegen = lambda m, t, **k: gemeldet.append((m, t))
+        try:
+            stufen.a2a_melden("stufen-demo", "gibtsnicht", "AUFTRAG ABGEBROCHEN: Gesamtzeit")
+        finally:
+            spawn_notify.ablegen = alt
+        self.assertEqual(len(gemeldet), 1)
+        self.assertEqual(gemeldet[0][0], "clau-pid4242")
+        self.assertIn("Auftrag demo", gemeldet[0][1])
+
+    def test_beendete_auftraege_werden_gelistet(self):
+        job = self.neu()
+        stufen.aendern(job, lambda x: x.update(zustand="abgebrochen"))
+        self.assertTrue(any(z.startswith("demo\tABGEBROCHEN\t") for z in stufen.beendete_auftraege()))
+
     def test_zu_viele_neustarts_brechen_ab(self):
         job = self.neu(plan(max_neustarts=1))
         n = {"i": 0}

@@ -27,6 +27,11 @@ with open(prot, "w") as f:
     f.write(json.dumps({"message": {"role": "assistant", "content": [{"type": "text", "text": "Fertig.\x1b[31m\nZeile2 " + "x" * 500}]}}) + "\n")
 m = sn.meldung_bauen({"hook_event_name": "Stop", "transcript_path": prot}, "basis-e2b")
 pruefe("Stop: letzte Antwort, gekennzeichnet, ohne Steuerzeichen, gekürzt", m.startswith("[automatische Meldung") and "Sub basis-e2b fertig" in m and "\x1b" not in m and "\n" not in m and len(m) < 520 and "Alt" not in m, m)
+prot2 = os.path.join(T, "p2.jsonl")
+with open(prot2, "w") as f:
+    f.write(json.dumps({"message": {"role": "assistant", "content": [{"type": "text", "text": "Let me run the probe…"}]}}) + "\n")
+m = sn.meldung_bauen({"hook_event_name": "Stop", "transcript_path": prot2}, "q")
+pruefe("Zwischensatz („…“ am Ende) gilt nicht als fertig", "Zwischensatz" in m and "fertig / wartet" not in m, m)
 m = sn.meldung_bauen({"hook_event_name": "Notification", "message": "Claude needs your permission"}, "x")
 pruefe("Notification: braucht dich", "braucht dich" in m and "permission" in m, m)
 

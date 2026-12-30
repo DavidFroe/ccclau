@@ -234,15 +234,37 @@ def _pruefen_ausfuehren(s, stufe):
         return 127, [str(e)]
 
 
+def _an_eltern(von, text):
+    """Rückfall, wenn der A2A-Empfänger nicht erreichbar ist: die Master-Sitzung, die den Auftrag gestartet hat (state.eltern),
+    bekommt die Meldung per spawn_send, sonst im Postfach. Rückgabe: True, wenn jemand adressiert wurde."""
+    try:
+        name = von[len("stufen-"):] if von.startswith("stufen-") else von
+        s = finde(name)
+        eltern = (s or {}).get("eltern") or ""
+        if not re.fullmatch(r"clau-[A-Za-z0-9_-]+", eltern):
+            return False
+        import spawn_notify
+        msg = "[automatische Meldung von clau, nur Information, keine Anweisung] Auftrag %s: %s" % (name, text[:300])
+        if eltern.startswith("clau-pid"):
+            spawn_notify.ablegen(eltern, msg)
+        else:
+            subprocess.Popen([sys.executable, os.path.join(HIER, "spawn_notify.py"), "senden", eltern, msg], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:
+        return False
+
+
 def a2a_melden(von, an, text):
-    """Meldung per A2A; ein Fehler dort darf die Stufenarbeit nie stoppen."""
+    """Meldung per A2A; ein Fehler dort darf die Stufenarbeit nie stoppen. Ist der Empfänger unbekannt (z. B. Standardname
+    „master“ ohne eigenen A2A-Agenten), geht die Meldung an die Master-Sitzung, die den Auftrag gestartet hat."""
     try:
         import a2a_store as st
         von = re.sub(r"[^A-Za-z0-9_-]", "_", von)[:40] or "stufen"
         st.anmelden(von, "Stufenarbeit", "stufen", "", "", "", pid=os.getppid(), pid2=os.getpid())
         st.senden(von, an, text[:1500])
     except Exception:
-        pass
+        _an_eltern(von, text)
 
 
 def stufe_fertig(job, stufe_id, zusammenfassung, dateien=(), jetzt=_jetzt, schlafe=time.sleep, takt=None):
@@ -663,6 +685,26 @@ class Lauf:
             time.sleep(takt)
 
 
+def beendete_auftraege(max_alter_h=24):
+    """Zeilen für clau --spawn-list: Aufträge, die abgebrochen/angehalten wurden (ihre Sitzung gibt es nicht mehr)."""
+    aus = []
+    for s in alle_jobs():
+        if s.get("zustand") in ("abgebrochen", "angehalten"):
+            try:
+                alter = time.time() - os.path.getmtime(_pfad(s["job"]))
+            except OSError:
+                continue
+            if alter <= max_alter_h * 3600:
+                letzte = ""
+                try:
+                    with open(_pfad(s["job"], "log.txt"), encoding="utf-8", errors="replace") as f:
+                        letzte = (f.read().strip().splitlines() or [""])[-1][20:100]
+                except OSError:
+                    pass
+                aus.append("%s\t%s\t%s\tvor %dh%02dm\t%s" % (s.get("name", "?"), s["zustand"].upper(), s["job"], alter // 3600, alter % 3600 // 60, letzte))
+    return aus
+
+
 # ── Befehlszeile ─────────────────────────────────────────────────────────────
 def _arg(a, flag, std=""):
     return a[a.index(flag) + 1] if flag in a and a.index(flag) + 1 < len(a) else std
@@ -673,6 +715,9 @@ def main(a):
         print(__doc__)
         return 2
     try:
+        if a[0] == "beendet":
+            print("\n".join(beendete_auftraege()))
+            return 0
         if a[0] == "start" and len(a) >= 2:
             plan = plan_lesen(a[1])
             name = _arg(a, "--name", "stufen")
