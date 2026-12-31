@@ -4604,6 +4604,7 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --spawn … --sandbox [--sandbox-mem 2G] [--sandbox-cpu 100%] [--sandbox-zeit Sek] [--max-turns N] [--sandbox-erlaubt host,…]
                                   Subagent in der Sandbox (systemd-run, eigener Benutzer, nur Arbeitsordner beschreibbar, Netz nur QuiteQue + Allowlist);
                                   geht mit jedem laufenden owl-Modell (-m owl:<ID>), ohne Preset (docs/SANDBOX.md)
+  clau --spawn … --persona MODUS  Persona-/Reasoning-Modus (z. B. 007, coder, house): setzt {REASON:MODUS} vor den Auftrag (Preset-Feld persona)
   clau --spawn … --slot-warten [MIN]   ist das Modell voll (Preset-Feld slots / spawn_slots.py setzen), einreihen statt abbrechen (Standard 30 min)
   clau --spawn … --preset NAME    Modell/Effort/Werkzeuge/Sandbox aus dem Preset (clau --rollen preset-assistent …)
   clau --spawn … --screenshot [--screenshot-max N]       Werkzeug screenshot (HTML aus dem Arbeitsordner rendern, Bild zurück); Standard unbegrenzt (0)
@@ -8026,12 +8027,13 @@ _terminal_master_name() {
 
 _spawn_cmd() {
   local name="" model="" effort="" dir="$PWD" prompt="" pfile="" agent="" dir_explicit=0 tools="" sparsam=0 sparsam_fenster="" kompakt=0 forge=0 eltern="" stufen_plan="" stufen_job="" stufen_stufe="" stufen_master=""
-  local budget_t="" budget_u="" shot=0 shot_max="" slot_warten=""
+  local budget_t="" budget_u="" shot=0 shot_max="" slot_warten="" persona=""
   local sandbox=0 preset="" sb_mem="" sb_cpu="" sb_zeit="" sb_turns="" sb_erlaubt="" sb_user=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --budget-tokens) budget_t="${2:-}"; shift 2 ;;
       --budget-usd) budget_u="${2:-}"; shift 2 ;;
+      --persona) persona="${2:-}"; shift 2 ;;
       --slot-warten) slot_warten=30; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then slot_warten="$2"; shift; fi; shift ;;
       --screenshot) shot=1; shift ;;
       --screenshot-max) shot=1; shot_max="${2:-}"; shift 2 ;;
@@ -8084,6 +8086,9 @@ for k in ("modell", "effort", "tools", "sandbox", "sandbox_mem", "sandbox_cpu", 
     rollen_prompt="$(python3 -c '
 import json, sys
 print(json.loads(sys.argv[1]).get("prompt") or "")' "$_pj")"
+    [[ -n "$persona" ]] || persona="$(python3 -c '
+import json, sys
+print(json.loads(sys.argv[1]).get("persona") or "")' "$_pj" 2>/dev/null || true)"
   fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
@@ -8155,6 +8160,11 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   [[ -n "$name" ]] || name="spawn"
   [[ -n "$prompt" ]] || { echo "--spawn: Auftrag fehlt (-p, --prompt-file oder --agent)" >&2; return 1; }
   [[ -z "$rollen_prompt" ]] || prompt="## Deine Rolle"$'\n'"$rollen_prompt"$'\n\n'"## Auftrag"$'\n'"$prompt"
+  if [[ -n "$persona" ]]; then            # Persona-Modus: {REASON:<modus>} ganz an den Anfang (neuer Chat je Modus = jeder Spawn)
+    local _pt; _pt="$(PYTHONPATH="$CLAU_DIR" python3 -c 'import rollen,sys; print(rollen.persona_tag(sys.argv[1]), end="")' "$persona" 2>/dev/null || true)"
+    [[ -n "$_pt" ]] || { echo "--spawn: --persona '$persona' ungültig (nur Name wie 007, coder, house; ohne {REASON:…})" >&2; return 1; }
+    prompt="${_pt}${prompt}"
+  fi
   [[ "$sparsam" != "1" ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
   # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
   local self; self="$(readlink -f "${BASH_SOURCE[0]}")"

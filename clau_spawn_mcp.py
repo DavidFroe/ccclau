@@ -505,6 +505,9 @@ def run(name, a):
                     teile.append("## Abgabe-Regel\nFühre vor der Abgabe aus: `%s`. Melde nur dann „fertig“, wenn der Befehl "
                                  "mit Exit-Code 0 endet; sonst behebe den Fehler oder melde ihn mit der Ausgabe." % p["pruefung"])
                 a["auftrag"] = "\n\n".join(teile)
+            if a.get("auftrag") and p.get("persona"):
+                import rollen
+                a["auftrag"] = rollen.persona_tag(p["persona"]) + a["auftrag"]     # {REASON:<modus>} ganz vorn, owl reicht den Text durch
         cmd = ["--spawn"]
         if a.get("agent"):
             cmd += ["--agent", a["agent"]]

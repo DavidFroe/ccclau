@@ -64,6 +64,16 @@ BESCHREIBUNG = {"agent": "Hauptsitzung (clau)", "subagent": "Arbeiter (--spawn) 
                 "nanobot": "Telegram-Bot"}
 
 
+# Persona-/Reasoning-Modus für Modelle mit {REASON:<modus>} im Prompt (z. B. Qwen3.8 Heretic/TURBO/Brilliance, NemoChonk)
+PERSONA_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+
+
+def persona_tag(modus):
+    """'007' → '{REASON:007} ' (mit Leerzeichen); leer oder ungültig → ''. Der Tag gehört an den ANFANG des Prompts."""
+    modus = (modus or "").strip()
+    return "{REASON:%s} " % modus if PERSONA_RE.match(modus) else ""
+
+
 def pfad():
     basis = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     return os.path.join(basis, "clau", "rollen.json")
@@ -186,7 +196,7 @@ def preset_setzen(name, paare):
     alt = preset(name) or {"name": name}
     neu = dict(alt)
     for feld, v in paare:
-        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "screenshot", "werkzeuge", "slots") + SANDBOX_FELDER:
+        if feld not in ("harness", "modell", "effort", "info", "prompt", "nur_lesen", "pruefung", "sparsam", "kompakt", "forge", "tools", "sandbox", "screenshot", "werkzeuge", "slots", "persona") + SANDBOX_FELDER:
             raise ValueError("Preset-Feld muss harness, modell, effort, info, prompt, nur_lesen, pruefung, sparsam, kompakt, forge, tools, sandbox, screenshot, sandbox_mem, sandbox_cpu, sandbox_zeit, max_turns, budget_tokens, budget_usd oder screenshot_max sein, nicht %r" % feld)
         if feld == "werkzeuge":
             feld = "tools"
@@ -212,6 +222,14 @@ def preset_setzen(name, paare):
             continue
         if feld == "sparsam" and v not in ("", "auto", "ja", "nein"):
             raise ValueError("sparsam muss auto, ja oder nein sein, nicht %r" % v)
+        if feld == "persona":
+            if v and not PERSONA_RE.match(v):
+                raise ValueError("persona: nur der Modus-Name (z. B. 007, coder, house, isocrates), ohne {REASON:…} und ohne Leerzeichen, nicht %r" % v)
+            if v:
+                neu["persona"] = v
+            else:
+                neu.pop("persona", None)
+            continue
         if feld == "slots":
             if v and not re.fullmatch(r"\d{1,2}", v):
                 raise ValueError("slots erwartet eine Zahl (gleichzeitige Subagenten je Modell, 0 = unbegrenzt), nicht %r" % v)

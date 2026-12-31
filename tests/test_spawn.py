@@ -110,6 +110,16 @@ try:
         else:
             pruefe("Preset ohne Prompt: Auftrag da, kein Rollen-Block", rr.returncode == 0 and "AUFTRAGSTEXT-7" in ar and "## Deine Rolle" not in ar, rr.stdout + rr.stderr + ar)
         clau("--spawn-stop", nm)
+    # Persona-Modus: {REASON:<modus>} ganz vorn im Prompt (Option und Preset-Feld); ungültig → Fehler
+    if os.path.exists(argsf): os.remove(argsf)
+    rp = clau("--spawn", "--name", "Pers", "-m", "haiku", "--persona", "007", "-p", "AUFTRAGSTEXT-9")
+    for _ in range(40):
+        if os.path.exists(argsf): break
+        time.sleep(0.25)
+    ap = open(argsf).read() if os.path.exists(argsf) else ""
+    pruefe("--persona: Tag steht vor dem Auftrag", rp.returncode == 0 and 0 <= ap.find("{REASON:007}") < ap.find("AUFTRAGSTEXT-9"), rp.stdout + rp.stderr + ap)
+    clau("--spawn-stop", "Pers")
+    pruefe("--persona ungültig → Fehler", clau("--spawn", "--name", "Pers2", "-m", "haiku", "--persona", "{REASON:x}", "-p", "x").returncode != 0)
     pruefe("--tools mit Unsinn → Fehler", clau("--spawn", "--name", "Bad", "-m", "haiku", "-p", "x", "--tools", "Read;rm").returncode != 0)
     clau("--spawn-stop", "Lese")
     clau("--spawn-stop", "FM"); clau("--spawn-stop", "FMov")

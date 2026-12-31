@@ -145,6 +145,7 @@ def normal(m):
         "preis_ein": None if gratis else ein,
         "preis_aus": None if gratis else aus,
         "engine": m.get("engine") or None,      # kommt von QuiteQue; fehlt das Feld, bleibt es leer
+        "reasoning": m.get("reasoning"),         # Stufen/Persona-Modi, falls der Server sie meldet; fehlt das Feld: None (nichts geraten)
         "triage_kosten": m.get("triage_cost"),
         "triage_verfuegbar": m.get("triage_available"),
         "lokal": m.get("owned_by") == "propellera",

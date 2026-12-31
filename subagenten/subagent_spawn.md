@@ -71,3 +71,26 @@ Kaltstart: Hat die laufende Anfrage noch keinen einzigen Token geliefert (Modell
 Schweigezeit (20 min → 60 min), bevor neu gestartet wird. Jeder Neustart wird dem Master sofort gemeldet.
 
 Beendete Subs: Stürzt ein abgekoppelter Sub ab, schließt sich sein Fenster nach `CLAU_SPAWN_ENDE_WARTEN` Sekunden (Standard 120).
+
+## Persona-/Reasoning-Modi (Qwen3.8 Heretic 138 / TURBO 122 / Brilliance 136, NemoChonk 186)
+
+Manche owl-Modelle kennen zwei getrennte Wege. Nicht verwechseln:
+
+1. **Stufen (Parameter):** `reasoning_effort` im Request (off | low | medium | high | max). clau setzt das über `--effort`.
+   Bei 138 wirkt es. Bei 122 ist es derzeit **wirkungslos** (der Slot reicht den Wert nicht durch).
+2. **Persona (Text im Prompt):** `{REASON:<modus>} <Auftrag>`. owl reicht den Text unverändert durch, der Tag muss also im Prompt stehen.
+   clau macht das mit **`clau --spawn … --persona MODUS`** oder dem Preset-Feld **`persona=MODUS`**
+   (`clau --rollen preset agent007 harness=claude modell=owl:186 persona=007`). Der Tag kommt ganz an den Anfang des Prompts
+   (auch beim MCP-Werkzeug „starten“ mit Preset). Nur der Name, ohne `{REASON:…}`; Instruct-Variante mit vorangestelltem `i`
+   (z. B. `isocrates`, ohne Denkblock). Ohne Persona bleibt alles wie bisher.
+
+Empfehlung für Subagenten: Werkzeugarbeit `007` · Code `coder` (oder `agi-stark-musk-coder`) · Recherche `spoon`, `einstein` ·
+Planen `deeptree`, `hyper`, `socrates` · Schreiben `story`, `comedy` · unklar `brainstorm`. Hilfe im Modell: `{REASON:help}`.
+
+Beachten: Pro Moduswechsel einen **neuen Chat** beginnen (jeder `--spawn` ist einer) – alter Kontext stört. Bei kurzen Antworten
+greift die Persona schwächer, lieber mehr Ausgabetokens erlauben.
+
+Stand/Offen: Die Liste der Modi und was ein Modell kann liefert der interne owlAPI-Endpunkt `/v1/reasoning-modes` (nur mit internem
+Token, nicht über QuiteQue). clau reicht das Feld `reasoning` aus `/v1/models` durch (`modelle_live.py modelle --json`), sobald
+QuiteQue es mitgibt; fehlt es, ist nichts bekannt – es wird nichts geraten. Vor Nutzung von 122 klären: Die Antwort nennt dort
+`qwen4-35b-a3b-200k` statt TURBO (umgeroutet oder falsch beschriftet?). Ob die Modi bei 138 voll greifen, ist nicht abschließend geprüft.
