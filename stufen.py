@@ -35,6 +35,10 @@ class StufenFehler(Exception):
     pass
 
 
+WARTE_KULANZ = float(os.environ.get("CLAU_STUFEN_KULANZ") or 10)           # s: so lange hat der wartende Sub Zeit, ein Signal selbst abzuholen
+WARTE_MELDE_MIN = float(os.environ.get("CLAU_STUFEN_WARTE_MIN") or 15)   # min ohne Freigabe, dann Erinnerung an den Master
+
+
 def basis():
     return os.environ.get("CLAU_STUFEN_DIR") or os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "stufen")
 
@@ -611,7 +615,47 @@ class Lauf:
             self.beenden(s["tn"])
         aendern(self.job, lambda x: x.update(zustand=zustand, tn=None))
         protokoll(self.job, text)
-        self.melden("stufen-" + s["name"], s["master"], "%s: %s" % ("AUFTRAG FERTIG" if zustand == "fertig" else "AUFTRAG " + zustand.upper(), text))
+        meldung = "%s: %s" % ("AUFTRAG FERTIG" if zustand == "fertig" else "AUFTRAG " + zustand.upper(), text)
+        self.melden("stufen-" + s["name"], s["master"], meldung)
+        if self.melden is a2a_melden:        # zusätzlich direkt an die startende Master-Sitzung: die Endmeldung darf nicht verloren gehen
+            _an_eltern("stufen-" + s["name"], meldung)
+
+    def _wartend(self, s, st, e):
+        """Stufe wartet auf den Master, der Sub ist aber evtl. schon weg (stufe_fertig läuft nur bis ~55 min bzw. bis zur Frist).
+        Ein Signal, das der Sub nicht binnen WARTE_KULANZ s abgeholt hat, und eine abgelaufene Auto-Frist übernimmt die Aufsicht selbst.
+        Rückgabe: True/False = tick fertig, None = normal weiter."""
+        jetzt = self.jetzt()
+        sig = s.get("signal")
+        if sig and jetzt - sig.get("t", jetzt) >= WARTE_KULANZ:
+            art = sig.get("art")
+            aendern(self.job, lambda x: x.update(signal=None))
+            if art == "weiter":
+                _freigeben(self.job, st, "Freigegeben vom Master" + (": " + sig["text"] if sig.get("text") else "") + " (durch Aufsicht)", manuell=True)
+                return True
+            if art == "stopp":
+                aendern(self.job, lambda x: (x["stufen"][st["id"]].update(zustand="angehalten"), x.update(zustand="angehalten")))
+                protokoll(self.job, "Auftrag angehalten (stopp vom Master, durch Aufsicht)")
+                return True
+            if art == "korrigiere":
+                if s.get("tn"):
+                    self.beenden(s["tn"])
+                aendern(self.job, lambda x: (x["stufen"][st["id"]].update(zustand="arbeitet", t=self.jetzt(), frist_bis=None),
+                                             x["stufen"][st["id"]].pop("ende", None), x.update(tn=None),
+                                             x.setdefault("offen", []).append(("Korrektur Stufe %s: %s" % (st["id"], sig.get("text", "")))[:300])))
+                protokoll(self.job, "Stufe %s: Master korrigiert (neue Sitzung durch Aufsicht)" % st["id"])
+                return None
+        if e.get("auto") and e.get("frist_bis") and jetzt >= e["frist_bis"] + WARTE_KULANZ:
+            _freigeben(self.job, st, "auto-weiter nach %g min (durch Aufsicht)" % st["frist_min"], manuell=False)
+            return True
+        if not e.get("auto") and not e.get("warte_gemeldet") and jetzt - e.get("t", jetzt) >= WARTE_MELDE_MIN * 60:
+            aendern(self.job, lambda x: x["stufen"][st["id"]].update(warte_gemeldet=True))
+            protokoll(self.job, "Stufe %s: wartet seit %g min auf Freigabe" % (st["id"], WARTE_MELDE_MIN))
+            text = ("Stufe %s wartet seit %g min auf deine Entscheidung (stufe_freigeben / stufe_korrigieren / stufe_stopp) – "
+                    "der Auftrag läuft nicht weiter, bis du antwortest." % (st["id"], WARTE_MELDE_MIN))
+            self.melden("stufen-" + s["name"], s["master"], text)
+            if self.melden is a2a_melden:
+                _an_eltern("stufen-" + s["name"], text)
+        return None
 
     def tick(self):
         s = laden(self.job)
@@ -637,6 +681,12 @@ class Lauf:
                 return False
             aendern(self.job, lambda x: x.update(aktuell=x["aktuell"] + 1, tn=None, neustarts=0))
             return True
+        if e["zustand"] == "wartet":
+            r = self._wartend(s, st, e)
+            if r is not None:
+                return r
+            s = laden(self.job)
+            e = s["stufen"][st["id"]]
         neustart = ""
         if s.get("tn"):
             if not self.lebt(s["tn"]):
