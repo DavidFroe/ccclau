@@ -120,6 +120,31 @@ def _faehigkeiten(m):
     return (sorted(set(out)) if (out or gemeldet) else None)
 
 
+def persona_tauglich(modell, liste=None):
+    """Kennt das Modell {REASON:<modus>}-Personas? Quelle: Feld reasoning der QuiteQue-Liste.
+    Rückgabe (art, text): 'ja' | 'nein' | 'unbekannt' (Liste nicht erreichbar / kein owl-Modell – nichts raten)."""
+    mid = str(modell or "")
+    if mid.startswith("owl:"):
+        mid = mid[4:]
+    if not mid or not mid.isdigit():
+        return "unbekannt", "kein owl-Modell mit Nummer"
+    try:
+        if liste is None:
+            liste = holen(zeit=8)[0]
+    except Exception:
+        return "unbekannt", "Modellliste nicht erreichbar"
+    for x in liste:
+        if str(x.get("numerical_id") if x.get("numerical_id") is not None else x.get("id")) == mid:
+            r = x.get("reasoning")
+            if not isinstance(r, dict) or not r:
+                return "nein", "Modell %s meldet kein reasoning – es kennt keine Persona-Modi" % mid
+            wege = r.get("how") or []
+            if "prompt" in wege or r.get("prompt_modes"):
+                return "ja", "Modell %s kennt Persona-Modi" % mid
+            return "nein", "Modell %s kennt nur Stufen (param), keine Persona im Prompt" % mid
+    return "unbekannt", "Modell %s nicht in der Liste" % mid
+
+
 def normal(m):
     """Ein Modelleintrag des Servers in feste Felder."""
     p = m.get("pricing") or {}

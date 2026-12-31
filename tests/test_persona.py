@@ -31,6 +31,15 @@ class Persona(unittest.TestCase):
         self.assertEqual(modelle_live.normal({"id": "x", "numerical_id": 138, "reasoning": r})["reasoning"], r)
         self.assertIsNone(modelle_live.normal({"id": "x", "numerical_id": 1})["reasoning"])
 
+    def test_persona_tauglich_nach_reasoning_feld(self):
+        liste = [{"numerical_id": 141}, {"numerical_id": 186, "reasoning": {"how": ["prompt", "param"]}},
+                 {"numerical_id": 122, "reasoning": {"how": ["param"]}}]
+        self.assertEqual(modelle_live.persona_tauglich("owl:141", liste)[0], "nein")     # kein reasoning-Feld: keine Personas
+        self.assertEqual(modelle_live.persona_tauglich("owl:186", liste)[0], "ja")
+        self.assertEqual(modelle_live.persona_tauglich("122", liste)[0], "nein")         # nur Stufen
+        self.assertEqual(modelle_live.persona_tauglich("owl:999", liste)[0], "unbekannt")
+        self.assertEqual(modelle_live.persona_tauglich("sonnet", liste)[0], "unbekannt")
+
 
 if __name__ == "__main__":
     unittest.main()

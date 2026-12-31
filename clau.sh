@@ -8175,6 +8175,11 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
   if [[ -n "$persona" ]]; then            # Persona-Modus: {REASON:<modus>} ganz an den Anfang (neuer Chat je Modus = jeder Spawn)
     local _pt; _pt="$(PYTHONPATH="$CLAU_DIR" python3 -c 'import rollen,sys; print(rollen.persona_tag(sys.argv[1]), end="")' "$persona" 2>/dev/null || true)"
     [[ -n "$_pt" ]] || { echo "--spawn: --persona '$persona' ungültig (nur Name wie 007, coder, house; ohne {REASON:…})" >&2; return 1; }
+    # Kennt das Modell überhaupt Personas? (Feld reasoning in der QuiteQue-Liste) – sonst ist {REASON:…} nur Text und wirkt nicht
+    local _pa; _pa="$(PYTHONPATH="$CLAU_DIR" python3 -c 'import modelle_live,sys; a,t=modelle_live.persona_tauglich(sys.argv[1]); print(a+"|"+t)' "${mdl:-$model}" 2>/dev/null || true)"
+    case "$_pa" in
+      nein\|*) echo "⚠ --spawn: --persona $persona wirkt hier NICHT: ${_pa#*|}. Es bleibt bei Text im Prompt (Persona-Modi gibt es z. B. bei 138, 186, 136, 137)." >&2 ;;
+    esac
     prompt="${_pt}${prompt}"
   fi
   [[ "$sparsam" != "1" ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
