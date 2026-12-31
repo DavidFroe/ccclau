@@ -11,6 +11,10 @@ eine Kopie des Arbeitsordners (nur normale Dateien, keine Links), die als einzig
 Ressourcen: eine Aufnahme gleichzeitig über alle Spawns (Dateisperre), 30 s Zeitlimit, Speichergrenze 400 MB, höchstens N
 Aufrufe je Lauf, bei zu wenig freiem Arbeitsspeicher wird abgelehnt statt den Rechner in den Engpass zu treiben.
 
+Fehler der Seite werden mitgeliefert: Chrome schreibt Meldungen der Konsole (SyntaxError, geworfene Ausnahmen, console.error)
+auf stderr. Ein SyntaxError lässt Chrome weiterlaufen – Exit 0, Bild wird geschrieben, die Seite bleibt aber leer. Deshalb
+hängt der Dienst die Konsolenzeilen an die Antwort an und nennt beim Fehlschlag den Abbruchgrund aus Chromes Ausgabe.
+
   screenshot_dienst.py start <tmux-name> <ordner> [--max N]   startet den Dienst abgekoppelt, gibt die MCP-Adresse aus
   screenshot_dienst.py vision <modell-id>                     ja | nein | unbekannt (nach /v1/models)
   screenshot_dienst.py rendern <ordner> <pfad> [warte_ms] [breite] [hoehe] <ausgabe.png>   einmal rendern (zum Prüfen)
@@ -21,6 +25,7 @@ import base64
 import fcntl
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -147,8 +152,39 @@ class Sperre:
             self.f.close()
 
 
+def konsolenmeldungen(ausgabe, hoechstens=8):
+    """Die Meldungen der Seite aus Chromes Ausgabe (stderr) ziehen.
+
+    Chrome schreibt sie als  INFO:CONSOLE:<zeile> "<text>", source: <datei> (<zeile>)
+    Ein SyntaxError oder eine geworfene Ausnahme laesst Chrome weiterlaufen: Exit 0,
+    Bild wird geschrieben, die Seite bleibt aber leer. Ohne diese Zeilen sieht das
+    Modell nur ein leeres Bild und raet, woran es liegt."""
+    meldungen = []
+    for z in (ausgabe or "").splitlines():
+        m = re.search(r'INFO:CONSOLE:\d+\]\s*"(.*?)",\s*source:\s*(\S+)\s*\((\d+)\)', z)
+        if not m:
+            continue
+        text = m.group(1).replace("\\n", " ").replace('\\"', '"').strip()
+        datei = os.path.basename(m.group(2))
+        meldungen.append("%s Zeile %s: %s" % (datei, m.group(3), text))
+        if len(meldungen) >= hoechstens:
+            break
+    return meldungen
+
+
+def chrome_grund(ausgabe):
+    """Die eine wichtige Zeile aus Chromes Ausgabe, wenn kein Bild entstand.
+    dbus/bluez/vaapi-Meldungen sind in der Sandbox normal und werden uebergangen."""
+    wichtig = ("ERR_FILE_NOT_FOUND", "ERR_", "Unexpected renderer destruction",
+               "Page load failed", "GPU state invalid", "Out of memory", "FATAL")
+    for z in reversed((ausgabe or "").splitlines()):
+        if any(w in z for w in wichtig):
+            return z.split("] ", 1)[-1].strip()[:200]
+    return ""
+
+
 def rendern(ordner, pfad, warte_ms=1500, breite=1280, hoehe=800):
-    """PNG-Bytes der Seite. Wirft Fehler mit klarer Meldung."""
+    """(PNG-Bytes, (breite, hoehe, warte_ms, rel), konsolenmeldungen). Wirft Fehler mit klarer Meldung."""
     rel = pfad_pruefen(ordner, pfad)
     warte_ms = _zahl(warte_ms, 1500, 0, 5000)
     breite, hoehe = _zahl(breite, 1280, 100, 2560), _zahl(hoehe, 800, 100, 2000)
@@ -197,13 +233,20 @@ def rendern(ordner, pfad, warte_ms=1500, breite=1280, hoehe=800):
                 p = subprocess.run(cmd, capture_output=True, text=True, timeout=zeit + 10)
             except subprocess.TimeoutExpired:
                 raise Fehler("Zeitlimit (%d s) beim Rendern – Seite zu schwer oder Endlosschleife" % zeit)
+            # Chrome schreibt Fehler der Seite und Abbruchgruende auf stderr. Das ist
+            # die einzige Spur, wenn kein Bild entsteht oder die Seite leer bleibt.
+            ausgabe = (p.stderr or "") + "\n" + (p.stdout or "")
+            meldungen = konsolenmeldungen(ausgabe)
             png = os.path.join(out, "s.png")
             if not os.path.isfile(png):
                 grund = "Zeit-/Speicherlimit erreicht" if p.returncode in (-9, 137, 143) else "Chrome meldete Rückgabewert %d" % p.returncode
+                spur = chrome_grund(ausgabe)
+                if spur:
+                    grund += ": " + spur
                 raise Fehler("Kein Bild erzeugt (%s). Prüfe die Seite; sie lief ohne Netz, nur mit Dateien aus dem Arbeitsordner." % grund)
             if os.path.getsize(png) > MAX_PNG:
                 raise Fehler("Bild zu groß (über %d MB); kleineres Fenster wählen" % (MAX_PNG >> 20))
-            return open(png, "rb").read(), (breite, hoehe, warte_ms, rel)
+            return open(png, "rb").read(), (breite, hoehe, warte_ms, rel), meldungen
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -234,13 +277,16 @@ class Zustand:
                              "oder schließe die Arbeit ab." % (self.aufrufe, self.max))
         # Erst rendern, dann zaehlen: ein Versuch, der scheitert (zu wenig Speicher,
         # Dienst nicht erreichbar, Zeitueberschreitung), verbraucht KEIN Kontingent.
-        png, (b, h, w, rel) = rendern(self.ordner, args.get("pfad"), args.get("warte_ms"), args.get("breite"), args.get("hoehe"))
+        png, (b, h, w, rel), meldungen = rendern(self.ordner, args.get("pfad"), args.get("warte_ms"), args.get("breite"), args.get("hoehe"))
         with self.lock:
             self.aufrufe += 1
             n = self.aufrufe
             self.schreiben()
+        text = ("Screenshot %d von höchstens %d: " % (n, self.max) if self.max > 0 else "Screenshot %d: " % n) + "%s, %dx%d, %d ms gewartet" % (rel, b, h, w)
+        if meldungen:
+            text += "\nDie Seite meldet Fehler:\n  " + "\n  ".join(meldungen)
         return [{"type": "image", "data": base64.b64encode(png).decode("ascii"), "mimeType": "image/png"},
-                {"type": "text", "text": ("Screenshot %d von höchstens %d: " % (n, self.max) if self.max > 0 else "Screenshot %d: " % n) + "%s, %dx%d, %d ms gewartet" % (rel, b, h, w)}]
+                {"type": "text", "text": text}]
 
 
 def antwort(z, msg):
@@ -405,11 +451,13 @@ def main(argv):
     if len(argv) >= 4 and argv[0] == "rendern":
         a = argv[1:]
         try:
-            png, _ = rendern(a[0], a[1], *(a[2:-1] + [None] * 3)[:3])
+            png, _, meldungen = rendern(a[0], a[1], *(a[2:-1] + [None] * 3)[:3])
         except Fehler as e:
             print(str(e), file=sys.stderr)
             return 1
         open(a[-1], "wb").write(png)
+        for m in meldungen:
+            print("Konsole: " + m, file=sys.stderr)
         return 0
     print(__doc__, file=sys.stderr)
     return 2
