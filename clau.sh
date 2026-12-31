@@ -5144,6 +5144,18 @@ choose_model_interactive() {
       "c)" "Sabi 27B"   "owl:141"  "97k"  "1"       "Sabi Noema (Qwen3.8 27B) · unzensiert · Vision, Tools, Denken" \
       "0)" "Free-Plan"  "owl:free" "-"    "-"       "QuiteQue-Router, gratis"
     local cells=() i=1 m grp prev="" ctxs short fid
+    # Weitere lokale Modelle (PropellerA) live aus der QuiteQue-Liste: nur online, ohne die oben schon genannten; Auswahl per ID
+    local lok=() lid lst lown lctx lprice lname
+    for line in "${rows[@]}"; do
+      IFS=$'\t' read -r lid lst lown lctx lprice lname <<< "$line"
+      [[ "$lown" == "propellera" && "$lst" == OK* && "$lid" != "141" ]] || continue
+      lname="${lname#TEST · }"; lname="${lname#Lokal: }"; lname="${lname#PropellerA: }"; lname="${lname%% — *}"
+      lok+=("$(printf '%4s %-24.24s %4s' "$lid" "$lname" "$((lctx / 1000))k")")
+    done
+    if [[ "${#lok[@]}" -gt 0 ]]; then
+      echo "  · weitere lokale Modelle (live, Auswahl per ID)"
+      _print_cols 40 "${lok[@]}"
+    fi
     if [[ "$show_more" -eq 0 ]]; then
       if [[ "${#rows[@]}" -gt 0 ]]; then
         echo "  --- Häufig genutzt (owlAPI) · Auswahl per ID · Preis \$/MTok ein/aus ---"
