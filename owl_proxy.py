@@ -145,6 +145,25 @@ def _served_notieren(angefordert, resp):
         pass
 
 
+def _ersatz_auswerten(oai, bereits=False):
+    """Felder, die owl in die Chat-Antwort setzt (Stream: erster Chunk): tor_modell (wer wirklich bedient hat), erwartet, ersatz.
+    Nur `ersatz` zählt: true = anderes Modell als erwartet → Warnung; false = wie erwartet. Fehlt `ersatz`, ist es nicht belegt
+    (andere Provider): weder warnen noch „alles ok“. Rückgabe: dict oder None. Nichts wird verändert oder weitergegeben."""
+    if bereits or not isinstance(oai, dict) or not ("ersatz" in oai or "tor_modell" in oai):
+        return None
+    e = {"tor_modell": oai.get("tor_modell"), "erwartet": oai.get("erwartet"),
+         "ersatz": oai.get("ersatz") if isinstance(oai.get("ersatz"), bool) else None}
+    try:
+        if e["ersatz"] is True:
+            log(f"  ⚠ Ersatzmodell: erwartet {e['erwartet']}, bedient hat {e['tor_modell']}")
+        if SERVED_FILE:
+            with open(SERVED_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps(dict(e, t=int(time.time())), ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+    return e
+
+
 COST_FILE = os.environ.get("OWL_COST_FILE", "")
 TIMINGS_FILE = os.environ.get("OWL_TIMINGS_FILE", "")
 
@@ -678,6 +697,7 @@ def tools_ant_to_oai(tools):
 
 
 def oai_resp_to_ant(oai_resp, model_name, est_input_tokens=0, skala=1.0):
+    _ersatz_auswerten(oai_resp)
     choice = oai_resp.get("choices", [{}])[0]
     message = choice.get("message", {})
     content = []
@@ -831,6 +851,9 @@ class StreamTranslator:
     def chunk(self, data):
         out = []
         choices = data.get("choices", [])
+        if getattr(self, "ersatz", None) is None and not getattr(self, "_ersatz_geprueft", False):
+            self.ersatz = _ersatz_auswerten(data)
+            self._ersatz_geprueft = self.ersatz is not None
 
         if data.get("usage"):
             self.output_tokens = data["usage"].get("completion_tokens", self.output_tokens)
