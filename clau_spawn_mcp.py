@@ -22,6 +22,23 @@ try:
 except ValueError:
     PRESETS = {}
 
+# Live nachladen: Presets, die nach dem Start der Sitzung angelegt/geändert werden, gelten sofort (kein Neustart nötig).
+# Nur wenn der Sitzungsdienst ALLE Presets mitgegeben hat (CLAU_SPAWN_PRESETS_LIVE=1); eine eingeschränkte Auswahl
+# (z. B. je Plugin) bleibt wie sie ist.
+def presets_nachladen():
+    global PRESETS, TOOLS
+    if os.environ.get("CLAU_SPAWN_PRESETS_LIVE") != "1":
+        return
+    try:
+        r = subprocess.run([sys.executable, os.path.join(HIER, "rollen.py"), "presets-json"], capture_output=True, text=True, timeout=10)
+        neu = json.loads(r.stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return
+    if isinstance(neu, dict) and neu != PRESETS:
+        PRESETS = neu
+        TOOLS = _tools_bauen()
+
+
 _CTX_FEST = {"haiku": 200000, "sonnet": 1000000, "opus": 1000000, "owl:141": 97000}
 
 
@@ -89,60 +106,64 @@ def _faehig(n, p):
     return "%s = %s [%s · %s]" % (n, p.get("info") or p["modell"], " · ".join(t for t in teile if t), wz)
 
 
-TOOLS = [
-    ("starten", "Subagenten-Sitzung in tmux starten (clau --spawn), fertig bei clau angemeldet. "
-     "Mit agent: nutzt die Vorlage subagenten/subagent_<agent>.md (Standardwerte aus ihrer Kopfzeile); "
-     "auftrag-Text ohne Auftragsdatei → 'Lies … und führe diese Aufgabe aus: <auftrag>'. "
-     + ("Modell, Effort und Rollen-Prompt kommen aus dem Preset (Vorgabe dieses Rechners, nicht änderbar)."
-        if PRESETS else "Ausdrücklich gesetzte modell/effort/ordner gehen vor den Vorlagen-Werten.")
-     + " Gibt Session-ID und tmux-Name zurück. pi-Presets laufen (bei eingeschaltetem A2A) ebenfalls als benannte tmux-Sitzung: "
-       "der Auftrag geht als A2A-Aufgabe hin, Ergebnis und Rückfragen laufen über a2a_aufgabe/a2a_senden (blockierend=true "
-       "erzwingt den alten Einzellauf mit Bericht im Ergebnis).",
-     {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR, "blockierend": {"type": "boolean"},
-      "sandbox": {"type": "boolean", "description": "In der Sandbox starten (eigener Benutzer, nur ordner beschreibbar, Netz nur QuiteQue). Geht mit jedem laufenden owl-Modell, auch ohne Preset."},
-      "werkzeuge": {"type": "string", "description": "Nur diese Built-in-Werkzeuge erlauben, z. B. Read,Write,Edit,Glob,Grep"},
-      "cpu": {"type": "string", "description": "Nur mit Sandbox: CPU-Grenze, z. B. 100%"},
-      "max_turns": {"type": "integer", "description": "Nur mit Sandbox: nach so vielen Modell-Anfragen beenden"},
-      "speicher": {"type": "string", "description": "Nur mit Sandbox: RAM-Grenze, z. B. 2G"},
-      "zeit_s": {"type": "integer", "description": "Nur mit Sandbox: höchste Laufzeit in Sekunden"},
-      "screenshot": {"type": "boolean", "description": "Dem Subagenten das Werkzeug screenshot geben (rendert HTML aus seinem Arbeitsordner, liefert das Bild; braucht ein Vision-Modell)"},
-      "screenshot_max": {"type": "integer", "description": "Höchstzahl Screenshots je Lauf (0 oder weggelassen = unbegrenzt)"},
-      "budget_usd": {"type": "number", "description": "Verbrauchsgrenze in Dollar (nur owl-Modelle; QuiteQue sperrt danach)"},
-      "budget_tokens": {"type": "integer", "description": "Verbrauchsgrenze in Tokens (nur owl-Modelle)"},
-      **({"preset": {"type": "string", "enum": list(PRESETS), "description":
-          "Unteragent (Name = Info [Harness · Modell · Kontext · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
-          + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
-         {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
-          "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
-    ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt. Am Ende steht, wenn Meldungen von Subagenten im Postfach warten (dann `clau --spawn-post` holt sie ab).", {}, []),
-    ("ergebnis", "Auswertung einer Subagenten-Sitzung (id8 oder Name) als JSON: Status (läuft/fertig/abgebrochen), Tokens "
-     "(input, Cache gelesen/geschrieben, Reasoning, output), Toolaufrufe je Werkzeug, Fehler, Dauer, Harness+Version, "
-     "verfügbare Werkzeuge, Skills, geschätzte Kosten, Ergebnisdateien. warten=Sekunden wartet, bis die Sitzung fertig ist "
-     "(statt zu pollen).", {"sitzung": STR, "warten": {"type": "integer", "description": "höchstens so viele Sekunden auf das Ende warten"}},
-     ["sitzung"]),
-    ("modelle", "Live-Modellliste der QuiteQue-Middleware (nicht aus dem Cache): ID, Name, Anbieter, Status, Kontext, Fähigkeiten, "
-     "Slots, Preis. filter: lokal|gratis|online|text|vision|tools (mit Komma kombinierbar); auch_offline zeigt Ausfälle. "
-     "Gibt eine Tabelle zurück, mit json=true JSON.", {"filter": STR, "anbieter": STR, "id": STR, "auch_offline": {"type": "boolean"},
-                                                    "json": {"type": "boolean"}}, []),
-    ("anbieter_status", "Zustand je Anbieter und Endpunkt (live): wie viele Modelle laufen, welche ausgefallen sind; dazu, ob die "
-     "Middleware Hit-Prüfung und Denk-Tokens meldet.", {"json": {"type": "boolean"}}, []),
-    ("preset_assistent", "Subagenten-Preset anlegen/ändern/löschen/auflisten, ohne JSON-Dateien zu bearbeiten. Prüft das Modell live "
-     "(gibt es es, Status OK, Kontext, Einzel-Session) und antwortet mit JSON. aktion: anlegen|aendern|loeschen|liste.",
-     {"aktion": {"type": "string", "enum": ["anlegen", "aendern", "loeschen", "liste"]}, "name": STR, "modell": STR,
-      "harness": {"type": "string", "enum": ["claude", "pi"]}, "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]},
-      "tools": {"type": "string", "description": "Werkzeug-Whitelist, z. B. Read,Glob,Grep"},
-      "sandbox": {"type": "boolean"}, "beschreibung": STR, "erzwingen": {"type": "boolean", "description": "auch ein nicht einsatzbereites Modell eintragen"}},
-     ["aktion"]),
-    ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
-    ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
-    ("agenten_liste", "Vorlagen-Katalog (kompakt: Name, Art, Herkunft, ein Satz). Den vollen Text lädt der Subagent selbst über "
-     "starten(agent=…). Mit voll=true zusätzlich Titel, Standardwerte aus der Kopfzeile, Datei und Auftrag.",
-     {"voll": {"type": "boolean"}}, []),
-    ("vorlage_anlegen", "Neue Vorlage subagenten/subagent_<name>.md nach Standardgerüst (Ziel, Regeln, Prüfung, Abgabe) anlegen. "
-     "Namen nur [a-z0-9_]; vorhandene Vorlagen werden nicht überschrieben (bestaetigen=true nötig).",
-     {"name": STR, "ziel": STR, "regeln": STR, "pruefung": STR, "abgabe": STR,
-      "bestaetigen": {"type": "boolean"}}, ["name", "ziel"]),
-]
+def _tools_bauen():
+    return [
+        ("starten", "Subagenten-Sitzung in tmux starten (clau --spawn), fertig bei clau angemeldet. "
+         "Mit agent: nutzt die Vorlage subagenten/subagent_<agent>.md (Standardwerte aus ihrer Kopfzeile); "
+         "auftrag-Text ohne Auftragsdatei → 'Lies … und führe diese Aufgabe aus: <auftrag>'. "
+         + ("Modell, Effort und Rollen-Prompt kommen aus dem Preset (Vorgabe dieses Rechners, nicht änderbar)."
+            if PRESETS else "Ausdrücklich gesetzte modell/effort/ordner gehen vor den Vorlagen-Werten.")
+         + " Gibt Session-ID und tmux-Name zurück. pi-Presets laufen (bei eingeschaltetem A2A) ebenfalls als benannte tmux-Sitzung: "
+           "der Auftrag geht als A2A-Aufgabe hin, Ergebnis und Rückfragen laufen über a2a_aufgabe/a2a_senden (blockierend=true "
+           "erzwingt den alten Einzellauf mit Bericht im Ergebnis).",
+         {"agent": STR, "name": STR, "auftrag": STR, "ordner": STR, "blockierend": {"type": "boolean"},
+          "sandbox": {"type": "boolean", "description": "In der Sandbox starten (eigener Benutzer, nur ordner beschreibbar, Netz nur QuiteQue). Geht mit jedem laufenden owl-Modell, auch ohne Preset."},
+          "werkzeuge": {"type": "string", "description": "Nur diese Built-in-Werkzeuge erlauben, z. B. Read,Write,Edit,Glob,Grep"},
+          "cpu": {"type": "string", "description": "Nur mit Sandbox: CPU-Grenze, z. B. 100%"},
+          "max_turns": {"type": "integer", "description": "Nur mit Sandbox: nach so vielen Modell-Anfragen beenden"},
+          "speicher": {"type": "string", "description": "Nur mit Sandbox: RAM-Grenze, z. B. 2G"},
+          "zeit_s": {"type": "integer", "description": "Nur mit Sandbox: höchste Laufzeit in Sekunden"},
+          "screenshot": {"type": "boolean", "description": "Dem Subagenten das Werkzeug screenshot geben (rendert HTML aus seinem Arbeitsordner, liefert das Bild; braucht ein Vision-Modell)"},
+          "screenshot_max": {"type": "integer", "description": "Höchstzahl Screenshots je Lauf (0 oder weggelassen = unbegrenzt)"},
+          "budget_usd": {"type": "number", "description": "Verbrauchsgrenze in Dollar (nur owl-Modelle; QuiteQue sperrt danach)"},
+          "budget_tokens": {"type": "integer", "description": "Verbrauchsgrenze in Tokens (nur owl-Modelle)"},
+          **({"preset": {"type": "string", "enum": list(PRESETS), "description":
+              "Unteragent (Name = Info [Harness · Modell · Kontext · Denktiefe · Werkzeuge]): " + "; ".join(_faehig(n, p) for n, p in PRESETS.items())
+              + ". Modell, Effort und Rollen-Prompt kommen aus dem Preset."}} if PRESETS else
+             {"modell": {"type": "string", "description": "z.B. owl:141, haiku, sonnet"},
+              "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]}})}, ["preset"] if PRESETS else []),
+        ("liste", "Laufende Subagenten-Sitzungen (clau --spawn-list) mit tmux-Name, Status und Fortschritt. Am Ende steht, wenn Meldungen von Subagenten im Postfach warten (dann `clau --spawn-post` holt sie ab).", {}, []),
+        ("ergebnis", "Auswertung einer Subagenten-Sitzung (id8 oder Name) als JSON: Status (läuft/fertig/abgebrochen), Tokens "
+         "(input, Cache gelesen/geschrieben, Reasoning, output), Toolaufrufe je Werkzeug, Fehler, Dauer, Harness+Version, "
+         "verfügbare Werkzeuge, Skills, geschätzte Kosten, Ergebnisdateien. warten=Sekunden wartet, bis die Sitzung fertig ist "
+         "(statt zu pollen).", {"sitzung": STR, "warten": {"type": "integer", "description": "höchstens so viele Sekunden auf das Ende warten"}},
+         ["sitzung"]),
+        ("modelle", "Live-Modellliste der QuiteQue-Middleware (nicht aus dem Cache): ID, Name, Anbieter, Status, Kontext, Fähigkeiten, "
+         "Slots, Preis. filter: lokal|gratis|online|text|vision|tools (mit Komma kombinierbar); auch_offline zeigt Ausfälle. "
+         "Gibt eine Tabelle zurück, mit json=true JSON.", {"filter": STR, "anbieter": STR, "id": STR, "auch_offline": {"type": "boolean"},
+                                                        "json": {"type": "boolean"}}, []),
+        ("anbieter_status", "Zustand je Anbieter und Endpunkt (live): wie viele Modelle laufen, welche ausgefallen sind; dazu, ob die "
+         "Middleware Hit-Prüfung und Denk-Tokens meldet.", {"json": {"type": "boolean"}}, []),
+        ("preset_assistent", "Subagenten-Preset anlegen/ändern/löschen/auflisten, ohne JSON-Dateien zu bearbeiten. Prüft das Modell live "
+         "(gibt es es, Status OK, Kontext, Einzel-Session) und antwortet mit JSON. aktion: anlegen|aendern|loeschen|liste.",
+         {"aktion": {"type": "string", "enum": ["anlegen", "aendern", "loeschen", "liste"]}, "name": STR, "modell": STR,
+          "harness": {"type": "string", "enum": ["claude", "pi"]}, "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]},
+          "tools": {"type": "string", "description": "Werkzeug-Whitelist, z. B. Read,Glob,Grep"},
+          "sandbox": {"type": "boolean"}, "beschreibung": STR, "erzwingen": {"type": "boolean", "description": "auch ein nicht einsatzbereites Modell eintragen"}},
+         ["aktion"]),
+        ("status", "Status einer Sitzung (id8, clau-<id8> oder Anzeigename) aus der Spawn-Liste.", {"sitzung": STR}, ["sitzung"]),
+        ("stopp", "Eine Subagenten-Sitzung beenden (clau --spawn-stop), nur die genannte.", {"sitzung": STR}, ["sitzung"]),
+        ("agenten_liste", "Vorlagen-Katalog (kompakt: Name, Art, Herkunft, ein Satz). Den vollen Text lädt der Subagent selbst über "
+         "starten(agent=…). Mit voll=true zusätzlich Titel, Standardwerte aus der Kopfzeile, Datei und Auftrag.",
+         {"voll": {"type": "boolean"}}, []),
+        ("vorlage_anlegen", "Neue Vorlage subagenten/subagent_<name>.md nach Standardgerüst (Ziel, Regeln, Prüfung, Abgabe) anlegen. "
+         "Namen nur [a-z0-9_]; vorhandene Vorlagen werden nicht überschrieben (bestaetigen=true nötig).",
+         {"name": STR, "ziel": STR, "regeln": STR, "pruefung": STR, "abgabe": STR,
+          "bestaetigen": {"type": "boolean"}}, ["name", "ziel"]),
+    ]
+
+
+TOOLS = _tools_bauen()
 
 
 def _proj():
@@ -619,9 +640,11 @@ for line in sys.stdin:
         reply(i, {"protocolVersion": r["params"].get("protocolVersion", "2024-11-05"),
                   "capabilities": {"tools": {}}, "serverInfo": {"name": "clau-spawn", "version": "1.0"}})
     elif m == "tools/list":
+        presets_nachladen()
         reply(i, {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": req}}
                             for n, d, p, req in TOOLS]})
     elif m == "tools/call":
+        presets_nachladen()
         try:
             txt, bad = run(r["params"]["name"], r["params"].get("arguments") or {})
         except Exception as e:

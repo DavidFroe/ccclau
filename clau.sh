@@ -2122,6 +2122,7 @@ if sys.argv[4] == "1":      # A2A an: pi-Presets starten als ansprechbare tmux-S
             env[k] = os.environ[k]
 if sys.argv[2] not in ("", "{}"):
     env["CLAU_SPAWN_PRESETS_JSON"] = sys.argv[2]
+    env["CLAU_SPAWN_PRESETS_LIVE"] = "1"        # Hauptagent sieht alle Presets: neu angelegte gelten ohne Neustart
 if sys.argv[3]:
     env["CLAU_PI_BIN"] = sys.argv[3]
 print(json.dumps({"type": "stdio", "command": os.environ.get("CLAU_PYTHON_EXE") or "python3", "args": [sys.argv[1]], "env": env}))' "$SPAWN_MCP_SCRIPT" "$spp" "$pibin" "$(_a2a_aktiv && echo 1 || echo 0)")"
