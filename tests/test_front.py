@@ -664,6 +664,16 @@ class Rollen(unittest.TestCase):
         for w in ("read_file", "list_dir", "message", "mcp_clau-kicad_projekte", "web_search"):
             self.assertIsNone(self.ruf(w, sender="222")[2], w)
 
+    def test_plugin_sperrt_sich_selbst(self):
+        """Ein Plugin mit "nur_admin" in seiner plugin.json ist für Nutzer zu, ohne dass ccclau seinen Namen kennt."""
+        import plugins
+        from unittest import mock
+        with mock.patch.object(plugins, "finden", return_value=[{"name": "tresor", "nur_admin": "1"}, {"name": "kicad"}]):
+            self.assertIn("nur für Admins", self.ruf("mcp_clau-tresor_oeffnen", sender="222")[2] or "")
+            self.assertIsNone(self.ruf("mcp_clau-tresor_oeffnen", sender="111")[2])
+            self.assertIsNone(self.ruf("mcp_clau-kicad_projekte", sender="222")[2])
+        self.assertIn("nur für Admins", self.ruf("mcp_clau-rechner_auftrag", sender="222")[2] or "")
+
     def test_rolle_aendert_sich_live(self):
         self.assertIsNotNone(self.ruf("exec", sender="222")[2])
         with open(os.path.join(self.t, "clau.json"), "w") as f:

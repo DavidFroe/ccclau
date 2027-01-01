@@ -272,14 +272,26 @@ def freigabe_live(home):
 
 
 # ── Rollen: Admin (ccclau voll steuern) und Nutzer (Plugins, Chat) ─────────────────────────────────
-# Admin-Werkzeuge: Claude-Code-Sitzungen und Subagenten (clau-spawn), Verwaltung von ccclau, Projekte/Kalender (persönliche Daten), Shell, Dateien schreiben, fremde Chats.
-ADMIN_PRAEFIXE = ("mcp_clau-sitzungen_", "mcp_clau-verwaltung_", "mcp_clau-superprompt_", "mcp_clau-spawn_")
+# Admin-Werkzeuge: Claude-Code-Sitzungen und Subagenten (clau-spawn), Verwaltung von ccclau, Shell, Dateien schreiben,
+# fremde Chats - und die Werkzeuge jedes Plugins, das in seiner plugin.json "nur_admin" sagt (persönliche Daten,
+# Rechte am Rechner). superprompt und rechner stehen auch namentlich hier: ältere Stände von ihnen sagen es noch nicht.
+ADMIN_PRAEFIXE = ("mcp_clau-sitzungen_", "mcp_clau-verwaltung_", "mcp_clau-spawn_",
+                  "mcp_clau-superprompt_", "mcp_clau-rechner_")
 ADMIN_WERKZEUGE = {"exec", "exec_session", "list_exec_sessions", "apply_patch", "write_file", "edit_file", "my",
                    "run_cli_app", "read_session", "search_sessions", "send_session_message", "subagent", "cron"}
 
 
-def nur_admin(werkzeug):
-    return werkzeug in ADMIN_WERKZEUGE or str(werkzeug).startswith(ADMIN_PRAEFIXE)
+def admin_praefixe():
+    try:
+        import plugins
+        eigene = tuple("mcp_clau-%s_" % p["name"] for p in plugins.finden() if p.get("nur_admin") in ("1", 1, True))
+    except Exception:  # noqa: BLE001 - die namentlich genannten bleiben gesperrt
+        eigene = ()
+    return ADMIN_PRAEFIXE + eigene
+
+
+def nur_admin(werkzeug, praefixe=None):
+    return werkzeug in ADMIN_WERKZEUGE or str(werkzeug).startswith(praefixe or admin_praefixe())
 
 
 def admins_aus(meta, erlaubt):
@@ -402,8 +414,9 @@ def werkzeug_rechte(home):
         ctx = current_request_context()
         if ctx is None or admin_anfrage(ctx):
             return defs
+        praefixe = admin_praefixe()  # einmal je Anfrage, nicht je Werkzeug
         return [d for d in defs if not nur_admin(ToolRegistry._schema_name(d) if hasattr(ToolRegistry, "_schema_name")
-                                                 else (d.get("function") or d).get("name"))]
+                                                 else (d.get("function") or d).get("name"), praefixe)]
 
     def prepare_call(self, name, params):
         if nur_admin(name):
