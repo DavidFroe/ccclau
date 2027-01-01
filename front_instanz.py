@@ -1072,8 +1072,9 @@ def _koppeln_gestoppt(name, bis, fenster=None):
 
 
 def app_adresse():
-    """Fragt, auf welcher Adresse die App den Bot erreichen soll. Auf stdout kommt nur die Wahl (leer = ohne App),
-    alles andere geht auf stderr (das Menü fängt stdout ab)."""
+    """Adresse, auf der eine App den Bot erreicht. Ohne Rückfrage: die einzige bzw. alle. Gefragt wird nur,
+    wenn der Rechner auch eine öffentliche Adresse hat. Auf stdout kommt nur die Wahl (leer = ohne App), alles andere
+    geht auf stderr (das Menü fängt stdout ab)."""
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
         fehler("noch kein Bot eingerichtet — erst 1)")
@@ -1091,6 +1092,13 @@ def app_adresse():
             fehler("keine Adresse im eigenen Netz oder VPN gefunden")
         sag("Keine Adresse im eigenen Netz oder VPN gefunden — nur Telegram.")
         print("")
+        return
+    if len(funde) == 1:
+        print(funde[0][1])
+        return
+    if app_koppeln.alle_erlaubt():
+        sag("App-Adressen: " + ", ".join("%s (%s)" % (a, s) for s, a in funde))
+        print(app_koppeln.ALLE)
         return
     standard = next((i for i, (_, a) in enumerate(funde, 1) if a == jetzt), 1)
     sag("Auf welcher Adresse soll die App den Bot erreichen?")
@@ -1115,7 +1123,10 @@ def app_zugang(name, adresse):
     cfg = lese_config(name)
     ws = cfg.setdefault("channels", {}).setdefault("websocket", {})
     bekannte = [a for _, a in app_koppeln.netz_adressen()]
-    if adresse not in bekannte and adresse != ws.get("host"):
+    if adresse == app_koppeln.ALLE:
+        if not app_koppeln.alle_erlaubt():
+            fehler("„Auf allen“ geht hier nicht: der Rechner hat eine öffentliche Adresse (oder sie lässt sich nicht prüfen)")
+    elif adresse not in bekannte and adresse != ws.get("host"):
         fehler("%s ist keine Adresse dieses Rechners im eigenen Netz oder VPN (%s)"
                % (adresse, ", ".join(bekannte) or "keine gefunden"))
     tok = ws.get("token") or ""
@@ -1185,7 +1196,8 @@ def koppeln(minuten=24 * 60, adresse=None):
     dauer = ("%d Std." % (minuten // 60)) if minuten >= 60 and minuten % 60 == 0 else ("%d Min." % minuten)
     print("🔓 Scharf geschaltet für %s (wie WPS). Wer zuerst kommt, ist drin:" % dauer)
     if adresse:
-        print("   App: Adresse %s eintragen → „Koppeln“" % adresse)
+        zeig = " oder ".join(a for _, a in app_koppeln.netz_adressen()) if adresse == app_koppeln.ALLE else adresse
+        print("   App: Adresse %s eintragen → „Koppeln“" % zeig)
     uid = gruppe = anz = None
     try:
         if not telegram:

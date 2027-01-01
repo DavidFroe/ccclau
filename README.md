@@ -1190,10 +1190,11 @@ Dies setzt `BASH_DEFAULT_TIMEOUT_MS` und `BASH_MAX_TIMEOUT_MS` für Claude Code 
 Dann ist er nur über den Websocket-Kanal auf `127.0.0.1` erreichbar (Port zeigt `clau --bot status`), also nur vom selben Rechner.
 Wer dort ankommt, gilt als Admin: den Port nicht ungeschützt nach außen weiterleiten.
 
-**Eine App koppeln (wie WPS):** `clau --bot` → 4). Du wählst die Adresse im eigenen Netz oder VPN (z. B. `192.168.1.111`) und die
-Dauer. Die erste App, die dort „Koppeln“ drückt, bekommt Token und Port; ist Telegram eingerichtet, zählt stattdessen der erste
+**Eine App koppeln (wie WPS):** `clau --bot` → 4). Das schaltet sofort für 24 Stunden scharf.
+Die erste App, die dort „Koppeln“ drückt, bekommt Token und Port; ist Telegram eingerichtet, zählt stattdessen der erste
 neue Nutzer, je nachdem, wer zuerst kommt. Danach ist das Fenster zu. 8) setzt einen neuen Token und meldet alle Apps ab.
-Dabei lauscht der Websocket-Kanal dann auf dieser Adresse (nicht mehr nur lokal), die Verbindung ist unverschlüsselt.
+Dabei lauscht der Websocket-Kanal dann auf allen Adressen (`0.0.0.0`, nicht mehr nur lokal), die Verbindung ist
+unverschlüsselt. Hat der Rechner auch eine öffentliche Adresse, wählst du stattdessen eine aus dem eigenen Netz oder VPN.
 Protokoll (Kopf `X-Clau-Koppeln: 1`): `GET http://<adresse>:8769/koppeln` für die Suche im Netz, `POST` mit JSON
 `{"geraet": "…"}` zum Koppeln (`app_koppeln.py`).
 

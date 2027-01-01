@@ -56,6 +56,11 @@ class Adressen(unittest.TestCase):
         self.assertEqual(ak.netz_adressen(IP), [("wg0", "11.0.0.8"), ("eno1", "192.168.1.111"),
                                                 ("eno2", "192.168.1.109"), ("br0", "10.1.2.3")])
 
+    def test_alle_nur_ohne_oeffentliche_adresse(self):
+        self.assertFalse(ak.alle_erlaubt(IP))       # eth9 ist öffentlich
+        self.assertTrue(ak.alle_erlaubt("\n".join(z for z in IP.splitlines() if "eth9" not in z)))
+        self.assertFalse(ak.alle_erlaubt(""))
+
     def test_host_kopf(self):
         for gut in ("192.168.1.111:8769", "propeller:8769", "propeller.local", "pc.fritz.box:8769"):
             self.assertTrue(ak.eigener_name(gut), gut)
@@ -199,16 +204,34 @@ class MitBot(unittest.TestCase):
         self.lauf("fi.app_sperren()").communicate(timeout=30)
         self.assertNotEqual(self.lese("config.json")["channels"]["websocket"]["token"], alt)
 
+    def test_alle_adressen(self):
+        self.lauf("app_koppeln.alle_erlaubt = lambda ausgabe=None: True; fi.app_zugang('bot', '0.0.0.0')").communicate(timeout=30)
+        ws = self.lese("config.json")["channels"]["websocket"]
+        self.assertEqual(ws["host"], "0.0.0.0")
+        self.assertGreaterEqual(len(ws["token"]), 16)
+
     def test_fremde_adresse_wird_abgelehnt(self):
-        p = self.lauf("fi.app_zugang('bot', '0.0.0.0')")
+        p = self.lauf("app_koppeln.alle_erlaubt = lambda ausgabe=None: False; fi.app_zugang('bot', '0.0.0.0')")
         p.communicate(timeout=30)
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(self.lese("config.json")["channels"]["websocket"]["host"], "127.0.0.1")
 
-    def test_auswahl_gibt_nur_die_adresse_aus(self):
+    def test_eine_adresse_ohne_rueckfrage(self):
         p = self.lauf("fi.app_adresse()")
-        aus, err = p.communicate("1\n", timeout=30)
+        aus, err = p.communicate("", timeout=30)
         self.assertEqual(aus, "127.0.0.1\n", err)
+
+    ZWEI = "app_koppeln.netz_adressen = lambda ausgabe=None: [('wg0', '11.0.0.8'), ('eno1', '192.168.1.5')]\n"
+
+    def test_mehrere_adressen_nimmt_alle_ohne_rueckfrage(self):
+        p = self.lauf(self.ZWEI + "app_koppeln.alle_erlaubt = lambda ausgabe=None: True; fi.app_adresse()")
+        aus, err = p.communicate("", timeout=30)
+        self.assertEqual(aus, "0.0.0.0\n", err)
+
+    def test_mit_oeffentlicher_adresse_wird_gefragt(self):
+        p = self.lauf(self.ZWEI + "app_koppeln.alle_erlaubt = lambda ausgabe=None: False; fi.app_adresse()")
+        aus, err = p.communicate("2\n", timeout=30)
+        self.assertEqual(aus, "192.168.1.5\n", err)
 
 
 if __name__ == "__main__":

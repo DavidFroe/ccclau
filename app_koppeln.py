@@ -36,14 +36,35 @@ def erlaubt(schnittstelle, adresse):
     return schnittstelle.startswith(VPN) or a.is_private or a in ipaddress.ip_network("100.64.0.0/10")
 
 
+ALLE = "0.0.0.0"
+
+
+def _ip_ausgabe():
+    try:
+        return subprocess.run(["ip", "-o", "-4", "addr", "show", "up"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def alle_erlaubt(ausgabe=None):
+    """Darf auf allen Adressen gelauscht werden? Nur wenn keine echte Schnittstelle eine öffentliche Adresse hat.
+    Ohne "ip" lässt sich das nicht prüfen → nein."""
+    if ausgabe is None:
+        ausgabe = _ip_ausgabe()
+    echte = []
+    for zeile in ausgabe.splitlines():
+        teile = zeile.split()
+        if len(teile) > 3 and teile[2] == "inet":
+            schnittstelle, adresse = teile[1].split("@")[0], teile[3].split("/")[0]
+            if not schnittstelle.startswith(VIRTUELL) and not adresse.startswith("169.254."):
+                echte.append(erlaubt(schnittstelle, adresse))
+    return bool(echte) and all(echte)
+
+
 def netz_adressen(ausgabe=None):
     """[(Schnittstelle, Adresse)] dieses Rechners, VPN zuerst. [ausgabe]: die von `ip -o -4 addr show` (Tests)."""
     if ausgabe is None:
-        try:
-            ausgabe = subprocess.run(["ip", "-o", "-4", "addr", "show", "up"],
-                                     capture_output=True, text=True, timeout=10).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            ausgabe = ""
+        ausgabe = _ip_ausgabe()
     funde = []
     for zeile in ausgabe.splitlines():
         teile = zeile.split()

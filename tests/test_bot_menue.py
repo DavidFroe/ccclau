@@ -2,7 +2,7 @@
 """Telegram-Bot-Menü (choose_bot_menu), Punkt 4 „Freischalten scharf schalten“.
 
 Fehler: clau.sh läuft mit set -e; `tmux kill-session -t =clau-koppeln` (altes Fenster aufräumen) liefert 1,
-wenn es kein altes Fenster gibt – das Menü beendete sich still, ohne „Wie lange scharf?“ zu fragen.
+wenn es kein altes Fenster gibt – das Menü beendete sich still, statt scharfzuschalten.
 Lädt nur die Menü-Funktionen aus clau.sh; tmux und front_instanz.py sind Attrappen, alles im Wegwerf-Ordner.
 Aufruf: python3 tests/test_bot_menue.py
 """
@@ -57,9 +57,8 @@ class BotMenue(unittest.TestCase):
                               text=True, timeout=30)
 
     def test_scharf_schalten_ohne_altes_fenster(self):
-        r = self.menue("4\n\n0\n")          # 4, Enter = 24 Std., dann Zurück
+        r = self.menue("4\n0\n")            # 4 schaltet ohne Rückfrage scharf, dann Zurück
         aus = r.stdout + r.stderr
-        self.assertIn("Wie lange scharf?", aus, aus)
         self.assertIn("Scharf für 24 Std.", aus, aus)
         self.assertIn("MENUE_ENDE", aus, aus)       # das Menü lief bis zum Ende, kein stiller Abbruch unter set -e
         self.assertEqual(r.returncode, 0, aus)

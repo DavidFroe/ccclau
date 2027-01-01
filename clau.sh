@@ -9979,8 +9979,7 @@ choose_bot_menu() {
          tmux kill-session -t "=clau-koppeln" 2>/dev/null || true   # altes, fertiges Fenster aufräumen (set -e: ohne || true brach das Menü still ab)
          local _app _log="$HOME/.local/share/clau/front/koppeln.log"
          _app="$(python3 "$fi" app-adresse)" || continue
-         printf "Wie lange scharf? [Stunden, Enter=24]: "; read -r v
-         [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 ]] || v=24
+         v=24
          if [[ -n "$_app" ]]; then
            python3 "$fi" app-zugang "$_app" || continue
            echo "⚠️  Wer in diesem Netz zuerst koppelt, kann über den Bot Befehle auf diesem Rechner ausführen."
@@ -9990,7 +9989,8 @@ choose_bot_menu() {
            sleep 2
            if ! tmux has-session -t "=clau-koppeln" 2>/dev/null; then cat "$_log" 2>/dev/null || true; continue; fi
            echo "🔓 Scharf für $v Std. im Hintergrund."
-           [[ -z "$_app" ]] || echo "   App: Adresse $_app eintragen → „Koppeln“."
+           if [[ "$_app" == 0.0.0.0 ]]; then echo "   App: eine der Adressen oben eintragen → „Koppeln“."
+           elif [[ -n "$_app" ]]; then echo "   App: Adresse $_app eintragen → „Koppeln“."; fi
            echo "   Telegram (falls eingerichtet): den Bot-Link (t.me/…) weiterschicken; Eingetragene zählen nicht."
            echo "   Wer zuerst kommt, ist drin. Ergebnis: oben bei „Apps gekoppelt“ / „Erlaubt“. Nochmal 4) = abschalten."
          else
