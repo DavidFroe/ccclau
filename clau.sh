@@ -47,6 +47,24 @@ export PATH
 # shellcheck source=plattform.sh
 source "$CLAU_DIR/plattform.sh"
 if _is_windows; then _clau_windows_setup || exit 1; fi
+# Claude Code ist eine abschaltbare Zusatzfunktion (Plugin „claude“, claude_schalter.py).
+_claude_an() {
+  case "${CLAU_CLAUDE:-}" in 0) return 1 ;; 1) return 0 ;; esac
+  [[ -n "${_CLAUDE_WERT:-}" ]] || _CLAUDE_WERT="$(python3 "$CLAU_DIR/claude_schalter.py" wert 2>/dev/null || echo 0)"
+  [[ "$_CLAUDE_WERT" == 1* ]]
+}
+_claude_noetig() {   # $1 = was gerade Claude Code braucht
+  _claude_an && return 0
+  echo "${1:-Das} braucht Claude Code: das Plugin claude ist aus (einschalten: clau --plugin-add claude, dann clau --plugin-on claude)." >&2
+  return 1
+}
+# Einmal je Aufruf entscheiden, bevor irgendetwas Spuren anlegt. Beim ersten Einschalten (Bestandsrechner) die
+# Plugin-Dateien holen, wenn das ohne Rückfrage geht; der Schalter bleibt auch ohne sie an.
+_claude_an || true
+if [[ "${_CLAUDE_WERT:-}" == "1 neu" && -t 0 && "${CLAU_OFFLINE:-0}" != "1" ]]; then
+  GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes" timeout 60 python3 "$CLAU_DIR/plugins.py" add claude --yes </dev/null >/dev/null 2>&1 \
+    || echo "Hinweis: Claude Code bleibt eingeschaltet. Für die Kontingent-Anzeige: clau --plugin-add claude" >&2
+fi
 CLAU_DETACH=(setsid nohup)
 if _is_windows || ! command -v setsid >/dev/null 2>&1; then CLAU_DETACH=(nohup); fi
 # Anzeigename und Version des eingebauten Harness (intern bleibt er "nano"). Hier ändern, wenn der Name wechselt;
@@ -1820,6 +1838,7 @@ tg_mirror() {
 # clau --tg-bot : Dauer-Poller. Idealerweise in tmux oder als systemd-Service.
 tg_bot() {
   _tg_ready || { echo "Telegram nicht konfiguriert — erst 'clau --tg-setup'." >&2; exit 1; }
+  _claude_noetig "--tg-bot" || exit 1
   command -v claude >/dev/null 2>&1 || { echo "claude nicht gefunden." >&2; exit 1; }
   local allowed="${CLAU_TG_ALLOWED_USER:-}"
   echo "clau Telegram-Bot läuft (Gruppe ${CLAU_TG_GROUP_ID}). Strg-C zum Beenden."
@@ -2218,7 +2237,7 @@ _owl_minimal_tool_args() {
 #   claude : Teamleiter Opus, Subagenten Sonnet als Claude-Code-Agenten (Claude-Abo)
 # team_active = Team an UND Set lokal -- daran hängt der ganze owl-Pfad (Proxy-
 # Routing, Slot-Sperre, llm_status); die anderen Sets prüfen team_on + team_set.
-team_on() { [[ "${CLAU_TEAM:-0}" == "1" ]]; }
+team_on() { [[ "${CLAU_TEAM:-0}" == "1" ]] && _claude_an; }   # der Teamleiter ist Claude Code
 team_set() {
   case "${CLAU_TEAM_SET:-lokal}" in claude) echo "$CLAU_TEAM_SET" ;; *) echo "lokal" ;; esac
 }
@@ -2635,6 +2654,7 @@ PY
 
 # claude über owlAPI-Proxy starten (interaktiv)
 run_owl_via_claude() {
+  _claude_noetig "Diese Sitzung" || return 1
   local owl_id="$1"
   shift
   if [[ ! -f "$OWL_PROXY_SCRIPT" ]]; then
@@ -3359,6 +3379,7 @@ _run_owl_headless() {
 
 # claude headless über owlAPI-Proxy
 run_owl_headless_via_claude() {
+  _claude_noetig "Dieser Headless-Lauf" || return 1
   local owl_id="$1"
   local prompt="$2"
   if [[ ! -f "$OWL_PROXY_SCRIPT" ]]; then
@@ -4691,6 +4712,7 @@ Plugins (eigene Repos, siehe plugins/README.md):
   clau --plugin-setup <name>      Plugin einrichten (Ordner/Token/Modell; interaktiv oder --setze K=V)
   clau --plugin-on <name>         Plugin dauerhaft einschalten (global, übersteht Neustarts)
   clau --plugin-off <name>        Plugin dauerhaft ausschalten
+  clau --claude-status            JSON: Ist das Plugin claude an, wo liegt die Kontingent-Datei?
   clau --plugin-agent <name> [-m MODELL] [--harness claude]
                                   Fach-Agent: Sitzung im Plugin-Arbeitsordner, nur dieses Plugin als
                                   MCP-Server, agent.md als System-Prompt-Zusatz, Modell/Effort aus der Einrichtung
@@ -4911,13 +4933,18 @@ _effective_model_roh() {
 _ext_engine() { [[ "$(effective_backend)" == "opencode" || "$(effective_backend)" == "atomic" || "$(effective_backend)" == "pi" ]]; }
 
 effective_backend() {
+  local b
   if [[ -n "${CLI_BACKEND_OVERRIDE:-}" ]]; then
-    echo "$CLI_BACKEND_OVERRIDE"
+    b="$CLI_BACKEND_OVERRIDE"
   elif team_on; then
-    echo "claude"   # Team braucht Claude Code als Teamleiter
+    b="claude"   # Team braucht Claude Code als Teamleiter
   else
-    case "${CLAU_BACKEND:-claude}" in qwenplan) echo claude ;; *) echo "${CLAU_BACKEND:-claude}" ;; esac   # qwenplan gibt es nicht mehr
+    case "${CLAU_BACKEND:-claude}" in qwenplan) b=claude ;; *) b="${CLAU_BACKEND:-claude}" ;; esac   # qwenplan gibt es nicht mehr
   fi
+  if [[ "$b" == claude ]] && ! _claude_an; then
+    if _cpu_alt; then b=nano; else b=pi; fi
+  fi
+  echo "$b"
 }
 
 # Übersetzt den internen Claude-Modell-Kurznamen in die volle Modell-ID, die die
@@ -5308,15 +5335,16 @@ choose_user_interactive() {
 choose_backend_interactive() {
   echo
   echo "Harness wählen:"
-  echo "  1) claude              Claude Code   Standard  (nötig für Claude-Abo-Modelle und Team-Modus)  [Enter]"
+  local _std=1; _claude_an || _std=5
+  ! _claude_an || echo "  1) claude              Claude Code   Standard  (nötig für Claude-Abo-Modelle und Team-Modus)  [Enter]"
   echo "  2) ${CLAU_NANO_NAME}                (Python), nur für owl-Modelle"
   echo "  3) opencode            opencode.ai   alternatives Harness"
   echo "  4) atomic              bastani-inc/atomic (MIT) – Workflows/Prüfstufen, nur owl-Modelle, wird von GitHub geholt"
   echo "  5) pi                  earendil-works/pi (MIT) – minimaler Coding-Agent, nur owl-Modelle, wird von GitHub geholt"
-  printf "Auswahl [1-5, Enter=1]: "
+  printf "Auswahl [%s-5, Enter=%s]: " "$([[ $_std == 1 ]] && echo 1 || echo 2)" "$_std"
   read -r choice
-  case "${choice:-1}" in
-    1) CLAU_BACKEND="claude" ;;
+  case "${choice:-$_std}" in
+    1) _claude_noetig "Dieses Harness" || return; CLAU_BACKEND="claude" ;;
     2) CLAU_BACKEND="nano" ;;
     3)
       CLAU_BACKEND="opencode"
@@ -6169,10 +6197,10 @@ install_self() {
   # Abhängigkeiten automatisch mitinstallieren (idempotent, überspringt Vorhandenes)
   echo
   echo "Prüfe/Installiere Abhängigkeiten ..."
-  _ensure_claude_code || true
+  if _claude_an; then _ensure_claude_code || true; else _ensure_pi || true; fi
   _ensure_opencode || true
   [[ "${CLAU_ATOMIC_INSTALL:-0}" == "1" ]] && { _ensure_atomic || true; }
-  [[ "${CLAU_PI_INSTALL:-0}" == "1" ]] && { _ensure_pi || true; }
+  if _claude_an && [[ "${CLAU_PI_INSTALL:-0}" == "1" ]]; then _ensure_pi || true; fi
   _ensure_tmux || true
   _ensure_python_requests || true
   # Qode (Python) mitinstallieren, wo es der Standard-Harness ist (alte CPU) oder per CLAU_NANO_INSTALL=1;
@@ -6223,7 +6251,7 @@ install_self() {
 
   echo
   echo "Fertig. 'clau' ist einsatzbereit."
-  _have claude   || echo "  Hinweis: 'claude' evtl. erst nach Shell-Neustart im PATH."
+  ! _claude_an || _have claude || echo "  Hinweis: 'claude' evtl. erst nach Shell-Neustart im PATH."
   _have opencode || echo "  Hinweis: 'opencode' evtl. erst nach Shell-Neustart im PATH."
   _atomic_bin >/dev/null || echo "  Optional: 'atomic' (https://github.com/bastani-inc/atomic, MIT) als Harness: CLAU_ATOMIC_INSTALL=1 clau --install, oder 'clau --backend atomic' (holt es dann von GitHub)."
 }
@@ -6352,9 +6380,19 @@ _mit_plugin_mcp() {
 
 _exec_claude() {
   local rc=0 t0=$SECONDS
+  _claude_noetig "Diese Sitzung" || exit 1
   _pi_bei_bedarf
   _mit_plugin_mcp "$@"
   set -- "${CLAUDE_ARGS_MIT_PLUGINS[@]}"
+  # Statuszeile des Plugins (Kontingent-Anzeige): in ein vorhandenes --settings einmischen, sonst neu
+  local -a _a=("$@"); local _i _sj=""
+  for ((_i = 0; _i < ${#_a[@]}; _i++)); do
+    [[ "${_a[_i]}" == "--settings" ]] && break
+  done
+  _sj="$(python3 "$CLAU_DIR/claude_schalter.py" einstellungen "${_a[_i+1]:-}" 2>/dev/null || true)"
+  if [[ -n "$_sj" ]]; then
+    if (( _i < ${#_a[@]} )); then _a[_i+1]="$_sj"; set -- "${_a[@]}"; else set -- --settings "$_sj" "$@"; fi
+  fi
   _anthropic_key_env
   trap '_sudo_session_ende' EXIT INT TERM
   _sudo_session_start
@@ -6372,6 +6410,7 @@ _exec_claude() {
 
 claude_doctor() {
   _claude_exec_check || return 1
+  _claude_noetig "--doctor" || return 1
   _have claude || { echo "claude nicht gefunden." >&2; return 1; }
   echo "Claude Code $(claude --version 2>/dev/null) — $(command -v claude)"
   echo "Starte 'claude doctor' (Beenden mit Enter/Esc) ..."
@@ -6380,6 +6419,7 @@ claude_doctor() {
 }
 
 claude_update() {
+  _claude_noetig "Das Claude-Update" || return 1
   _have claude || { echo "claude nicht gefunden." >&2; return 1; }
   if [[ "${CLAU_OFFLINE:-0}" == "1" ]]; then
     echo "CLAU_OFFLINE=1 → kein Update aus dem Netz." >&2; return 1
@@ -6799,7 +6839,7 @@ run_import_md() {
 # oder komprimieren (auf genau dieser gewählten Datei, nicht "die neueste").
 # Läuft die Session $1 als Hintergrund-Session von Claude Code? Gibt "<Kurz-ID> <Status>" aus, sonst Rückgabe 1.
 _bg_session_info() {
-  command -v claude >/dev/null 2>&1 || return 1
+  _claude_an && command -v claude >/dev/null 2>&1 || return 1
   local json; json="$(timeout 15 claude agents --json </dev/null 2>/dev/null)" || return 1
   python3 -c '
 import json, sys
@@ -8076,9 +8116,9 @@ _spawn_cmd() {
       *) echo "--spawn: unbekannte Option: $1" >&2; return 1 ;;
     esac
   done
-  local rollen_prompt=""
+  local rollen_prompt="" _pj="" _ph="" harness=claude
   if [[ -n "$preset" ]]; then              # Preset: Modell/Effort/Werkzeuge/Sandbox als Vorgabe (ausdrücklich Gesetztes geht vor)
-    local _pj; _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
+    _pj="$(python3 "$CLAU_DIR/rollen.py" preset-json "$preset" 2>/dev/null)"
     [[ -n "$_pj" && "$_pj" != "{}" ]] || { echo "--spawn: kein Preset '$preset' (clau --rollen presets)" >&2; return 1; }
     local _pm _pe _pt _ps _pmem _pcpu _pzeit _pturns _pbt _pbu _psh _pshm
     { IFS= read -r _pm; IFS= read -r _pe; IFS= read -r _pt; IFS= read -r _ps; IFS= read -r _pmem; IFS= read -r _pcpu; IFS= read -r _pzeit; IFS= read -r _pturns; IFS= read -r _pbt; IFS= read -r _pbu; IFS= read -r _psh; IFS= read -r _pshm; } < <(python3 -c '
@@ -8101,6 +8141,14 @@ print(json.loads(sys.argv[1]).get("prompt") or "")' "$_pj")"
     [[ -n "$persona" ]] || persona="$(python3 -c '
 import json, sys
 print(json.loads(sys.argv[1]).get("persona") or "")' "$_pj" 2>/dev/null || true)"
+    _ph="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("harness") or "")' "$_pj" 2>/dev/null || true)"
+  fi
+  if ! _claude_an; then                    # ohne Plugin laufen Unteragenten mit pi; Claude-Presets bleiben zu
+    [[ "$_ph" != claude ]] || { _claude_noetig "--spawn: Preset '$preset'" || echo "Oder auf pi umstellen: clau --rollen preset $preset harness=pi modell=owl:…" >&2; return 1; }
+    [[ -z "$stufen_plan" ]] || { _claude_noetig "--spawn --stufen" || return 1; }
+    [[ "$sandbox" != "1" && "$shot" != "1" && -z "$budget_t$budget_u" ]] \
+      || { echo "--spawn: --sandbox, --screenshot und --budget-… gibt es nur mit dem Plugin claude (pi kann das nicht) – nicht gestartet." >&2; return 1; }
+    harness=pi
   fi
   if [[ -n "$stufen_plan" ]]; then        # Stufenarbeit: stufen.py übernimmt (eine frische Sitzung je Stufe, Standard sonst AUS)
     [[ -r "$stufen_plan" ]] || { echo "--spawn: Plan nicht lesbar: $stufen_plan" >&2; return 1; }
@@ -8182,13 +8230,15 @@ print("|".join([d.get("modell",""), d.get("effort",""), d.get("ordner",""), d.ge
     esac
     prompt="${_pt}${prompt}"
   fi
-  [[ "$sparsam" != "1" ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
+  [[ "$sparsam" != "1" || "$harness" == pi ]] || prompt+=$'\n\n'"$(python3 "$CLAU_DIR/sparsam_mcp.py" text 2>/dev/null)"
   # Fortschritt: Aufgabenliste (TodoWrite) + Selbstmeldung; wird von --spawn-list angezeigt
   local self; self="$(readlink -f "${BASH_SOURCE[0]}")"
   # Der Fortschrittsauftrag verlangt TodoWrite und Bash. Ist die Werkzeugliste eingeschränkt (--tools) oder läuft der Lauf in der Sandbox
   # (dort landet die Meldung im eigenen HOME, das Panel sähe sie nie), bekommt das Modell ihn nicht – sonst sucht es vergeblich nach
   # fehlenden Werkzeugen und hängt in einer Schleife.
-  if [[ "$sandbox" != "1" && ( -z "$tools" || ( ",$tools," == *,Bash,* && ",$tools," == *,TodoWrite,* ) ) ]]; then
+  if [[ "$harness" == pi ]]; then
+    :   # TodoWrite & Co. gibt es bei pi nicht
+  elif [[ "$sandbox" != "1" && ( -z "$tools" || ( ",$tools," == *,Bash,* && ",$tools," == *,TodoWrite,* ) ) ]]; then
     prompt+=$'\n\nFortschritt: Lege zuerst mit TodoWrite eine Aufgabenliste an und hake Punkte ab, sobald sie fertig sind. Melde nach jedem größeren Schritt per Bash: bash '"$(printf %q "$self")"' --fortschritt set <Prozent 0-100> "<kurzer Text>" (Prozent = deine ehrliche Schätzung der Gesamtaufgabe).'
   elif [[ -n "$tools" ]]; then
     prompt+=$'\n\nDeine Werkzeuge sind eingeschränkt auf: '"$tools"$'. Benutze nur diese und melde das Ergebnis als Antwort; versuche nicht, andere Werkzeuge zu finden oder dein eigenes Sitzungsprotokoll zu lesen.'
@@ -8223,6 +8273,22 @@ print("ok" if r.get("ok") else "; ".join(r.get("hinweise") or ["unbekannt"]))' "
       sed 's/^/  /' <<< "$_erlaubt" >&2
       return 1
     fi
+  fi
+  if [[ "$harness" == pi ]]; then
+    case "$model" in
+      haiku|sonnet|opus|fable|claude-*) _claude_noetig "--spawn: Modell '$model' (Claude-Abo)" || return 1 ;;
+    esac
+    local nur_lesen=0
+    if [[ -n "$tools" ]]; then
+      [[ ",$tools," != *,Bash,* && ",$tools," != *,Write,* && ",$tools," != *,Edit,* ]] \
+        || { echo "--spawn: eine Werkzeugauswahl mit Bash/Schreiben gibt es nur mit dem Plugin claude; bei pi nur nur-lesend (Read,Glob,Grep) oder alles." >&2; return 1; }
+      nur_lesen=1
+    fi
+    [[ -n "$model" ]] || model="${CLAU_MODEL:-owl:222}"
+    [[ "$model" == owl:* || "$model" == @* ]] || model="owl:$model"
+    local _leer='{}'
+    printf '%s' "$prompt" | python3 "$CLAU_DIR/clau_spawn_mcp.py" --pi-starten "$dir" "$name" "$model" "$nur_lesen" "${_pj:-$_leer}"
+    return $?
   fi
   [[ -z "$model" ]] || normalize_model_name "$model"
   local mdl="${CLI_MODEL_OVERRIDE:-}"
@@ -9335,6 +9401,7 @@ run_compact() {
 }
 
 build_headless_cmd() {
+  _claude_noetig "Dieser Headless-Lauf" || exit 1
   _anthropic_key_env
   local mdl
   mdl="$(effective_model)"
@@ -9660,7 +9727,7 @@ _daemon_status_line() {
 }
 _daemon_restart() {
   echo "Starte Daemon neu (Hintergrund-Sessions laufen weiter) ..."
-  if command -v claude >/dev/null 2>&1; then
+  if _claude_an && command -v claude >/dev/null 2>&1; then
     timeout 60 claude daemon stop --any --keep-workers </dev/null 2>&1 | sed 's/^/  /' || true
     timeout 30 claude agents --json </dev/null >/dev/null 2>&1 || true     # stößt den Neustart an
   fi
@@ -10137,7 +10204,7 @@ _erststart_endpunkte() {
   [[ "$qq_arg" == "$CLAU_QQ_PLATZHALTER" ]] && qq_arg=""
   [[ "$(python3 "$CLAU_DIR/endpunkte.py" status "$qq_arg" 2>/dev/null)" == "leer" ]] || return 0
   echo
-  if command -v claude >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/claude" ]]; then
+  if _claude_an && { command -v claude >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/claude" ]]; }; then
     printf "Claude Code wurde auf dem System erkannt. Darf es als Endpunkt (Anthropic) verwendet werden? [J/n]: "
     read -r a || return 0
     if [[ "${a:-j}" != [nN]* ]]; then
@@ -10198,7 +10265,7 @@ choose_settings_menu() {
     echo "$(t clau.menu.settings.team "$(team_on && echo "AN — $(team_set_label)" || echo aus)")"
     echo "$(t clau.menu.settings.update)"
     echo "$(t clau.menu.settings.tmux "$([[ "${CLAU_TMUX:-0}" == "1" ]] && echo an || echo aus)")"
-    echo "$(t clau.menu.settings.doctor "$(claude --version 2>/dev/null | cut -d' ' -f1)")"
+    ! _claude_an || echo "$(t clau.menu.settings.doctor "$(claude --version 2>/dev/null | cut -d' ' -f1)")"
     echo "$(t clau.menu.settings.update_claude)"
     echo "$(t clau.menu.settings.user "${QQ_USER}")"
     echo "$(t clau.menu.settings.gitea "$(_gitea_enabled && echo an || echo aus)")"
@@ -10489,6 +10556,7 @@ parse_args() {
           echo "--backend erwartet: claude|opencode|atomic|pi" >&2
           exit 1
         fi
+        [[ "$2" != claude ]] || _claude_noetig "--backend claude" || exit 1
         CLI_BACKEND_OVERRIDE="$2"
         shift 2
         ;;
@@ -10534,7 +10602,7 @@ parse_args() {
           exit 1
         fi
         case "$2" in
-          haiku|sonnet|opus|fable) CLAU_MODEL="$2"; CLAU_BACKEND="claude" ;;
+          haiku|sonnet|opus|fable) _claude_noetig "--set-model $2 (Claude-Abo)" || exit 1; CLAU_MODEL="$2"; CLAU_BACKEND="claude" ;;
           owl:*) CLAU_MODEL="$2"; CLAU_BACKEND="claude" ;;
           *) echo "--set-model: ungültiges Modell: $2" >&2; exit 1 ;;
         esac
@@ -10680,6 +10748,9 @@ for a in st.agenten():
         shift
         exec python3 "$PLUGINS_SCRIPT" add "$@"
         ;;
+      --claude-status)
+        exec python3 "$CLAU_DIR/claude_schalter.py" status
+        ;;
       --plugin-list)
         exec python3 "$PLUGINS_SCRIPT" repo-list
         ;;
@@ -10709,6 +10780,10 @@ for a in st.agenten():
         # clau --plugin-on|--plugin-off <name> → dauerhaft (global, reboot-fest) ein-/ausschalten
         local _pw="1" _pn="${2:-}"
         [[ "$1" == "--plugin-off" ]] && _pw="0"
+        if [[ "$_pn" == claude && "$_pw" == "0" ]]; then     # geht auch ohne installierte Plugin-Dateien
+          python3 "$PLUGINS_SCRIPT" setze-aktiv claude 0
+          echo "Plugin claude ausgeschaltet (dauerhaft)."; exit 0
+        fi
         if [[ -z "$_pn" ]] || ! python3 "$PLUGINS_SCRIPT" list | cut -f1 | grep -qxF -- "$_pn"; then
           echo "Unbekanntes Plugin: '${_pn}'. Vorhanden: $(python3 "$PLUGINS_SCRIPT" list | cut -f1 | tr '\n' ' ')" >&2
           exit 1
@@ -10716,6 +10791,7 @@ for a in st.agenten():
         _plugin_zustand_setzen "$_pn" "$_pw"
         if [[ "$_pw" == "1" ]]; then
           echo "Plugin $_pn eingeschaltet (dauerhaft)."
+          if [[ "$_pn" == claude ]]; then unset _CLAUDE_WERT; _ensure_claude_code || true; fi
           if _plugin_hat_einrichtung "$_pn" && _plugin_einrichtung_unvollstaendig "$_pn"; then
             if [[ -t 0 ]]; then python3 "$PLUGINS_SCRIPT" einrichten "$_pn"
             else echo "Hinweis: Einrichtung fehlt noch → clau --plugin-setup $_pn"; fi

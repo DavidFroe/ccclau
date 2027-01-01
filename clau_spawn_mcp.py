@@ -10,6 +10,8 @@ import subprocess
 import sys
 
 HIER = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HIER)
+import claude_schalter  # noqa: E402
 CLAU = os.path.join(HIER, "clau.sh")
 NUR_LESEN_TOOLS = "Read,Glob,Grep"
 STR = {"type": "string"}
@@ -103,6 +105,8 @@ def _faehig(n, p):
         wz = ("nur Lesen/Suchen (Read, Glob, Grep), kein Bash" if lesen
               else "alle Claude-Code-Werkzeuge samt der MCPs/Skills dieses Rechners")
         teile = ["claude", p["modell"], _ctx_text(p["modell"])] + (["Denktiefe " + p["effort"]] if p.get("effort") else [])
+    if p.get("harness") != "pi" and not claude_schalter.an():
+        return "%s = nicht verfügbar (braucht das Plugin claude)" % n
     return "%s = %s [%s · %s]" % (n, p.get("info") or p["modell"], " · ".join(t for t in teile if t), wz)
 
 
@@ -147,7 +151,7 @@ def _tools_bauen():
         ("preset_assistent", "Subagenten-Preset anlegen/ändern/löschen/auflisten, ohne JSON-Dateien zu bearbeiten. Prüft das Modell live "
          "(gibt es es, Status OK, Kontext, Einzel-Session) und antwortet mit JSON. aktion: anlegen|aendern|loeschen|liste.",
          {"aktion": {"type": "string", "enum": ["anlegen", "aendern", "loeschen", "liste"]}, "name": STR, "modell": STR,
-          "harness": {"type": "string", "enum": ["claude", "pi"]}, "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]},
+          "harness": {"type": "string", "enum": ["claude", "pi"] if claude_schalter.an() else ["pi"]}, "effort": {"type": "string", "enum": ["low", "medium", "high", "max"]},
           "tools": {"type": "string", "description": "Werkzeug-Whitelist, z. B. Read,Glob,Grep"},
           "sandbox": {"type": "boolean"}, "beschreibung": STR, "erzwingen": {"type": "boolean", "description": "auch ein nicht einsatzbereites Modell eintragen"}},
          ["aktion"]),
@@ -502,6 +506,23 @@ def _pi_starten(preset, p, a):
     return ("preset %s (pi, %s):\n%s" % (preset, p["modell"], out or "(keine Ausgabe)")), r.returncode != 0 or pruef_rc != 0
 
 
+def pi_starten_cli(argv):
+    """`clau --spawn` ohne Plugin claude: derselbe pi-Weg wie bei pi-Presets. Auftrag kommt über stdin.
+    argv: Ordner, Name, Modell, nur_lesen (0|1), Preset als JSON."""
+    ordner, name, modell, nur_lesen, preset_json = argv
+    os.environ.setdefault("CLAU_A2A_AKTIV", "1")
+    try:
+        preset = json.loads(preset_json)
+    except ValueError:
+        preset = {}
+    p = dict(preset, harness="pi", modell=modell)
+    p.pop("prompt", None)      # den Rollen-Prompt hat clau.sh schon vorangestellt
+    text, fehler = _pi_starten(preset.get("name") or "spawn", p, {"auftrag": sys.stdin.read(), "name": name, "ordner": ordner,
+                                                                  "nur_lesen": nur_lesen == "1"})
+    print(text, file=sys.stderr if fehler else sys.stdout)
+    return 1 if fehler else 0
+
+
 def run(name, a):
     if name == "starten":
         if PRESETS:
@@ -511,6 +532,8 @@ def run(name, a):
             p = PRESETS[n]
             if p.get("harness") == "pi":
                 return _pi_starten(n, p, a)
+            if not claude_schalter.an():
+                return "Preset %r %s. Oder das Preset auf harness pi umstellen." % (n, claude_schalter.SATZ), True
             # Preset-Vorgabe: Modell/Effort immer aus dem Preset, ausdrücklich gesetzte Werte fliegen raus
             a = dict(a, modell=p["modell"], effort=p.get("effort") or "")
             rolle = p.get("prompt")      # Rollen-Prompt des Presets gehört immer dazu
@@ -629,6 +652,9 @@ def reply(i, res=None, err=None):
     sys.stdout.write(json.dumps(m, ensure_ascii=False) + "\n")
     sys.stdout.flush()
 
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--pi-starten"]:
+    sys.exit(pi_starten_cli(sys.argv[2:]))
 
 for line in sys.stdin:
     try:

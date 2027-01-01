@@ -183,6 +183,7 @@ def _git_origin(ordner):
 # Kurznamen für bekannte Plugins: `clau --plugin-add kicad`. HTTPS als Grundadresse (geht ohne SSH-Schlüssel; Windows: Git
 # Credential Manager fragt bei privaten Repos selbst); wo ein SSH-Schlüssel für GitHub da ist, nimmt _git_run zuerst den.
 KATALOG = {
+    "claude": "https://github.com/DavidFroe/clay-plugin-claude.git",     # privat: ohne Zugriff läuft alles mit pi
     "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
     "propeller": "https://github.com/DavidFroe/propeller.git",
     "matlab": "https://github.com/DavidFroe/matlab_mcp.git",
@@ -1260,6 +1261,9 @@ def _agent_befehl(name, arg_modell, harness):
     if p is None:
         return None, None
     a = p.get("agent") or {}
+    import claude_schalter
+    if not claude_schalter.an():
+        return None, "Fehler: Der Fach-Agent %s." % claude_schalter.SATZ
     if (a.get("harness", "claude") != "claude") or (harness and harness != "claude"):
         return None, "Fehler: Harness nur 'claude' unterstützt (ist %r)." % (harness or a.get("harness", "claude"))
     conf = _conf_laden(name)

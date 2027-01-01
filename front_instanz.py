@@ -41,6 +41,7 @@ import sys
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 import app_koppeln  # eine App koppeln (wie WPS)
+import claude_schalter
 import plugins  # gemeinsame Plugin-Logik (aktive_plugins, finden)
 import rollen  # Modelle je Rolle (nanobot)
 from front_start import meta_lesen, meta_schreiben  # clau.json je Bot (nicht in config.json)
@@ -371,6 +372,8 @@ ABO_MODELLE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6",
 def _abo_oauth_token():
     """OAuth-Token des Claude-Abos aus ~/.claude/.credentials.json (von claude auth login).
     Leer, wenn nicht angemeldet. Token wird nie ausgegeben."""
+    if not claude_schalter.an():
+        return ""
     pfad = os.path.join(os.path.expanduser("~"), ".claude", ".credentials.json")
     try:
         with open(pfad, encoding="utf-8") as f:
@@ -476,8 +479,9 @@ def _modell_eintragen(cfg, home):
     elif art == "abo":
         tok = _abo_oauth_token()
         if not tok:
-            print("Hinweis: Claude-Abo nicht angemeldet (claude auth login) — Bot nutzt weiter %s."
-                  % preset.get("model", "?"), file=sys.stderr)
+            grund = ("nicht angemeldet (claude auth login)" if claude_schalter.an()
+                     else "braucht das Plugin claude (aus)")
+            print("Hinweis: Claude-Abo %s — Bot nutzt weiter %s." % (grund, preset.get("model", "?")), file=sys.stderr)
             return
         providers["anthropic"] = {
             "api_key": "abo-oauth",

@@ -1185,6 +1185,19 @@ Dies setzt `BASH_DEFAULT_TIMEOUT_MS` und `BASH_MAX_TIMEOUT_MS` für Claude Code 
 | `CLAU_TIMEOUT_DEFAULT` | `BASH_DEFAULT_TIMEOUT_MS` | `1800000` (30 Min) | Standard-Timeout für Bash-Befehle |
 | `CLAU_TIMEOUT_MAX` | `BASH_MAX_TIMEOUT_MS` | `7200000` (120 Min) | Maximales erlaubtes Timeout |
 
+## Claude Code ist eine Zusatzfunktion (Plugin `claude`)
+Nach einer frischen Installation läuft clau **ohne** Claude Code: nichts davon wird installiert, Sitzungen und Unteragenten laufen mit pi.
+
+    clau --plugin-add claude      # privates Repo; ohne Zugriff bleibt alles bei pi
+    clau --plugin-on claude       # installiert Claude Code, falls nötig
+    clau --plugin-off claude
+    clau --claude-status          # JSON: an, plugin_installiert, kontingent_datei
+
+Rechner, auf denen clau schon mit Claude Code lief, behalten es nach dem Update. Ohne das Plugin:
+- `--spawn` startet pi. `--sandbox`, `--screenshot`, `--budget-…`, `--stufen` und Werkzeuglisten mit Bash/Schreiben gehen nicht.
+- Presets mit `harness=claude`, Claude-Abo-Modelle, Plugin-Agenten, Plugin-Sitzungen, Team-Modus und `--tg-bot` sagen, was fehlt.
+  Umgebaut wird nichts; auf pi stellst du selbst um (`clau --rollen preset <name> harness=pi modell=owl:…`).
+
 ## Bot (nanobot) mit oder ohne Telegram
 `clau --bot` → 1) Einrichten: Mit Token von @BotFather antwortet der Bot in Telegram. **Enter statt Token** richtet ihn ohne Telegram ein.
 Dann ist er nur über den Websocket-Kanal auf `127.0.0.1` erreichbar (Port zeigt `clau --bot status`), also nur vom selben Rechner.

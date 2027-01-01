@@ -44,6 +44,8 @@ import sys
 
 ROLLEN = ("agent", "subagent", "nanobot")
 FELDER = ("modell", "harness", "effort")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import claude_schalter  # noqa: E402
 HARNESSE = ("claude", "nano", "opencode", "atomic", "pi")
 EFFORTS = ("low", "medium", "high", "max")
 # Was gilt, wenn nichts eingestellt ist (nur zur Anzeige – die Programme haben dieselben Standards)
@@ -379,6 +381,7 @@ def plugin_rollen_importieren(plugin):
     except Exception:
         abo, pi_std = False, ""
         direkt = lambda m: (m or "").strip().lower() in ("sonnet", "opus", "haiku", "fable")  # noqa: E731
+    mit_claude = claude_schalter.an()
     neu = []
     for r in p["rollen"]:
         name = "%s-%s" % (plugin, r["name"])
@@ -386,6 +389,9 @@ def plugin_rollen_importieren(plugin):
             continue
         harness = r.get("harness") or ""
         modell = r.get("modell") or ""
+        if not mit_claude and (harness == "claude" or (not harness and modell and direkt(modell))):
+            # braucht Claude Code: nicht auf pi umbauen, sondern als (vorerst nicht verfügbares) Claude-Preset anlegen
+            harness, modell = "claude", modell or "sonnet"
         if not harness:
             if modell and not direkt(modell):
                 harness = "pi"
@@ -520,6 +526,8 @@ def vorschlaege_uebernehmen():
     """Legt die fehlenden Vorschläge an; gibt die Namen der neu angelegten zurück."""
     neu = []
     for name, harness, modell, effort, info, prompt in VORSCHLAEGE:
+        if harness == "claude" and not claude_schalter.an():
+            continue
         modell = _modell_aufloesen(modell)
         if not modell:
             continue                       # Modell gibt es bei dir nicht → Vorschlag weglassen
@@ -549,6 +557,8 @@ def presets_zeigen():
         # nur_lesen nur bei pi (dort als --tools erzwungen, bei claude nicht durchsetzbar)
         effort = x.get("effort", "") if x["harness"] == "claude" else ""
         merkmale = []
+        if x["harness"] == "claude" and not claude_schalter.an():
+            merkmale.append("nicht verfügbar: Plugin claude ist aus")
         if x.get("prompt"):
             merkmale.append("Prompt")
         if x.get("nur_lesen") and x["harness"] == "pi":
@@ -577,7 +587,10 @@ def zeigen():
         teile = []
         for feld in ERLAUBT[rolle]:
             v = r.get(feld)
-            teile.append("%s=%s" % (feld, v if v else STANDARD[rolle][feld] + " (Standard)"))
+            std = STANDARD[rolle][feld]
+            if feld == "harness" and std == "claude" and not claude_schalter.an():
+                std = "pi"
+            teile.append("%s=%s" % (feld, v if v else std + " (Standard)"))
         zeilen.append("%-9s %-38s %s" % (rolle, BESCHREIBUNG[rolle], "  ".join(teile)))
     zeilen.append("Subagenten-Presets:")
     zeilen.append(presets_zeigen())
@@ -621,7 +634,7 @@ def assistent(aktion, a, erzwingen=False):
         out["fehler"] = "kein Preset %r (aktion=anlegen)" % name
         return out
     modell = _modell_norm(a.get("modell") or (alt or {}).get("modell"))
-    harness = a.get("harness") or (alt or {}).get("harness") or "claude"
+    harness = a.get("harness") or (alt or {}).get("harness") or ("claude" if claude_schalter.an() else "pi")
     if not modell:
         out["fehler"] = "modell fehlt"
         return out
@@ -694,11 +707,11 @@ def main(argv):
             print(p["name"])
         return 0
     if argv[0] == "preset-modelle":
-        # Erlaubte Arbeiter-Modelle (nur claude-Presets — pi läuft nicht über --spawn),
+        # Erlaubte Arbeiter-Modelle (claude-Presets; ohne Plugin claude die pi-Presets, dann läuft --spawn mit pi),
         # normalisiert auf owl:… bzw. Abo-Kurzname; Zeile je Modell, ohne Duplikate.
         seen = []
         for p in presets():
-            if p.get("harness") != "claude":
+            if p.get("harness") != ("claude" if claude_schalter.an() else "pi"):
                 continue
             m = p["modell"]
             if m not in ("haiku", "sonnet", "opus", "fable") and not m.startswith("owl:"):

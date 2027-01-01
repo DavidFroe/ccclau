@@ -346,6 +346,9 @@ def abo_angemeldet():
     """True/False laut 'claude auth status'; None, wenn nicht feststellbar."""
     import shutil
     import subprocess
+    import claude_schalter
+    if not claude_schalter.an():
+        return None
     exe = shutil.which("claude") or os.path.expanduser("~/.local/bin/claude")
     if not os.path.isfile(exe):
         return None

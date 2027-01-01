@@ -26,6 +26,8 @@ import uuid
 from datetime import datetime, timezone
 
 CLAU_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, CLAU_DIR)
+import claude_schalter  # noqa: E402
 SITZUNGEN_DIR = os.environ.get(
     "CLAU_SITZUNGEN_DIR",
     os.path.join(os.path.expanduser("~"), ".local", "share", "clau", "sitzungen"))
@@ -574,13 +576,17 @@ def plugin_einstellung(plugin, key):
         return ""
 
 
+def _claude_frei():
+    return bool(os.environ.get("CLAU_SITZUNGEN_CLAUDE")) or claude_schalter.an()   # Attrappe der Tests zählt
+
+
 def abo_claude_da():
     """Claude Code installiert und mit Abo angemeldet (claude auth status → loggedIn)? Ergebnis wird je Prozess gemerkt."""
     if "abo" in _ABO_MERKER:
         return _ABO_MERKER["abo"]
     ok = False
     exe = os.environ.get("CLAU_SITZUNGEN_CLAUDE") or "claude"
-    if shutil.which(exe):
+    if _claude_frei() and shutil.which(exe):
         try:
             r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
             try:
@@ -937,6 +943,8 @@ class Manager:
                     max_sitzungen(), aktiv[0] if aktiv else "?")
             if _plugin_eintrag(plugin) is None:
                 return None, "Unbekanntes Plugin '%s'." % plugin
+            if not _claude_frei():
+                return None, "Eine Plugin-Sitzung %s." % claude_schalter.SATZ
             sid = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
             d = {
                 "id": sid, "plugin": plugin, "titel": titel or plugin,
