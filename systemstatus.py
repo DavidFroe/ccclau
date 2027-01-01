@@ -367,6 +367,38 @@ def tabelle(merkmale):
     return "\n".join(zeilen)
 
 
+def gpu_abfragen():
+    """NVIDIA-GPUs live abfragen -> Liste von Feldlisten; [] wenn nicht messbar."""
+    if not shutil.which("nvidia-smi"):
+        return []
+    cmd = ["nvidia-smi",
+           "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+           "--format=csv,noheader,nounits"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=10)
+    except (subprocess.TimeoutExpired, OSError):
+        return []
+    if r.returncode != 0:
+        return []
+    zeilen = [[f.strip() for f in z.split(",")] for z in r.stdout.splitlines()]
+    return [z for z in zeilen if len(z) == 6]
+
+
+def gpu_tabelle(gpus):
+    zeilen = ["GPU  Name                         Last     Speicher (MiB)  Temp"]
+    for index, name, last, belegt, gesamt, temp in gpus:
+        zeilen.append("%-4s %-28s %-8s %-15s %s" % (
+            index, name, last + " %", belegt + " / " + gesamt, temp + " °C"))
+    return "\n".join(zeilen)
+
+
+def _gpu_ausgeben():
+    gpus = gpu_abfragen()
+    if gpus:
+        print()
+        print(gpu_tabelle(gpus))
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -378,6 +410,7 @@ def main(argv=None):
         m = messen()
         pfad = schreiben(m)
         print(tabelle(m))
+        _gpu_ausgeben()
         print("geschrieben: %s" % pfad)
         return 0
 
@@ -387,6 +420,7 @@ def main(argv=None):
             print("Keine Statusdatei (%s) — zuerst: pruefen" % status_pfad(), file=sys.stderr)
             return 1
         print(tabelle(m))
+        _gpu_ausgeben()
         return 0
 
     if cmd in ("erfuellt", "fehlt"):
