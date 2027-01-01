@@ -4626,7 +4626,6 @@ Nicht-interaktiv (auch von der GUI genutzt):
   clau --tools-api [--port N]     Werkzeug-Server (OpenAPI) für Open WebUI: Agenten starten/ansehen/ansprechen/beenden
                                   (nur 127.0.0.1, Bearer-Token in ~/.config/clau/tools-api.token)
   clau --pi-install               nur pi holen (für pi-Subagenten / --backend pi), GitHub-Release, SHA256 geprüft
-  clau --projekte [befehl …]      Projekte, Aufgaben, Kalender und Superprompt im privaten Daten-Repo (--hilfe, docs/PROJEKTE.md)
   clau --rollen [setze ROLLE feld=wert …]   Modelle je Rolle: agent (modell/harness/effort), subagent (modell/effort),
                                   nanobot (modell) – Standard für diesen Rechner, ausdrücklich Gesetztes geht vor
   clau --rollen presets | preset NAME harness=pi|claude modell=… [effort=…] | preset-weg NAME
@@ -9715,7 +9714,6 @@ interactive_start() {
   echo "$(t clau.menu.main.more_sessions "$nhere")"
   echo
   echo "$(t clau.menu.main.new_session)"
-  echo "$(t clau.menu.main.projects)"
   echo "$(t clau.menu.main.switch_model)"
   echo "$(t clau.menu.main.switch_user "$QQ_USER")"
   echo "$(t clau.menu.main.tools_menu)"
@@ -9742,7 +9740,6 @@ interactive_start() {
     m|M) _menu_run choose_sessions_browser; interactive_start ;;
     s|S) _subagenten_menu; interactive_start ;;
     g|G) _plugins_menu; interactive_start ;;
-    a|A) python3 "$CLAU_DIR/projekte/__main__.py" menue || true; interactive_start ;;
     w|W) choose_model_interactive; interactive_start ;;
     u|U) choose_user_interactive; interactive_start ;;
     x|X) choose_tools_menu; interactive_start ;;
@@ -10564,10 +10561,6 @@ parse_args() {
       --rollen)
         shift
         exec python3 "$CLAU_DIR/rollen.py" "$@"
-        ;;
-      --projekte)
-        shift
-        exec python3 "$CLAU_DIR/projekte/__main__.py" "$@"
         ;;
       --pi-install)
         # nur pi holen (GitHub-Release, SHA256 geprüft) – für pi-Subagenten, ohne clau neu zu installieren

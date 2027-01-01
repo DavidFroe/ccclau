@@ -1249,25 +1249,10 @@ nicht für `owl:*`.
 echte TUI-Geschehen). Der Bot-Modus unten arbeitet auftragsweise (saubere
 Frage/Antwort-Paare, kein tmux nötig). Beides lässt sich parallel nutzen.
 
-### Projekte, Aufgaben und Kalender (`clau --projekte`)
+### Planen mit Gedächtnis (Plugin `superprompt`)
 
-Kalender, Aufgaben, Wünsche und Projekte liegen als Markdown in einem **privaten** GitHub-Repo. ccclau baut daraus je
-Projekt einen Prompt für ein großes Planungsmodell: Superprompt, Vorgaben, Prozesse, Anhänge, verfügbare Modelle und der
-heutige Stand. Der Handy-Bot kann dasselbe, aber nur für Admins.
-
-Zum Ansehen und Ändern gibt es ein Menü: im Hauptmenü Taste `a`. Dort öffnet eine Nummer das Projekt; Superprompt, Prozesse,
-Lage und Vorgaben gehen im Editor auf, `7` zeigt den fertigen Master-Prompt. Dasselbe auf der Kommandozeile:
-
-```bash
-clau --projekte einrichten git@github.com:<konto>/<privates-repo>.git
-clau --projekte                                   # was steht an
-clau --projekte menue                             # das Menü direkt
-clau --projekte aufgabe_neu "Unterlagen abschicken" --prio 1 --frist 2026-12-22
-clau --projekte projekt_neu beispiel "Beispielprojekt"
-clau --projekte prompt beispiel --frage "Was zuerst?" > prompt.md
-```
-
-In ein öffentliches Repo schreibt ccclau nichts. Alle Befehle: `clau --projekte --hilfe`, Aufbau: `docs/PROJEKTE.md`.
+Ziele, Aufgaben, Tagebuch und Planung liegen nicht mehr in ccclau, sondern im eigenen Plugin:
+`clau --plugin-add git@github.com:DavidFroe/superprompt.git` (privates Repo).
 
 ### Vom Handy entwickeln (`clau --tg-bot`)
 
