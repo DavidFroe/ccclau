@@ -83,6 +83,27 @@ class Aktualisieren(Basis):
         self.assertIn("## Meine Fähigkeiten", s)
         self.assertIn(FAEH_ENDE, s)
 
+    def test_spawn_mcp_eintrag_nur_admin(self):
+        self.anlegen()
+        c = self.config("bot")
+        e = c["tools"]["mcp_servers"]["clau-spawn"]
+        self.assertTrue(e["args"][0].endswith("clau_spawn_mcp.py"))
+        self.assertEqual(e["tool_timeout"], 600)
+        self.assertEqual(e["env"]["CLAU_SPAWN_PRESETS_LIVE"], "1")
+        self.assertTrue(e["env"]["CLAU_SPAWN_DIR"].endswith("workspace"))
+        self.assertFalse([k for k in e["env"] if k.startswith("CLAU_A2A") or k.startswith("TMUX")])
+        # von Hand angelegter Eintrag „spawn“ wird beim Aktualisieren ersetzt
+        c["tools"]["mcp_servers"]["spawn"] = {"type": "stdio", "command": "python3", "args": ["x.py"]}
+        with open(self.config_pfad("bot"), "w", encoding="utf-8") as f:
+            json.dump(c, f)
+        self.assertEqual(self.fi("aktualisieren", "bot").returncode, 0)
+        m = self.config("bot")["tools"]["mcp_servers"]
+        self.assertIn("clau-spawn", m)
+        self.assertNotIn("spawn", m)
+        sys.path.insert(0, REPO)
+        import front_start
+        self.assertTrue(front_start.nur_admin("mcp_clau-spawn_starten"))
+
     def test_inaktiv_kein_eintrag_kein_text(self):
         self.anlegen()  # CLAU_BRAIN nicht gesetzt → Standard 0
         c = self.config("bot")

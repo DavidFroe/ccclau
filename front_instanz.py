@@ -517,6 +517,29 @@ def _modell_eintragen(cfg, home):
     cfg.setdefault("modelPresets", {})["qq"] = preset
 
 
+def _spawn_eintrag(home):
+    """MCP „clau-spawn“ für den Bot (Subagenten starten) – Umgebung wie _spawn_server_json in clau.sh, ohne A2A.
+    Nur für Admins (front_start.ADMIN_PRAEFIXE). None, wenn das Skript fehlt."""
+    skript = os.path.join(REPO, "clau_spawn_mcp.py")
+    if not os.path.isfile(skript):
+        return None
+    env = {"CLAU_SPAWN_DIR": os.path.join(home, "workspace"), "PATH": os.environ.get("PATH", ""),
+           "CLAU_PI_HOME": os.environ.get("CLAU_PI_HOME", "")}
+    presets = {}
+    try:
+        r = subprocess.run([sys.executable, os.path.join(REPO, "rollen.py"), "presets-json"], capture_output=True, text=True, timeout=20)
+        presets = json.loads(r.stdout or "{}")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    if presets:
+        env["CLAU_SPAWN_PRESETS_JSON"] = json.dumps(presets, ensure_ascii=False)
+    env["CLAU_SPAWN_PRESETS_LIVE"] = "1"        # neu angelegte Presets gelten ohne Neustart des Bots
+    pi = shutil.which("pi")
+    if pi:
+        env["CLAU_PI_BIN"] = pi
+    return {"type": "stdio", "command": "python3", "args": [skript], "env": env, "tool_timeout": 600}
+
+
 def aktualisieren(name):
     """Aktive Plugins in die Instanz spiegeln: tools.mcp_servers + Fähigkeiten-Block in SOUL.md.
     Fremde mcp_servers-Einträge (ohne Präfix clau-) bleiben; Einträge deaktivierter Plugins
@@ -546,8 +569,13 @@ def aktualisieren(name):
     pm = os.path.join(REPO, "projekte_mcp.py")
     if os.path.isfile(pm):
         mcp["clau-projekte"] = {"type": "stdio", "command": "python3", "args": [pm]}
+    # Subagenten (clau --spawn) – nur Admins; ein von Hand angelegter Eintrag „spawn“ wird dadurch ersetzt
+    sp = _spawn_eintrag(home)
+    if sp:
+        mcp["clau-spawn"] = sp
+        mcp.pop("spawn", None)
     for key in [k for k in mcp if k.startswith("clau-")
-                and k[5:] not in aktive + ["sitzungen", "verwaltung", "projekte"]]:
+                and k[5:] not in aktive + ["sitzungen", "verwaltung", "projekte", "spawn"]]:
         del mcp[key]
     # Shell und Dateiwerkzeuge sind an – aber nur Admins dürfen schreiben/ausführen (front_start.werkzeug_rechte);
     # Nutzer dürfen lesen (ihr Rechner, alle Informationen sichtbar).
