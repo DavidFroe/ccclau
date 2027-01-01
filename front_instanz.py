@@ -376,8 +376,8 @@ def _modell_art(m):
 
 
 # Voller Modellname fürs Claude-Abo (wie claude_cli_model in clau.sh, ohne [1m]-Suffix)
-ABO_MODELLE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5",
-               "opus": "claude-opus-5-5", "fable": "claude-fable-5-1"}
+ABO_MODELLE = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6",
+               "opus": "claude-opus-5-6", "fable": "claude-fable-5-1"}
 
 
 def _abo_oauth_token():

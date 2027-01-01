@@ -450,10 +450,10 @@ effective_context_window() {
     echo "200000"
     return
   elif [[ "$model" == "sonnet" || "$model" == "claude-sonnet"* ]]; then
-    echo "1000000"   # Sonnet 5.5: 1M Kontext
+    echo "1000000"   # Sonnet 5.6: 1M Kontext
     return
   elif [[ "$model" == "opus" || "$model" == "claude-opus"* ]]; then
-    echo "1000000"   # Opus 5.5: 1M Kontext
+    echo "1000000"   # Opus 5.6: 1M Kontext
     return
   elif [[ "$model" == "fable" || "$model" == "claude-fable"* ]]; then
     echo "1000000"   # Fable 5: 1M Kontext
@@ -4565,7 +4565,7 @@ Verwendung (interaktiv):
                                   z.B. clau "zeige mir die größten Dateien im Home" · clau -m opus "…"
   clau --all-sessions             Alle Claude-Code-Sessions (alle Projekte) auflisten & fortsetzen
   clau --running-sessions         Nur die JETZT laufenden Sessions (andere Terminals/Hintergrund)
-  clau --model N                  Setzt das Standardmodell (1=haiku, 2=sonnet, 3=opus5.5, 4=fable)
+  clau --model N                  Setzt das Standardmodell (1=haiku, 2=sonnet, 3=opus5.6, 4=fable)
   clau --take ID                  Merkt sich eine feste Session-ID für dieses Verzeichnis
   clau --forget                   Entfernt die gemerkte Session-ID
   clau --setup-providers          Anbieter/API-Keys einrichten (OpenRouter, OpenAI, Gemini, Qwen, Alibaba, Anthropic)
@@ -4725,7 +4725,7 @@ Delegation / Overlord (Aufträge an andere Rechner):
                                   Gegenstelle auf dem Zielrechner (plugins/overlord/overlord.py agent)
 
 Model-Mappings:
-  Claude Code (agentisch):  1=haiku(4.5)  2=sonnet(5)  3=opus(5.5)  4=fable(5)
+  Claude Code (agentisch):  1=haiku(4.5)  2=sonnet(5.6)  3=opus(5.6)  4=fable(5)
   owlAPI (für --model N):   c=owl:141 (Sabi 27B, lokal)  9=owl:222 (Universal ab 96k, Standard)  0=owl:free
   owlAPI direkt:            -m owl:350  oder  -m 350   (interaktiv: Live-Liste der owlAPI)
 
@@ -4923,15 +4923,15 @@ effective_backend() {
 
 # Übersetzt den internen Claude-Modell-Kurznamen in die volle Modell-ID, die die
 # claude-CLI erwartet. Explizit gepinnt auf die aktuelle Generation (Stand 2026-09):
-#   haiku=Haiku 4.5, sonnet=Sonnet 5.5, opus=Opus 5.5, fable=Fable 5.
+#   haiku=Haiku 4.5, sonnet=Sonnet 5.6, opus=Opus 5.6, fable=Fable 5.
 # Bei neuer Generation hier einmalig aktualisieren.
 claude_cli_model() {
   # CLAU_CC_1M=1 (Standard): Sonnet/Opus mit 1M-Kontext ("[1m]"); 0 = 200k-Fenster.
   local sfx=""; [[ "${CLAU_CC_1M:-1}" == "1" ]] && sfx="[1m]"
   case "${1:-}" in
     haiku)  echo "claude-haiku-5-5" ;;
-    sonnet) echo "claude-sonnet-5-5${sfx}" ;;
-    opus)   echo "claude-opus-5-5${sfx}" ;;
+    sonnet) echo "claude-sonnet-5-6${sfx}" ;;
+    opus)   echo "claude-opus-5-6${sfx}" ;;
     fable)  echo "claude-fable-5-1" ;;
     *) echo "$1" ;;
   esac
@@ -5120,7 +5120,7 @@ choose_model_interactive() {
     echo
     echo "Modell wählen:"
     echo "  --- Claude Code mit Claude-Abo ---"
-    _print_cols 38 "1) haiku   Haiku 5.5" "2) sonnet  Sonnet 5.5 1M" "3) opus    Opus 5.5 1M" "4) fable   Fable 5.1"
+    _print_cols 38 "1) haiku   Haiku 5.5" "2) sonnet  Sonnet 5.6 1M" "3) opus    Opus 5.6 1M" "4) fable   Fable 5.1"
     if [[ "${#prov[@]}" -gt 0 ]]; then
       echo "  --- Eigene Anbieter (API-Key/Abo) · Schnellstart-Liste · a) Modelle hinzufügen   d5) Nr. entfernen (d5,6) ---"
       local prev_anbieter="" aid2="" nr2=0 pidx=0
@@ -9473,8 +9473,8 @@ run_new_project_interactive() {
         echo
         echo "Bitte Modell wählen:"
         echo "  1) haiku   Haiku 4.5   schnell, günstig"
-        echo "  2) sonnet  Sonnet 5.5   Standard"
-        echo "  3) opus    Opus 5.5    stärker, teurer"
+        echo "  2) sonnet  Sonnet 5.6   Standard"
+        echo "  3) opus    Opus 5.6    stärker, teurer"
         echo "  4) fable   Fable 5     stärkstes Modell"
         printf "Auswahl [1-4, Enter=2]: "
         read -r choice
@@ -9510,7 +9510,7 @@ choose_tg_brain() {
   echo "  aktuell: ${CLAU_TG_BRAIN_MODEL}  (${CLAU_TG_BRAIN:-1} = 1:an / 0:aus)"
   echo "  1) 222               lokal, Universal: nimmt das gerade geladene Modell   [Standard]"
   echo "  2) owl:free          Router, gratis"
-  echo "  3) claude-opus-5-5   stark, aber teuer fürs Plaudern"
+  echo "  3) claude-opus-5-6   stark, aber teuer fürs Plaudern"
   echo "  4) eigene Modell-ID eingeben"
   echo "  5) Concierge AUS (jede Nachricht geht direkt an Claude)"
   echo "  6) Zurück"
@@ -9519,7 +9519,7 @@ choose_tg_brain() {
   case "${b:-6}" in
     1) _tg_conf_set CLAU_TG_BRAIN_MODEL "222"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ 222 (Universal)" ;;
     2) _tg_conf_set CLAU_TG_BRAIN_MODEL "free";           _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ free (Router)" ;;
-    3) _tg_conf_set CLAU_TG_BRAIN_MODEL "claude-opus-5-5"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ claude-opus-5-5" ;;
+    3) _tg_conf_set CLAU_TG_BRAIN_MODEL "claude-opus-5-6"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ claude-opus-5-6" ;;
     4) printf "Modell-ID (wie auf QuiteQue): "; read -r mid
        [[ -n "$mid" ]] && { _tg_conf_set CLAU_TG_BRAIN_MODEL "$mid"; _tg_conf_set CLAU_TG_BRAIN "1"; echo "✅ $mid"; } ;;
     5) _tg_conf_set CLAU_TG_BRAIN "0"; echo "Concierge AUS." ;;

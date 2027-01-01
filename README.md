@@ -26,7 +26,7 @@ Windows ist noch nicht auf einem echten Rechner erprobt; Einzelheiten und Einsch
 - **Modell pro Projektordner** in `.clau.conf` speichern
 - **Session-Auswahl** beim Start (Resume-Picker, neue Session, feste Session-ID)
 - **Zwei Backends**:
-  - **Claude Code** (agentisch) — `haiku` (5.5), `sonnet` (5.5), `opus` (5.5), `fable` (5.1)
+  - **Claude Code** (agentisch) — `haiku` (5.5), `sonnet` (5.6), `opus` (5.6), `fable` (5.1)
   - **QuiteQue** (lokale/cloud-Modelle) — `owl:<ID>` (z.B. `owl:120` = PropellerA)
 - **Eigene Anbieter** ohne QuiteQue, über API-Key (siehe „Anbieter und API-Keys“)
 - **Standard**: Modell laut Anbieter-Einrichtung (Vorschlag `sonnet`), ohne Einrichtung `owl:222` (QuiteQue); Autonomie-Level `0` (vollautomatisch/durchlaufen)
@@ -222,7 +222,7 @@ clau --list                   # Resume-Picker
 clau --resume ID              # Bestimmte Session fortsetzen (ohne ID = Picker)
 clau --compact                # Session extern komprimieren (QuiteQue) + fortsetzen
 clau -m fable                 # Mit Claude Fable 5.1 starten
-clau -m opus                  # Mit Claude Opus 5.5 starten
+clau -m opus                  # Mit Claude Opus 5.6 starten
 clau -m owl:120               # Mit eigenem Modell (QuiteQue) starten
 clau --headless -p "Prompt"   # Headless-Modus (neue Sitzung)
 clau --headless --weiter -p "Folgeaufgabe"   # letzte Sitzung im Ordner fortsetzen
@@ -292,7 +292,7 @@ gemerkt: beim nächsten Mal reicht Enter, `-` startet ohne. Eine laufende tmux-S
 
 | Taste | Harness | Modell |
 |-------|--------|--------|
-| 1-4 | Claude Code + Claude-Abo | haiku (4.5) / sonnet (5.5) / opus (5.5) / fable (5) |
+| 1-4 | Claude Code + Claude-Abo | haiku (4.5) / sonnet (5.6) / opus (5.6) / fable (5) |
 | 9 (Standard, Enter) | gewählte Harness + owlAPI | Universal `owl:222` (ab 96k, lädt nie um) |
 | 5 | Harness + owlAPI | Turbo 27B `owl:122` (97k) |
 | 6 | Harness + owlAPI | Qwen4 35B-A3B `owl:129`, 3 Sessions à 97k (Standard für Subagenten) |
