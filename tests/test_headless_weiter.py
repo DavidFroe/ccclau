@@ -33,7 +33,7 @@ class HeadlessWeiter(unittest.TestCase):
             with open(os.path.join(b, name), "w") as f:
                 f.write(text)
             os.chmod(os.path.join(b, name), 0o755)
-        self.env = {"HOME": self.home, "PATH": b + ":" + os.environ["PATH"], "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+        self.env = {"CLAU_CLAUDE": "1", "HOME": self.home, "PATH": b + ":" + os.environ["PATH"], "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
                     "XDG_CACHE_HOME": self.t + "/cache", "XDG_DATA_HOME": self.t + "/data",
                     "XDG_CONFIG_HOME": self.t + "/cfg", "CLAU_TMP_BASE": self.t + "/tmp",
                     "CLAU_OFFLINE": "1", "CLAU_SKIP_SETUP": "1"}

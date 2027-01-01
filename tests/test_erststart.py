@@ -20,7 +20,7 @@ class Basis(unittest.TestCase):
         self.bin = os.path.join(self.t, "bin")
         os.makedirs(self.bin)
         self.prov = os.path.join(self.t, "providers.json")
-        self.env = dict(os.environ, HOME=self.t, XDG_CONFIG_HOME=os.path.join(self.t, "config"),
+        self.env = dict(os.environ, CLAU_CLAUDE="1", HOME=self.t, XDG_CONFIG_HOME=os.path.join(self.t, "config"),
                         XDG_CACHE_HOME=os.path.join(self.t, "cache"), CLAU_PROVIDERS_FILE=self.prov)
         for k in ("OWL_BASE_URL", "CLAU_SKIP_SETUP"):
             self.env.pop(k, None)
