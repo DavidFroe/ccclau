@@ -908,7 +908,7 @@ def status():
     """Kurzstatus für das Menü (Token wird nie ausgegeben)."""
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
-        print("   noch nicht eingerichtet — 1) wählen, nur der Token von @BotFather nötig")
+        print("   noch nicht eingerichtet — 1) wählen (Telegram ist freiwillig)")
         return
     cfg = lese_config(name)
     tg = cfg.get("channels", {}).get("telegram", {})
@@ -928,9 +928,14 @@ def status():
     except OSError:
         pass
     modell = cfg.get("modelPresets", {}).get("qq", {}).get("model", "?")
-    print("   %s · Token %s · %s · Persona %s · Modell %s" % (
-        "Bot @" + bn if bn else "Bot", "✓" if tg.get("token") else "fehlt",
+    print("   %s · Telegram %s · %s · Persona %s · Modell %s" % (
+        "Bot @" + bn if bn else "Bot", "✓" if tg.get("token") else "aus",
         "läuft ●" if laeuft else "gestoppt ○", persona or "?", modell))
+    ws = cfg.get("channels", {}).get("websocket", {})
+    if ws.get("enabled"):
+        print("   Websocket: 127.0.0.1:%s" % ws.get("port"))
+    if not tg.get("token"):
+        return
     print("   Erlaubt: " + ids)
     gr = meta.get("gruppen") or {}
     print("   Gruppen: %s%s" % ("antwortet auf alles" if tg.get("groupPolicy") == "open" else "nur bei @Erwähnung",
@@ -1060,6 +1065,8 @@ def koppeln(minuten=24 * 60):
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
         fehler("noch kein Bot eingerichtet")
+    if not lese_config(name).get("channels", {}).get("telegram", {}).get("token"):
+        fehler("Telegram ist nicht eingerichtet — erst 1) mit Token")
     t0 = time.time()
     bis = t0 + 60 * max(1, int(minuten))
     meta = meta_lesen(instanz_ordner(name))
@@ -1129,7 +1136,7 @@ def _frage(text, standard=None):
 
 
 def einrichten():
-    """Geführte Einrichtung eines Telegram-Bots."""
+    """Geführte Einrichtung des Bots; Telegram ist freiwillig (ohne Token: nur Websocket auf 127.0.0.1)."""
     if not qq_adresse():
         fehler("keine QuiteQue-Adresse (OWL_BASE_URL) — erst clau einrichten")
     installieren()
@@ -1143,13 +1150,12 @@ def einrichten():
         if w.startswith(("j", "y")):
             tok = h_tok
     if not tok:
-        tok = getpass.getpass("Bot-Token von @BotFather einfügen (wird nicht angezeigt): ").strip()
-    if not tok:
-        fehler("kein Token — nichts geändert")
-    botname = _telegram_botname(tok)
-    if not botname:
-        fehler("Telegram kennt diesen Token nicht (oder keine Verbindung) — Token bei @BotFather prüfen")
-    print("✅ Token OK — Bot @%s" % botname)
+        tok = getpass.getpass("Telegram-Token von @BotFather (wird nicht angezeigt; Enter = ohne Telegram): ").strip()
+    if tok:
+        botname = _telegram_botname(tok)
+        if not botname:
+            fehler("Telegram kennt diesen Token nicht (oder keine Verbindung) — Token bei @BotFather prüfen")
+        print("✅ Token OK — Bot @%s" % botname)
     if not os.path.exists(instanz_config(name)):
         ps = personas()
         print("Persona = Art, wie der Bot spricht: " + ", ".join(ps))
@@ -1157,14 +1163,20 @@ def einrichten():
         if persona not in ps:
             fehler("unbekannte Persona")
         anlegen(persona, name)
-    token(name, tok=tok)
+    if tok:
+        token(name, tok=tok)
+    telegram = bool(lese_config(name).get("channels", {}).get("telegram", {}).get("token"))
+    if not telegram:
+        ws = lese_config(name).get("channels", {}).get("websocket", {}).get("port")
+        print("✅ Bot ohne Telegram eingerichtet. Zugang: Websocket auf 127.0.0.1:%s (nur dieser Rechner)." % ws)
     if _frage("Jetzt starten? (j/n)", "j").lower().startswith("j"):
         laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
                                 capture_output=True).returncode == 0
         if laeuft:
             stoppen(name)
         starten(name)
-        print("Schreib dem Bot jetzt in Telegram. Log: tmux attach -t %s (raus: Strg+b d)" % tmux_sitzung(name))
+        print("%sLog: tmux attach -t %s (raus: Strg+b d)"
+              % ("Schreib dem Bot jetzt in Telegram. " if telegram else "", tmux_sitzung(name)))
     print("Später: clau --bot (Menü) · clau --bot starten | stoppen | status")
 
 

@@ -479,6 +479,26 @@ class Hinweise(unittest.TestCase):
         self.assertEqual(fs.werkzeug_text("read_session"), "read session")
 
 
+class OhneTelegram(Basis):
+    def test_einrichten_ohne_token(self):
+        """Enter statt Token: Bot wird angelegt, Telegram bleibt aus, Websocket auf localhost; Koppeln geht dann nicht."""
+        bin_ = os.path.join(self.t, ".local", "share", "clau", "front", "venv", "bin")
+        os.makedirs(bin_)
+        with open(os.path.join(bin_, "nanobot"), "w") as f:     # gilt als installiert
+            f.write("#!/bin/sh\n")
+        os.chmod(os.path.join(bin_, "nanobot"), 0o755)
+        r = self.fi("einrichten", stdin="\narchivar\nn\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ohne Telegram", r.stdout)
+        c = self.config("bot")
+        self.assertFalse(c["channels"]["telegram"]["enabled"])
+        self.assertEqual((c["channels"]["websocket"]["enabled"], c["channels"]["websocket"]["host"]), (True, "127.0.0.1"))
+        st = self.fi("status").stdout
+        self.assertIn("Telegram aus", st)
+        self.assertIn("Websocket: 127.0.0.1:", st)
+        self.assertNotEqual(self.fi("koppeln", "--minuten", "1").returncode, 0)
+
+
 class Token(Basis):
     """token: schreibt den Token nur in config.json (600), liste zeigt ihn nicht."""
 

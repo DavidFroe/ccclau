@@ -1181,6 +1181,11 @@ Dies setzt `BASH_DEFAULT_TIMEOUT_MS` und `BASH_MAX_TIMEOUT_MS` für Claude Code 
 | `CLAU_TIMEOUT_DEFAULT` | `BASH_DEFAULT_TIMEOUT_MS` | `1800000` (30 Min) | Standard-Timeout für Bash-Befehle |
 | `CLAU_TIMEOUT_MAX` | `BASH_MAX_TIMEOUT_MS` | `7200000` (120 Min) | Maximales erlaubtes Timeout |
 
+## Bot (nanobot) mit oder ohne Telegram
+`clau --bot` → 1) Einrichten: Mit Token von @BotFather antwortet der Bot in Telegram. **Enter statt Token** richtet ihn ohne Telegram ein.
+Dann ist er nur über den Websocket-Kanal auf `127.0.0.1` erreichbar (Port zeigt `clau --bot status`), also nur vom selben Rechner.
+Wer dort ankommt, gilt als Admin: den Port nicht ungeschützt nach außen weiterleiten.
+
 ## Telegram-Benachrichtigung (Handy)
 
 clau kann per Telegram-Bot aufs Handy melden, wenn eine Session eine Rückfrage hat,

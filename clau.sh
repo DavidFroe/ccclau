@@ -9935,9 +9935,9 @@ choose_bot_menu() {
   local fi="$CLAU_DIR/front_instanz.py" c n
   while true; do
     echo
-    echo "Frontend (Telegram-Bot nanobot, einer pro clau — antwortet nur erlaubten Telegram-Nutzern)"
+    echo "Frontend (Bot nanobot, einer pro clau — Telegram ist freiwillig, dort nur für erlaubte Nutzer)"
     python3 "$fi" status 2>/dev/null
-    echo "  1) Einrichten / Token ändern   (nur der Token von @BotFather nötig)"
+    echo "  1) Einrichten / Token ändern   (Telegram: Token von @BotFather; Enter = ohne Telegram)"
     echo "  2) Starten / Stoppen"
     echo "  3) Erlaubte Nutzer (User-IDs)   anzeigen / hinzufügen / entfernen"
     if _koppeln_scharf; then
