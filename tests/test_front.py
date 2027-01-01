@@ -340,6 +340,32 @@ class Versand(unittest.TestCase):
         for schlecht in (os.path.join(t, ".ssh", "id"), "/etc/passwd", os.path.join(t, "fehlt.png")):
             with self.assertRaises(ValueError):
                 fs._anhang_erlaubt(schlecht, ws)
+        # Der echte Arbeitsordner liegt versteckt: seine Dateien gehen trotzdem raus, alles daneben nicht.
+        bot = os.path.join(t, ".local", "share", "bot")
+        ws = os.path.join(bot, "workspace")
+        os.makedirs(os.path.join(ws, "ausgang"))
+        eigene = os.path.join(ws, "ausgang", "bild.png")
+        for p in (eigene, os.path.join(ws, ".env"), os.path.join(bot, "config.json")):
+            with open(p, "w") as f:
+                f.write("x")
+        os.symlink(os.path.join(t, ".ssh", "id"), os.path.join(ws, "abkuerzung"))
+        self.assertEqual(fs._anhang_erlaubt(eigene, ws), os.path.realpath(eigene))
+        for schlecht in (".env", "abkuerzung", os.path.join("..", "config.json")):
+            with self.assertRaises(ValueError):
+                fs._anhang_erlaubt(os.path.join(ws, schlecht), ws)
+
+
+class Kontextfenster(unittest.TestCase):
+    def test_kein_wert_vom_vorigen_modell(self):
+        sys.path.insert(0, REPO)
+        import front_instanz as fi
+        import modelle_live
+        with mock.patch.object(modelle_live, "pruefen", return_value={"modell": {"kontext": 99328}}):
+            self.assertEqual(fi._fenster("129", None), 99328)
+            self.assertEqual(fi._fenster("129", 1000000), 99328)
+        with mock.patch.object(modelle_live, "pruefen", return_value={"modell": None}):
+            self.assertEqual(fi._fenster("129", None), 94000)
+            self.assertEqual(fi._fenster("129", 32000), 32000)
 
 
 class Ziele(unittest.TestCase):

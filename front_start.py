@@ -183,19 +183,21 @@ def name_in_soul(home, name, bot_name):
 
 
 def _anhang_erlaubt(pfad, workspace):
-    """Datei für den Versand freigeben: liegt unter $HOME, kein Pfadteil beginnt mit '.', ≤ VERSAND_MAX.
+    """Datei für den Versand freigeben: liegt im Arbeitsordner des Bots oder unter $HOME, kein Pfadteil darunter
+    beginnt mit '.', ≤ VERSAND_MAX. Der Arbeitsordner liegt selbst unter ~/.local: für ihn zählt erst, was in ihm kommt.
     Liefert den Pfad einer Kopie im workspace/ausgang (nanobot erlaubt nur Dateien im Workspace)."""
     import shutil
     heim = os.path.realpath(os.path.expanduser("~"))
+    ws = os.path.realpath(workspace)
     r = os.path.realpath(os.path.expanduser(str(pfad)))
-    if not r.startswith(heim + os.sep) or not os.path.isfile(r):
+    eigene = r.startswith(ws + os.sep)
+    if not (eigene or r.startswith(heim + os.sep)) or not os.path.isfile(r):
         raise ValueError("Datei nicht gefunden oder außerhalb des Home-Ordners")
-    if any(t.startswith(".") for t in os.path.relpath(r, heim).split(os.sep)):
+    if any(t.startswith(".") for t in os.path.relpath(r, ws if eigene else heim).split(os.sep)):
         raise ValueError("Dateien aus versteckten Ordnern werden nicht verschickt")
     if os.path.getsize(r) > VERSAND_MAX:
         raise ValueError("Datei zu groß für Telegram (max. 45 MB)")
-    ws = os.path.realpath(workspace)
-    if r.startswith(ws + os.sep):
+    if eigene:
         return r
     aus = os.path.join(ws, "ausgang")
     os.makedirs(aus, exist_ok=True)

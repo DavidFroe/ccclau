@@ -441,6 +441,17 @@ def _bot_proxy_stoppen(home):
         meta_schreiben(home, meta)
 
 
+def _fenster(mid, bisher):
+    """Kontextfenster eines QuiteQue-Modells laut Modellliste. [bisher] (der Wert für dasselbe Modell) gilt, wenn die
+    Liste nichts sagt. Nie den Wert eines anderen Modells behalten: glaubt der Bot an ein zu großes Fenster, fasst er
+    nie zusammen und das Gespräch läuft irgendwann gegen die Wand."""
+    try:
+        import modelle_live
+        return int(modelle_live.pruefen(mid)["modell"]["kontext"]) or bisher or 94000
+    except Exception:
+        return bisher or 94000
+
+
 def _modell_eintragen(cfg, home):
     """Modell des Bots in modelPresets/providers eintragen — konform mit Sitzungen/Subagenten:
     QuiteQue-IDs direkt, Anbieter-Modelle (owl:qp-…) über einen lokalen owl-Proxy,
@@ -458,6 +469,8 @@ def _modell_eintragen(cfg, home):
     providers.pop("botproxy", None)
     providers.pop("anthropic", None)
     if art == "qq":
+        bisher = preset.get("context_window_tokens") if preset.get("model") == mid else None
+        preset["context_window_tokens"] = _fenster(mid, bisher)
         preset["model"] = mid
         preset["provider"] = "custom"
     elif art == "abo":
@@ -495,6 +508,7 @@ def _modell_eintragen(cfg, home):
         # owl-<ID>: der Proxy löst das auf das Zielmodell auf (resolve_model)
         preset["model"] = "owl-" + mid
         preset["provider"] = "botproxy"
+        preset["context_window_tokens"] = 94000
         try:
             import backends
             e = backends.load().get(mid) or {}
