@@ -1055,6 +1055,10 @@ Multimedia als MCP-Werkzeuge: `bild`, `video`, `ton`, `sprache_aus`, `sprache_ei
 `propeller-medien/` ab. Im Modellmenü (`m`) zeigt ein Hinweis, ob das Plugin fehlt, aus oder an ist (Ein/Aus im Menü `g`).
 Die Schnellstartliste enthält Qwen4 35B-A3B (`129`, 97K) und die 256K-Fassung (`142`).
 
+**Rechner-Plugin** (`clau --plugin-add rechner`, eigenes Repo `clau-plugin-admin`): Programme installieren und entfernen,
+Updates, Dienste, Neustart über eine Claude-Code-Sitzung je Rechner, unter Linux und Windows, auch per SSH. Standardmäßig
+aus. Die Sitzung arbeitet **mit allen Rechten des Benutzers** (auch `sudo`) und ohne Rückfragen durch Claude Code.
+
 ## Systemstatus (`clau --systemstatus`)
 
 `systemstatus.py` misst die Spezifikation dieses Rechners (CPU-Flags, RAM, Befehle,

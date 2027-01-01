@@ -186,6 +186,7 @@ KATALOG = {
     "kicad": "https://github.com/DavidFroe/clau-plugin-kicad.git",
     "propeller": "https://github.com/DavidFroe/propeller.git",
     "matlab": "https://github.com/DavidFroe/matlab_mcp.git",
+    "rechner": "https://github.com/DavidFroe/clau-plugin-admin.git",
     "excel": "https://github.com/haris-musa/excel-mcp-server.git",
 }
 

@@ -4680,7 +4680,7 @@ Headless-Optionen:
                                   Wird per-Verzeichnis in .clau.conf gespeichert.
 
 Plugins (eigene Repos, siehe plugins/README.md):
-  clau --plugin-add <url|Pfad|kicad|excel> [name] [--befehl "…"] [--yes]
+  clau --plugin-add <url|Pfad|kicad|rechner|excel> [name] [--befehl "…"] [--yes]
                                   Plugin-Repo klonen, Vertrag prüfen, installieren
                                   (Bestätigung j/N; ohne Terminal nur mit --yes).
                                   Fremde MCP-Server ohne plugin.json (z. B. excel): Startbefehl wird

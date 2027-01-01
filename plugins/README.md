@@ -105,6 +105,7 @@ Gegenstück in `plugins/` bleibt bis zur Umstellung erhalten (bei gleichem Namen
 | Plugin | Repo | Status |
 |---|---|---|
 | `kicad` | [clau-plugin-kicad](https://github.com/DavidFroe/clau-plugin-kicad) | auf GitHub; `clau --plugin-add kicad` |
+| `rechner` | [clau-plugin-admin](https://github.com/DavidFroe/clau-plugin-admin) | auf GitHub; `clau --plugin-add rechner`. Verwaltet Rechner mit vollen Rechten; ersetzt das eingebaute `admin` (nur lesen) nicht |
 
 ## Fremde MCP-Server aus GitHub (ohne plugin.json)
 Ein fremdes MCP-Server-Repo (z. B. `haris-musa/excel-mcp-server`) lässt sich ohne Umbau einbinden:
