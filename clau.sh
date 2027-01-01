@@ -9943,13 +9943,14 @@ choose_bot_menu() {
     if _koppeln_scharf; then
       echo "  4) 🔓 Freischalten ist SCHARF — abschalten"
     else
-      echo "  4) Freischalten scharf schalten (wie WPS): der nächste neue Nutzer, der dem Bot schreibt, ist drin"
+      echo "  4) Freischalten scharf schalten (wie WPS): die erste App oder der erste neue Telegram-Nutzer ist drin"
     fi
     echo "  5) Gruppen: nur bei @Erwähnung ↔ auf alle Nachrichten antworten"
     echo "  6) Token löschen"
     echo "  7) Modell des Bots             (aktuell: $(python3 "$CLAU_DIR/rollen.py" wert nanobot modell 2>/dev/null || true)${CLAU_FRONT_MODELL:+, Umgebung: $CLAU_FRONT_MODELL})"
+    echo "  8) App-Zugang sperren          (neuer Token, alle Apps neu koppeln)"
     echo "  0) Zurück"
-    printf "Auswahl [0-7]: "
+    printf "Auswahl [0-8]: "
     read -r c
     n="$(python3 "$fi" namen 2>/dev/null | head -1)"
     case "$c" in
@@ -9976,17 +9977,31 @@ choose_bot_menu() {
            continue
          fi
          tmux kill-session -t "=clau-koppeln" 2>/dev/null || true   # altes, fertiges Fenster aufräumen (set -e: ohne || true brach das Menü still ab)
+         local _app _log="$HOME/.local/share/clau/front/koppeln.log"
+         _app="$(python3 "$fi" app-adresse)" || continue
          printf "Wie lange scharf? [Stunden, Enter=24]: "; read -r v
          [[ "$v" =~ ^[0-9]+$ && "$v" -ge 1 ]] || v=24
+         if [[ -n "$_app" ]]; then
+           python3 "$fi" app-zugang "$_app" || continue
+           echo "⚠️  Wer in diesem Netz zuerst koppelt, kann über den Bot Befehle auf diesem Rechner ausführen."
+         fi
          if _have tmux; then
-           tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln --minuten $((v*60))"
-           echo "🔓 Scharf für $v Std. im Hintergrund. Schick jetzt den Bot-Link (t.me/…) weiter."
-           echo "   Du kannst normal weiter mit dem Bot chatten — eingetragene Nutzer zählen nicht."
-           echo "   Ergebnis: oben bei „Erlaubt“. Nochmal 4) = abschalten."
+           tmux new-session -d -s clau-koppeln "python3 '$fi' koppeln --minuten $((v*60))${_app:+ --adresse $_app} >'$_log' 2>&1"
+           sleep 2
+           if ! tmux has-session -t "=clau-koppeln" 2>/dev/null; then cat "$_log" 2>/dev/null || true; continue; fi
+           echo "🔓 Scharf für $v Std. im Hintergrund."
+           [[ -z "$_app" ]] || echo "   App: Adresse $_app eintragen → „Koppeln“."
+           echo "   Telegram (falls eingerichtet): den Bot-Link (t.me/…) weiterschicken; Eingetragene zählen nicht."
+           echo "   Wer zuerst kommt, ist drin. Ergebnis: oben bei „Apps gekoppelt“ / „Erlaubt“. Nochmal 4) = abschalten."
          else
-           echo "tmux fehlt — läuft im Vordergrund (Strg+C bricht ab)."; python3 "$fi" koppeln --minuten $((v*60)) || true
+           echo "tmux fehlt — läuft im Vordergrund (Strg+C bricht ab)."
+           python3 "$fi" koppeln --minuten $((v*60)) ${_app:+--adresse "$_app"} || true
          fi ;;
       5) [[ -n "$n" ]] && { python3 "$fi" gruppen || true; } ;;
+      8) if [[ -n "$n" ]] && ask_yes_no "Neuen Token setzen? Alle Apps müssen dann neu koppeln."; then
+           tmux kill-session -t "=clau-koppeln" 2>/dev/null || true
+           python3 "$fi" app-sperren || true
+         fi ;;
       6) if [[ -n "$n" ]] && ask_yes_no "Token wirklich löschen? Der Bot ist dann aus."; then
            python3 "$fi" stoppen >/dev/null 2>&1 || true; python3 "$fi" token-loeschen || true
          fi ;;

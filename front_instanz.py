@@ -30,14 +30,17 @@ import time
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
+import socket
 import stat
 import subprocess
 import sys
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
+import app_koppeln  # eine App koppeln (wie WPS)
 import plugins  # gemeinsame Plugin-Logik (aktive_plugins, finden)
 import rollen  # Modelle je Rolle (nanobot)
 from front_start import meta_lesen, meta_schreiben  # clau.json je Bot (nicht in config.json)
@@ -241,13 +244,13 @@ def belegte_gateway_ports():
     return ports
 
 
-def port_frei(port):
-    """True, wenn auf 127.0.0.1 niemand auf dem Port lauscht (ein fremdes Programm kann ihn belegen)."""
+def port_frei(port, host="127.0.0.1"):
+    """True, wenn auf [host] niemand auf dem Port lauscht (ein fremdes Programm kann ihn belegen)."""
     import socket
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", int(port))) != 0
+        return s.connect_ex((host, int(port))) != 0
     except OSError:
         return True
     finally:
@@ -718,7 +721,7 @@ def starten(name):
         fehler("Gateway bindet nicht nur auf localhost (%s)" % host)
     gw = cfg.get("gateway", {}).get("port")
     ws = cfg.get("channels", {}).get("websocket", {}).get("port")
-    if (isinstance(gw, int) and not port_frei(gw)) or (isinstance(ws, int) and ws and not port_frei(ws)):
+    if (isinstance(gw, int) and not port_frei(gw)) or (isinstance(ws, int) and ws and not port_frei(ws, cfg["channels"]["websocket"].get("host") or "127.0.0.1")):
         neu_gw, neu_ws = freie_ports(ohne=[gw])         # ein anderes Programm hält den Port: auf ein freies Paar ausweichen
         cfg.setdefault("gateway", {})["port"] = neu_gw
         if isinstance(ws, int):
@@ -933,7 +936,11 @@ def status():
         "läuft ●" if laeuft else "gestoppt ○", persona or "?", modell))
     ws = cfg.get("channels", {}).get("websocket", {})
     if ws.get("enabled"):
-        print("   Websocket: 127.0.0.1:%s" % ws.get("port"))
+        print("   Websocket: %s:%s" % (ws.get("host", "127.0.0.1"), ws.get("port")))
+    if meta.get("apps"):
+        print("   Apps gekoppelt: " + ", ".join(
+            "%s (%s, %s)" % (a.get("name"), a.get("ip"), time.strftime("%d.%m. %H:%M", time.localtime(a.get("zeit", 0))))
+            for a in meta["apps"]))
     if not tg.get("token"):
         return
     print("   Erlaubt: " + ids)
@@ -964,7 +971,7 @@ def _erlauben(name, uid, anzeigename=""):
     tg_nutzer.hinzufuegen("bot:" + name, uid, anzeigename)
 
 
-def _koppeln_laufend(name, bis, t0):
+def _koppeln_laufend(name, bis, t0, fenster=None):
     """Bot läuft: nanobot schickt Unbekannten im Direktchat einen Kopplungscode und legt ihn in
     <home>/pairing.json ab. Der erste neue Eintrag nach t0 wird erlaubt — über allowFrom in config.json,
     das der Bot live nachlädt (front_start.freigabe_live). pairing.json wird im Fenster nur gelesen:
@@ -987,7 +994,7 @@ def _koppeln_laufend(name, bis, t0):
             os.replace(pfad + ".tmp", pfad)
     except (OSError, ValueError):
         pass
-    while time.time() < bis:
+    while time.time() < bis and not (fenster and fenster.zu.is_set()):
         try:
             with open(pfad, encoding="utf-8") as f:
                 d = json.load(f)
@@ -999,12 +1006,14 @@ def _koppeln_laufend(name, bis, t0):
             code, info = min(neu, key=lambda x: float(x[1].get("created_at") or 0))
             sender = str(info["sender_id"])
             uid, _, uname = sender.partition("|")
+            if fenster and not fenster.nehmen("telegram"):
+                break   # eine App war schneller
             return uid, ("@" + uname) if uname else ""
         time.sleep(2)
     return None, None
 
 
-def _koppeln_gestoppt(name, bis):
+def _koppeln_gestoppt(name, bis, fenster=None):
     """Bot gestoppt: Nachrichten selbst abholen (Direktchat UND Gruppe). Liefert (uid, name, gruppe)."""
     import time
     import urllib.request
@@ -1023,8 +1032,9 @@ def _koppeln_gestoppt(name, bis):
             offset = alt[-1]["update_id"] + 1
     except (urllib.error.URLError, OSError, ValueError):
         pass
-    while time.time() < bis:
-        url = basis + "getUpdates?timeout=%d" % max(1, min(25, int(bis - time.time())))
+    warten = 5 if fenster else 25   # mit App-Fenster kurz abfragen, damit es nach dem Koppeln gleich weitergeht
+    while time.time() < bis and not (fenster and fenster.zu.is_set()):
+        url = basis + "getUpdates?timeout=%d" % max(1, min(warten, int(bis - time.time())))
         if offset is not None:
             url += "&offset=%d" % offset
         try:
@@ -1051,6 +1061,8 @@ def _koppeln_gestoppt(name, bis):
             if fr.get("username"):
                 anz = (anz + " @" + fr["username"]).strip()
             gruppe = (str(ch.get("id")), ch.get("title") or "") if ch.get("type") in ("group", "supergroup") else None
+            if fenster and not fenster.nehmen("telegram"):
+                return None, None, None   # eine App war schneller
             try:   # Offset bestätigen, damit der Bot die Nachricht später nicht noch einmal sieht
                 urllib.request.urlopen(basis + "getUpdates?timeout=0&offset=%d" % offset, timeout=20).close()
             except (urllib.error.URLError, OSError):
@@ -1059,30 +1071,143 @@ def _koppeln_gestoppt(name, bis):
     return None, None, None
 
 
-def koppeln(minuten=24 * 60):
-    """Kopplungsfenster: wer dem Bot in den nächsten <minuten> (Standard 24 Std.) als Erster schreibt, wird erlaubt."""
-    import time
+def app_adresse():
+    """Fragt, auf welcher Adresse die App den Bot erreichen soll. Auf stdout kommt nur die Wahl (leer = ohne App),
+    alles andere geht auf stderr (das Menü fängt stdout ab)."""
+    name = der_bot()
+    if not os.path.exists(instanz_config(name)):
+        fehler("noch kein Bot eingerichtet — erst 1)")
+    kanaele = lese_config(name).get("channels", {})
+    telegram = bool(kanaele.get("telegram", {}).get("token"))
+    jetzt = kanaele.get("websocket", {}).get("host")
+    funde = app_koppeln.netz_adressen()
+
+    def sag(text, ende="\n"):
+        sys.stderr.write(text + ende)
+        sys.stderr.flush()
+
+    if not funde:
+        if not telegram:
+            fehler("keine Adresse im eigenen Netz oder VPN gefunden")
+        sag("Keine Adresse im eigenen Netz oder VPN gefunden — nur Telegram.")
+        print("")
+        return
+    standard = next((i for i, (_, a) in enumerate(funde, 1) if a == jetzt), 1)
+    sag("Auf welcher Adresse soll die App den Bot erreichen?")
+    for i, (schnittstelle, a) in enumerate(funde, 1):
+        sag("   %d) %-15s %s" % (i, a, schnittstelle))
+    if telegram:
+        sag("   -) ohne App, nur Telegram")
+    sag("Auswahl [%d]: " % standard, "")
+    w = sys.stdin.readline().strip() or str(standard)
+    if w == "-" and telegram:
+        print("")
+    elif w.isdigit() and 1 <= int(w) <= len(funde):
+        print(funde[int(w) - 1][1])
+    else:
+        fehler("keine gültige Auswahl — nichts geändert")
+
+
+def app_zugang(name, adresse):
+    """Websocket-Kanal für eine App erreichbar machen: Adresse im eigenen Netz und ein Token."""
+    if not os.path.exists(instanz_config(name)):
+        fehler("noch kein Bot eingerichtet — erst 1)")
+    cfg = lese_config(name)
+    ws = cfg.setdefault("channels", {}).setdefault("websocket", {})
+    bekannte = [a for _, a in app_koppeln.netz_adressen()]
+    if adresse not in bekannte and adresse != ws.get("host"):
+        fehler("%s ist keine Adresse dieses Rechners im eigenen Netz oder VPN (%s)"
+               % (adresse, ", ".join(bekannte) or "keine gefunden"))
+    tok = ws.get("token") or ""
+    neu = {"enabled": True, "host": adresse, "token": tok if len(tok) >= 16 else secrets.token_urlsafe(32),
+           "sendToolHints": ws.get("sendToolHints", True)}
+    if all(ws.get(k) == v for k, v in neu.items()):
+        return
+    ws.update(neu)
+    schreib_config(name, cfg)
+    print("✅ Bot für die App auf %s:%s erreichbar (mit Token)." % (adresse, ws.get("port")))
+    if _bot_laeuft(name):
+        stoppen(name)
+        starten(name)
+
+
+def app_sperren():
+    """Neuer Token: alle Apps sind abgemeldet."""
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
         fehler("noch kein Bot eingerichtet")
-    if not lese_config(name).get("channels", {}).get("telegram", {}).get("token"):
-        fehler("Telegram ist nicht eingerichtet — erst 1) mit Token")
+    cfg = lese_config(name)
+    cfg.setdefault("channels", {}).setdefault("websocket", {})["token"] = secrets.token_urlsafe(32)
+    schreib_config(name, cfg)
+    meta = meta_lesen(instanz_ordner(name))
+    if meta.pop("apps", None) is not None:
+        meta_schreiben(instanz_ordner(name), meta)
+    print("🔒 Neuer Token. Alle Apps sind abgemeldet; neu koppeln mit 4).")
+    if _bot_laeuft(name):
+        stoppen(name)
+        starten(name)
+
+
+def _app_gekoppelt(name, geraet, ip):
+    meta = meta_lesen(instanz_ordner(name))
+    meta["apps"] = (meta.get("apps") or [])[-9:] + [{"name": geraet, "ip": ip, "zeit": int(time.time())}]
+    meta_schreiben(instanz_ordner(name), meta)
+    if not _bot_laeuft(name):
+        starten(name)
+    print("✅ App gekoppelt: %s (%s). Nicht deine? clau --bot → 8) App-Zugang sperren." % (geraet, ip))
+    print("🔒 Wieder zu.")
+
+
+def koppeln(minuten=24 * 60, adresse=None):
+    """Kopplungsfenster für <minuten> (Standard 24 Std.): Der erste neue Telegram-Nutzer ODER — mit <adresse> — die
+    erste App ist drin, dann geht es wieder zu."""
+    name = der_bot()
+    if not os.path.exists(instanz_config(name)):
+        fehler("noch kein Bot eingerichtet")
+    telegram = bool(lese_config(name).get("channels", {}).get("telegram", {}).get("token"))
+    if not telegram and not adresse:
+        fehler("Telegram ist nicht eingerichtet — für eine App: koppeln --adresse <IP dieses Rechners> (Menü 4)")
+    fenster = app_koppeln.Fenster()
+    server = None
+    if adresse:
+        app_zugang(name, adresse)
+        if not telegram and not _bot_laeuft(name):
+            starten(name)
+        ws = lese_config(name)["channels"]["websocket"]
+        try:
+            server = app_koppeln.server_starten(
+                adresse, {"token": ws["token"], "botPort": ws["port"], "rechner": socket.gethostname()}, fenster)
+        except OSError as e:
+            fehler("Koppeln auf %s:%d geht nicht: %s" % (adresse, app_koppeln.PORT, e))
     t0 = time.time()
     bis = t0 + 60 * max(1, int(minuten))
-    meta = meta_lesen(instanz_ordner(name))
-    bn = meta.get("bot_name")
+    bn = meta_lesen(instanz_ordner(name)).get("bot_name")
     dauer = ("%d Std." % (minuten // 60)) if minuten >= 60 and minuten % 60 == 0 else ("%d Min." % minuten)
-    print("🔓 Scharf geschaltet für %s (wie WPS): der nächste NEUE Nutzer, der %s schreibt, "
-          "wird freigeschaltet. Schon eingetragene zählen nicht." % (dauer, ("@" + bn) if bn else "dem Bot"))
-    if _bot_laeuft(name):
-        print("(Bot läuft: bitte im DIREKTCHAT schreiben — Gruppen gehen nur bei gestopptem Bot.)", flush=True)
-        uid, anz = _koppeln_laufend(name, bis, t0)
-        gruppe = None
-    else:
-        print("(Direktchat oder Gruppe, in der der Bot Mitglied ist.)", flush=True)
-        uid, anz, gruppe = _koppeln_gestoppt(name, bis)
+    print("🔓 Scharf geschaltet für %s (wie WPS). Wer zuerst kommt, ist drin:" % dauer)
+    if adresse:
+        print("   App: Adresse %s eintragen → „Koppeln“" % adresse)
+    uid = gruppe = anz = None
+    try:
+        if not telegram:
+            sys.stdout.flush()
+            fenster.zu.wait(max(0, bis - time.time()))
+        elif _bot_laeuft(name):
+            print("   Telegram: %s im DIREKTCHAT schreiben (Gruppen gehen nur bei gestopptem Bot). Schon "
+                  "Eingetragene zählen nicht." % (("@" + bn) if bn else "dem Bot"), flush=True)
+            uid, anz = _koppeln_laufend(name, bis, t0, fenster if server else None)
+        else:
+            print("   Telegram: %s im Direktchat oder in einer Gruppe schreiben. Schon Eingetragene zählen "
+                  "nicht." % (("@" + bn) if bn else "dem Bot"), flush=True)
+            uid, anz, gruppe = _koppeln_gestoppt(name, bis, fenster if server else None)
+    finally:
+        if server:
+            server.shutdown()
+            server.server_close()
+    if fenster.sieger == "app":
+        _app_gekoppelt(name, *fenster.app)
+        return
     if not uid:
-        print("Zeit abgelaufen — kein neuer Nutzer hat geschrieben. Nichts geändert.")
+        print("Zeit abgelaufen — niemand Neues hat sich gemeldet. Nichts geändert.")
         return
     _erlauben(name, uid, anz)
     if gruppe:
@@ -1169,6 +1294,7 @@ def einrichten():
     if not telegram:
         ws = lese_config(name).get("channels", {}).get("websocket", {}).get("port")
         print("✅ Bot ohne Telegram eingerichtet. Zugang: Websocket auf 127.0.0.1:%s (nur dieser Rechner)." % ws)
+        print("   Eine App verbinden: clau --bot → 4) Freischalten.")
     if _frage("Jetzt starten? (j/n)", "j").lower().startswith("j"):
         laeuft = subprocess.run(["tmux", "has-session", "-t", "=" + tmux_sitzung(name)],
                                 capture_output=True).returncode == 0
@@ -1192,8 +1318,13 @@ def main(argv=None):
     sub.add_parser("status", help="Kurzstatus des Bots (ein Bot pro clau)")
     sub.add_parser("namen", help="Namen der Instanzen (eine Zeile je Instanz)")
     sub.add_parser("umschalten", help="Bot starten, wenn gestoppt – sonst stoppen")
-    ko = sub.add_parser("koppeln", help="Kopplungsfenster: wer zuerst schreibt, wird erlaubt")
+    ko = sub.add_parser("koppeln", help="Kopplungsfenster: der erste Telegram-Nutzer oder die erste App ist drin")
     ko.add_argument("--minuten", type=int, default=24 * 60)
+    ko.add_argument("--adresse", default=None, help="auch eine App koppeln: IP dieses Rechners im eigenen Netz/VPN")
+    sub.add_parser("app-adresse", help="Adresse für die App wählen (gibt nur die Wahl aus)")
+    az = sub.add_parser("app-zugang", help="Websocket-Kanal für eine App erreichbar machen (Adresse + Token)")
+    az.add_argument("adresse")
+    sub.add_parser("app-sperren", help="neuer Token: alle Apps abmelden")
     gm = sub.add_parser("gruppen", help="Gruppenmodus: open | mention (ohne Wert: umschalten)")
     gm.add_argument("modus", nargs="?", default=None)
 
@@ -1230,7 +1361,13 @@ def main(argv=None):
     elif arg.befehl == "umschalten":
         umschalten()
     elif arg.befehl == "koppeln":
-        koppeln(arg.minuten)
+        koppeln(arg.minuten, arg.adresse)
+    elif arg.befehl == "app-adresse":
+        app_adresse()
+    elif arg.befehl == "app-zugang":
+        app_zugang(der_bot(), arg.adresse)
+    elif arg.befehl == "app-sperren":
+        app_sperren()
     elif arg.befehl == "gruppen":
         gruppenmodus(arg.modus)
     elif arg.befehl == "aktualisieren":
