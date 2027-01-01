@@ -932,11 +932,12 @@ def status():
         pass
     modell = cfg.get("modelPresets", {}).get("qq", {}).get("model", "?")
     print("   %s · Telegram %s · %s · Persona %s · Modell %s" % (
-        "Bot @" + bn if bn else "Bot", "✓" if tg.get("token") else "aus",
+        "Bot @" + bn if bn else "Bot", "✓" if _telegram_an(cfg) else "aus",
         "läuft ●" if laeuft else "gestoppt ○", persona or "?", modell))
     ws = cfg.get("channels", {}).get("websocket", {})
     if ws.get("enabled"):
-        print("   Websocket: %s:%s" % (ws.get("host", "127.0.0.1"), ws.get("port")))
+        print("   Websocket: %s:%s%s" % (ws.get("host", "127.0.0.1"), ws.get("port"),
+                                        " · App aus" if meta.get("app") == "aus" else ""))
     if meta.get("apps"):
         print("   Apps gekoppelt: " + ", ".join(
             "%s (%s, %s)" % (a.get("name"), a.get("ip"), time.strftime("%d.%m. %H:%M", time.localtime(a.get("zeit", 0))))
@@ -1071,6 +1072,95 @@ def _koppeln_gestoppt(name, bis, fenster=None):
     return None, None, None
 
 
+def _telegram_an(cfg):
+    tg = cfg.get("channels", {}).get("telegram", {})
+    return bool(tg.get("token")) and tg.get("enabled", True)
+
+
+def zugang_setzen(name, was, wert):
+    """Wer darf sich verbinden? was="telegram": wert "an"/"aus". was="app": "aus", "an" (automatisch), app_koppeln.ALLE
+    oder eine Adresse dieses Rechners. Was aus ist, kommt gar nicht hinein – auch nicht beim Freischalten."""
+    home = instanz_ordner(name)
+    cfg = lese_config(name)
+    meta = meta_lesen(home)
+    if was == "telegram":
+        tg = cfg.setdefault("channels", {}).setdefault("telegram", {})
+        if wert == "an" and not tg.get("token"):
+            fehler("kein Telegram-Token — erst 1)")
+        tg["enabled"] = wert == "an"
+        schreib_config(name, cfg)
+    elif wert == "aus":
+        cfg.setdefault("channels", {}).setdefault("websocket", {})["host"] = "127.0.0.1"   # nur noch dieser Rechner
+        schreib_config(name, cfg)
+        meta["app"] = "aus"
+        meta_schreiben(home, meta)
+    else:
+        if wert == "an":
+            funde = [a for _, a in app_koppeln.netz_adressen()]
+            if not funde:
+                fehler("keine Adresse im eigenen Netz oder VPN gefunden")
+            adresse = app_koppeln.ALLE if len(funde) > 1 and app_koppeln.alle_erlaubt() else funde[0]
+        else:
+            adresse = wert
+        app_zugang(name, adresse)    # prüft die Adresse und startet den Bot neu
+        meta = meta_lesen(home)
+        if wert == "an":
+            meta.pop("app", None)
+        else:
+            meta["app"] = adresse
+        meta_schreiben(home, meta)
+        _fenster_zu()
+        return
+    _fenster_zu()
+    if _bot_laeuft(name):
+        stoppen(name)
+        starten(name)
+
+
+def _fenster_zu():
+    """Ein offenes Freischalt-Fenster gilt nach einer Änderung der Zugänge nicht mehr."""
+    if shutil.which("tmux") and subprocess.run(["tmux", "kill-session", "-t", "=clau-koppeln"],
+                                               capture_output=True).returncode == 0:
+        print("Freischalten abgeschaltet — bei Bedarf mit 4) neu scharf schalten.")
+
+
+def zugaenge():
+    """Menü „Zugänge“: Telegram, App und Netzwerkadresse einzeln schalten."""
+    name = der_bot()
+    if not os.path.exists(instanz_config(name)):
+        fehler("noch kein Bot eingerichtet — erst 1)")
+    while True:
+        cfg = lese_config(name)
+        ws = cfg.get("channels", {}).get("websocket", {})
+        pref = meta_lesen(instanz_ordner(name)).get("app")
+        host = ws.get("host", "127.0.0.1")
+        offen = pref != "aus" and host not in ("127.0.0.1", "localhost")
+        tg_token = cfg.get("channels", {}).get("telegram", {}).get("token")
+        funde = app_koppeln.netz_adressen()
+        print("\nZugänge (was aus ist, kommt nicht hinein)")
+        print("  1) Telegram: %s" % ("an" if _telegram_an(cfg) else "aus" if tg_token else "aus (kein Token, siehe 1 im Bot-Menü)"))
+        print("  2) App:      %s" % ("aus" if pref == "aus" else "an" if offen else "an, ab dem nächsten Freischalten"))
+        wahl = []
+        if pref != "aus":
+            if len(funde) > 1 and app_koppeln.alle_erlaubt():
+                wahl.append((app_koppeln.ALLE, "alle Schnittstellen"))
+            wahl += [(a, "%s  %s" % (a, s)) for s, a in funde]
+            for i, (a, text) in enumerate(wahl, 3):
+                print("  %d)    %s %s" % (i, "●" if offen and a == host else "○", text))
+        print("  0) Zurück")
+        sys.stdout.write("Auswahl: ")
+        sys.stdout.flush()
+        w = sys.stdin.readline().strip()
+        if w == "1" and tg_token:
+            zugang_setzen(name, "telegram", "aus" if _telegram_an(cfg) else "an")
+        elif w == "2":
+            zugang_setzen(name, "app", "an" if pref == "aus" else "aus")
+        elif w.isdigit() and 3 <= int(w) < 3 + len(wahl):
+            zugang_setzen(name, "app", wahl[int(w) - 3][0])
+        elif w in ("", "0"):
+            return
+
+
 def app_adresse():
     """Adresse, auf der eine App den Bot erreicht. Ohne Rückfrage: die einzige bzw. alle. Gefragt wird nur,
     wenn der Rechner auch eine öffentliche Adresse hat. Auf stdout kommt nur die Wahl (leer = ohne App), alles andere
@@ -1078,15 +1168,26 @@ def app_adresse():
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
         fehler("noch kein Bot eingerichtet — erst 1)")
-    kanaele = lese_config(name).get("channels", {})
-    telegram = bool(kanaele.get("telegram", {}).get("token"))
-    jetzt = kanaele.get("websocket", {}).get("host")
+    cfg = lese_config(name)
+    telegram = _telegram_an(cfg)
+    jetzt = cfg.get("channels", {}).get("websocket", {}).get("host")
     funde = app_koppeln.netz_adressen()
+    pref = meta_lesen(instanz_ordner(name)).get("app")
 
     def sag(text, ende="\n"):
         sys.stderr.write(text + ende)
         sys.stderr.flush()
 
+    if pref == "aus":
+        if not telegram:
+            fehler("App und Telegram sind aus — erst 9) Zugänge")
+        print("")
+        return
+    if pref:    # fest gewählt: nie von selbst auf mehr Adressen ausweichen
+        if pref in [a for _, a in funde] or (pref == app_koppeln.ALLE and app_koppeln.alle_erlaubt()):
+            print(pref)
+            return
+        fehler("die gewählte App-Adresse %s geht gerade nicht — 9) Zugänge" % pref)
     if not funde:
         if not telegram:
             fehler("keine Adresse im eigenen Netz oder VPN gefunden")
@@ -1175,7 +1276,9 @@ def koppeln(minuten=24 * 60, adresse=None):
     name = der_bot()
     if not os.path.exists(instanz_config(name)):
         fehler("noch kein Bot eingerichtet")
-    telegram = bool(lese_config(name).get("channels", {}).get("telegram", {}).get("token"))
+    telegram = _telegram_an(lese_config(name))
+    if adresse and meta_lesen(instanz_ordner(name)).get("app") == "aus":
+        fehler("App-Zugang ist ausgeschaltet — 9) Zugänge")
     if not telegram and not adresse:
         fehler("Telegram ist nicht eingerichtet — für eine App: koppeln --adresse <IP dieses Rechners> (Menü 4)")
     fenster = app_koppeln.Fenster()
@@ -1337,6 +1440,7 @@ def main(argv=None):
     az = sub.add_parser("app-zugang", help="Websocket-Kanal für eine App erreichbar machen (Adresse + Token)")
     az.add_argument("adresse")
     sub.add_parser("app-sperren", help="neuer Token: alle Apps abmelden")
+    sub.add_parser("zugaenge", help="Menü: Telegram, App und Netzwerkadresse schalten")
     gm = sub.add_parser("gruppen", help="Gruppenmodus: open | mention (ohne Wert: umschalten)")
     gm.add_argument("modus", nargs="?", default=None)
 
@@ -1378,6 +1482,8 @@ def main(argv=None):
         app_adresse()
     elif arg.befehl == "app-zugang":
         app_zugang(der_bot(), arg.adresse)
+    elif arg.befehl == "zugaenge":
+        zugaenge()
     elif arg.befehl == "app-sperren":
         app_sperren()
     elif arg.befehl == "gruppen":

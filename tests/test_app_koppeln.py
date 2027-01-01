@@ -216,6 +216,39 @@ class MitBot(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertEqual(self.lese("config.json")["channels"]["websocket"]["host"], "127.0.0.1")
 
+    def test_app_aus(self):
+        self.lauf("fi.app_zugang('bot', '127.0.0.1'); fi.zugang_setzen('bot', 'app', 'aus')").communicate(timeout=30)
+        self.assertEqual(self.lese("config.json")["channels"]["websocket"]["host"], "127.0.0.1")
+        self.assertEqual(self.lese("clau.json")["app"], "aus")
+        for code in ("fi.app_adresse()", "fi.koppeln(1, '127.0.0.1')"):     # ohne Telegram: nichts zum Freischalten
+            p = self.lauf(code)
+            aus, err = p.communicate("", timeout=30)
+            self.assertNotEqual(p.returncode, 0, aus + err)
+
+    def test_telegram_aus_bleibt_aus(self):
+        pfad = os.path.join(self.home, "config.json")
+        cfg = self.lese("config.json")
+        cfg["channels"]["telegram"].update(token="x" * 20, enabled=True)
+        with open(pfad, "w") as f:
+            json.dump(cfg, f)
+        self.lauf("fi.zugang_setzen('bot', 'telegram', 'aus')").communicate(timeout=30)
+        self.assertFalse(self.lese("config.json")["channels"]["telegram"]["enabled"])
+        p = self.lauf("fi.koppeln(1)")
+        aus, err = p.communicate("", timeout=30)
+        self.assertNotEqual(p.returncode, 0, aus + err)
+
+    def test_feste_adresse_wird_nicht_erweitert(self):
+        p = self.lauf(self.ZWEI + "app_koppeln.alle_erlaubt = lambda ausgabe=None: True\n"
+                      "fi.zugang_setzen('bot', 'app', '11.0.0.8'); fi.app_adresse()")
+        aus, err = p.communicate("", timeout=30)
+        self.assertEqual(aus.strip().splitlines()[-1], "11.0.0.8", aus + err)
+
+    def test_menue_zugaenge(self):
+        p = self.lauf("fi.zugaenge()")
+        aus, err = p.communicate("2\n0\n", timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertIn("App:      aus", aus)
+
     def test_eine_adresse_ohne_rueckfrage(self):
         p = self.lauf("fi.app_adresse()")
         aus, err = p.communicate("", timeout=30)

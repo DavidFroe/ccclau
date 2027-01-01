@@ -9949,8 +9949,9 @@ choose_bot_menu() {
     echo "  6) Token löschen"
     echo "  7) Modell des Bots             (aktuell: $(python3 "$CLAU_DIR/rollen.py" wert nanobot modell 2>/dev/null || true)${CLAU_FRONT_MODELL:+, Umgebung: $CLAU_FRONT_MODELL})"
     echo "  8) App-Zugang sperren          (neuer Token, alle Apps neu koppeln)"
+    echo "  9) Zugänge: Telegram / App / Netzwerk einzeln an oder aus"
     echo "  0) Zurück"
-    printf "Auswahl [0-8]: "
+    printf "Auswahl [0-9]: "
     read -r c
     n="$(python3 "$fi" namen 2>/dev/null | head -1)"
     case "$c" in
@@ -9998,6 +9999,7 @@ choose_bot_menu() {
            python3 "$fi" koppeln --minuten $((v*60)) ${_app:+--adresse "$_app"} || true
          fi ;;
       5) [[ -n "$n" ]] && { python3 "$fi" gruppen || true; } ;;
+      9) python3 "$fi" zugaenge || true ;;
       8) if [[ -n "$n" ]] && ask_yes_no "Neuen Token setzen? Alle Apps müssen dann neu koppeln."; then
            tmux kill-session -t "=clau-koppeln" 2>/dev/null || true
            python3 "$fi" app-sperren || true
