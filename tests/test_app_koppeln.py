@@ -81,6 +81,20 @@ class Server(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertNotIn("token", d)
 
+    def test_suche_verbraucht_nichts(self):
+        def suche(kopf="1"):
+            r = urllib.request.Request("http://127.0.0.1:%d/koppeln" % self.port, headers={"X-Clau-Koppeln": kopf})
+            try:
+                with OHNE_PROXY.open(r, timeout=10) as a:
+                    return a.status, json.load(a)
+            except urllib.error.HTTPError as e:
+                return e.code, json.load(e)
+        self.assertEqual(suche(), (200, {"scharf": True, "rechner": "pc"}))
+        self.assertEqual(suche("0")[0], 403)
+        self.assertIsNone(self.fenster.sieger)
+        self.assertEqual(anfrage(self.port)[0], 200)
+        self.assertEqual(suche()[0], 409)
+
     def test_fremde_anfragen(self):
         for args in ({"kopf": None}, {"host": "boese.example.com"}, {"weg": "/"}):
             status, d = anfrage(self.port, **args)

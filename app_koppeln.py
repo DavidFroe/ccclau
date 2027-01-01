@@ -5,8 +5,9 @@ Solange das Fenster offen ist, bekommt die erste App, die fragt, Token und Port 
 Server lauscht nur auf der gewählten Adresse und nur in dieser Zeit. Wer in dem Netz zuerst fragt, ist drin und kann
 über den Bot wie ein Admin handeln; die Verbindung ist unverschlüsselt: nur im eigenen Netz oder über VPN.
 
-Anfrage:  POST http://<adresse>:8769/koppeln, Kopf "X-Clau-Koppeln: 1", JSON {"geraet": "<Name>"}
-Antwort:  {"token": "…", "botPort": 8765, "rechner": "<Name>"}
+Suchen:   GET  http://<adresse>:8769/koppeln → {"scharf": true, "rechner": "<Name>"}   (verbraucht nichts, kein Token)
+Koppeln:  POST http://<adresse>:8769/koppeln, JSON {"geraet": "<Name>"} → {"token": "…", "botPort": 8765, "rechner": "<Name>"}
+Beide mit dem Kopf "X-Clau-Koppeln: 1".
 """
 import ipaddress
 import json
@@ -107,10 +108,21 @@ class _Anfrage(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def do_POST(self):
+    def _von_der_app(self):
         # Der eigene Kopf zwingt Browser zu einer Vorabfrage (OPTIONS), die hier nie beantwortet wird.
-        if (self.path != "/koppeln" or self.headers.get("X-Clau-Koppeln") != "1"
-                or not eigener_name(self.headers.get("Host", ""))):
+        return (self.path == "/koppeln" and self.headers.get("X-Clau-Koppeln") == "1"
+                and eigener_name(self.headers.get("Host", "")))
+
+    def do_GET(self):
+        """Für die Suche der App: nur „hier wartet jemand“."""
+        if not self._von_der_app():
+            return self._antwort(403, {"fehler": "nicht erlaubt"})
+        if self.server.fenster.sieger:
+            return self._antwort(409, {"fehler": "schon vergeben"})
+        self._antwort(200, {"scharf": True, "rechner": self.server.angebot["rechner"]})
+
+    def do_POST(self):
+        if not self._von_der_app():
             return self._antwort(403, {"fehler": "nicht erlaubt"})
         try:
             n = int(self.headers.get("Content-Length", "0"))

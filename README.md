@@ -1194,7 +1194,8 @@ Wer dort ankommt, gilt als Admin: den Port nicht ungeschützt nach außen weiter
 Dauer. Die erste App, die dort „Koppeln“ drückt, bekommt Token und Port; ist Telegram eingerichtet, zählt stattdessen der erste
 neue Nutzer, je nachdem, wer zuerst kommt. Danach ist das Fenster zu. 8) setzt einen neuen Token und meldet alle Apps ab.
 Dabei lauscht der Websocket-Kanal dann auf dieser Adresse (nicht mehr nur lokal), die Verbindung ist unverschlüsselt.
-Protokoll: `POST http://<adresse>:8769/koppeln`, Kopf `X-Clau-Koppeln: 1`, JSON `{"geraet": "…"}` (`app_koppeln.py`).
+Protokoll (Kopf `X-Clau-Koppeln: 1`): `GET http://<adresse>:8769/koppeln` für die Suche im Netz, `POST` mit JSON
+`{"geraet": "…"}` zum Koppeln (`app_koppeln.py`).
 
 ## Telegram-Benachrichtigung (Handy)
 
