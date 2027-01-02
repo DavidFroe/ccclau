@@ -178,6 +178,7 @@ _plugin_zustand_setzen() {
   if [[ -n "$d" ]]; then
     if [[ "$wert" == "1" ]]; then
       systemctl --user enable --now "$d" 2>/dev/null || echo "Hinweis: Dienst $d konnte nicht gestartet werden (systemd --user?)."
+      python3 "$CLAU_DIR/dauerbetrieb.py" || true
     else
       systemctl --user disable --now "$d" 2>/dev/null || true
     fi
@@ -6203,6 +6204,8 @@ install_self() {
   if _claude_an && [[ "${CLAU_PI_INSTALL:-0}" == "1" ]]; then _ensure_pi || true; fi
   _ensure_tmux || true
   _ensure_python_requests || true
+  # Bot und Dienste sollen auch ohne Anmeldung laufen (abschalten: CLAU_DAUERBETRIEB=0).
+  _is_windows || python3 "$CLAU_DIR/dauerbetrieb.py" || true
   # Qode (Python) mitinstallieren, wo es der Standard-Harness ist (alte CPU) oder per CLAU_NANO_INSTALL=1;
   # sonst erst beim ersten Start. Fehlendes pip/venv wird dabei per apt nachinstalliert (mit Rückfrage).
   if _cpu_alt || [[ "${CLAU_NANO_INSTALL:-0}" == "1" ]]; then
@@ -8683,6 +8686,7 @@ EOF
       systemctl --user daemon-reload
       systemctl --user enable --now "$unit"
       echo "✓ $unit installiert und gestartet."
+      python3 "$CLAU_DIR/dauerbetrieb.py" || true
       ;;
     status)
       systemctl --user status "$unit" --no-pager 2>/dev/null || echo "Dienst $unit läuft nicht."

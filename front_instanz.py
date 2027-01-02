@@ -26,6 +26,7 @@ Nur Standardbibliothek. Die QuiteQue-Adresse kommt aus $OWL_BASE_URL bzw.
 import argparse
 import getpass
 import hashlib
+import ipaddress
 import time
 import json
 import os
@@ -42,6 +43,7 @@ REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 import app_koppeln  # eine App koppeln (wie WPS)
 import claude_schalter
+import dauerbetrieb
 import plugins  # gemeinsame Plugin-Logik (aktive_plugins, finden)
 import rollen  # Modelle je Rolle (nanobot)
 from front_start import meta_lesen, meta_schreiben  # clau.json je Bot (nicht in config.json)
@@ -720,13 +722,36 @@ def tmux_sitzung(name):
     return "clau-front-" + name
 
 
-def starten(name):
+def _warte_auf_adresse(name, sekunden=180):
+    """Beim Hochfahren ist die Adresse, an die sich der App-Kanal bindet (VPN), oft noch nicht da."""
+    host = lese_config(name).get("channels", {}).get("websocket", {}).get("host") or ""
+    try:
+        adresse = ipaddress.ip_address(host)
+    except ValueError:
+        return   # leer oder ein Name: darauf ist nicht zu warten
+    if adresse.is_loopback or adresse.is_unspecified:
+        return
+    ende = time.time() + sekunden
+    while time.time() < ende:
+        try:
+            with socket.socket() as s:
+                s.bind((host, 0))
+            return
+        except OSError:
+            time.sleep(2)
+
+
+def starten(name, falls_noetig=False):
     if not NAMEN_RE.match(name):
         fehler("Name ungültig (nur a-z, 0-9, _ und -)")
+    sitzung = tmux_sitzung(name)
+    if falls_noetig:   # Autostart: läuft er schon, ist nichts zu tun
+        if subprocess.run(["tmux", "has-session", "-t", "=" + sitzung], capture_output=True).returncode == 0:
+            return
+        _warte_auf_adresse(name)
     aktualisieren(name)
     cfg = lese_config(name)
     home = instanz_ordner(name)
-    sitzung = tmux_sitzung(name)
     if subprocess.run(["tmux", "has-session", "-t", "=" + sitzung],
                       capture_output=True).returncode == 0:
         fehler("läuft bereits (tmux '%s')" % sitzung)
@@ -763,6 +788,7 @@ def starten(name):
             ende = ""
         fehler("Der Bot ist gleich nach dem Start wieder beendet. Letzte Zeilen aus %s:\n%s" % (logdatei, ende.rstrip() or "(leer)"))
     print("gestartet: tmux '%s' (Gateway nur 127.0.0.1, gesperrte Werkzeuge aktiv; Log: %s)" % (sitzung, logdatei))
+    dauerbetrieb.bot_autostart(name, True, os.path.join(REPO, "clau.sh"))
 
 
 def _sitzungsdienst_sicherstellen():
@@ -797,6 +823,7 @@ def stoppen(name):
         fehler("läuft nicht (tmux '%s')" % sitzung)
     subprocess.run(["tmux", "kill-session", "-t", "=" + sitzung], check=True)
     _bot_proxy_stoppen(instanz_ordner(name))
+    dauerbetrieb.bot_autostart(name, False, os.path.join(REPO, "clau.sh"))
     print("gestoppt: tmux '%s'" % sitzung)
 
 
@@ -1467,6 +1494,7 @@ def main(argv=None):
 
     s = sub.add_parser("starten", help="Gateway in tmux starten")
     s.add_argument("name", nargs="?", default=None)
+    s.add_argument("--falls-noetig", action="store_true", help="nichts tun, wenn er schon läuft (Autostart)")
 
     t = sub.add_parser("stoppen", help="tmux-Sitzung beenden")
     t.add_argument("name", nargs="?", default=None)
@@ -1509,7 +1537,7 @@ def main(argv=None):
     elif arg.befehl == "aktualisieren":
         aktualisieren(arg.name)
     elif arg.befehl == "starten":
-        starten(arg.name)
+        starten(arg.name, arg.falls_noetig)
     elif arg.befehl == "stoppen":
         stoppen(arg.name)
     elif arg.befehl == "token":

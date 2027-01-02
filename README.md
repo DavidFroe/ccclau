@@ -90,6 +90,13 @@ Eine Session aus der Liste öffnet immer zuerst das Session-Menü, auch wenn sie
 - **Läuft im Hintergrund:** `1` steigt direkt ein (`claude attach`). Nur nach `w` oder bei `/compact` fragt clau:
   einsteigen, beenden und fortsetzen, oder Kopie abzweigen.
 
+## Dauerbetrieb
+
+Bot und Dienste laufen von Haus aus als Daemon: auch wenn niemand angemeldet ist, und nach einem Neustart wieder.
+`clau --install`, der Sitzungsdienst, Plugin-Dienste und der Start des Bots schalten dafür `linger` ein
+(`loginctl enable-linger`). Der gestartete Bot bekommt einen Autostart (`clau-bot.service`); nach `clau --bot stoppen`
+bleibt er aus. Wer das nicht will, setzt `CLAU_DAUERBETRIEB=0` und schaltet einmal `loginctl disable-linger`.
+
 ## Hauptmenü: Daemon und Neustart
 
 Oben steht der Zustand von Claudes Hintergrunddienst und der Fernsteuerung. `d` startet sie neu
